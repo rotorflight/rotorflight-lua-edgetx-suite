@@ -1,0 +1,1 @@
+- **More room at the start of a flight in full screen (`tasks/events/onarm/manifest.lua`):** the first call of the flight log behind the arming no longer shares a widget call with the telemetry read. Where the radio's calls came half a second apart, the read, the flight log's file and the theme's in-flight page could fall into one call and come over EdgeTX's instruction limit.

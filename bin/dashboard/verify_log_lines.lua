@@ -995,13 +995,15 @@ do
   ownPassCase("off")
   ownPassCase("debug")
 
-  local manifest = assert(loadfile(root .. "/src/rfsuite/tasks/events/ondisarm/manifest.lua"))()
-  local marked = {}
-  for _, entry in ipairs(manifest) do
-    if type(entry) == "table" and entry.ownPass == true then marked[#marked + 1] = entry.name end
+  for _, edge in ipairs({ "onarm", "ondisarm" }) do
+    local manifest = assert(loadfile(root .. "/src/rfsuite/tasks/events/" .. edge .. "/manifest.lua"))()
+    local marked = {}
+    for _, entry in ipairs(manifest) do
+      if type(entry) == "table" and entry.ownPass == true then marked[#marked + 1] = entry.name end
+    end
+    check(#marked == 1 and marked[1] == "flight_log", edge .. " manifest: only flight_log is marked ownPass",
+      table.concat(marked, ","))
   end
-  check(#marked == 1 and marked[1] == "flight_log", "ondisarm manifest: only flight_log is marked ownPass",
-    table.concat(marked, ","))
 end
 
 -- ---------------------------------------------------------------------------
