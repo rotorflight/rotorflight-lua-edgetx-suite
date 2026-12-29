@@ -1,0 +1,1 @@
+- **A link that goes while the sensors are being read no longer puts a 0 into the flight's lowest ESC temperature or fuel level, nor into the figures a theme shows meanwhile**

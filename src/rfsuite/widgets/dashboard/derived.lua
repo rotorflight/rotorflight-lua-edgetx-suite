@@ -65,9 +65,10 @@ end
 -- The last resolution and the inputs it was made from. The lookup walks the card, so it
 -- runs when one of those inputs changes and not once per telemetry read; a single memo
 -- rather than a table, because only the current craft can be on screen.
-local imageKey, imageFile, imageCaption
+local imageKey, imageFile, imageCaption, imageOwn
 
---- The model image and its caption: which picture belongs to the craft in front of us.
+--- The model image, its caption and whether the image is the model's own rather than the suite's logo standing
+--- in for it: which picture belongs to the craft in front of us.
 --
 -- The craft name comes from the flight controller and the other three from the radio, so
 -- the picture follows the model rather than the radio slot it is flown from. A per-cell
@@ -81,7 +82,7 @@ local function resolveModelImage(craftName, edgetxName, edgetxBitmap, cells)
   cells = math.floor(tonumber(cells) or 0)
 
   local key = craftName .. "\0" .. edgetxName .. "\0" .. edgetxBitmap .. "\0" .. cells
-  if key == imageKey then return imageFile, imageCaption end
+  if key == imageKey then return imageFile, imageCaption, imageOwn end
 
   local file = nil
   if craftName ~= "" then
@@ -97,8 +98,8 @@ local function resolveModelImage(craftName, edgetxName, edgetxBitmap, cells)
     caption = edgetxName
   end
 
-  imageKey, imageFile, imageCaption = key, file or LOGO_FILE, caption
-  return imageFile, imageCaption
+  imageKey, imageFile, imageCaption, imageOwn = key, file or LOGO_FILE, caption, file ~= nil
+  return imageFile, imageCaption, imageOwn
 end
 
 -- Builds `state.derived`: one resolved value per source the standing tree reads, so the
@@ -147,7 +148,7 @@ function Derived.build(state, sources)
     snap.edgetx_model_bitmap = info.bitmap
   end
 
-  snap.model_image, snap.model_image_caption = resolveModelImage(
+  snap.model_image, snap.model_image_caption, snap.model_image_own = resolveModelImage(
     craftName, snap.edgetx_model_name, snap.edgetx_model_bitmap, state.batteryCellCount)
 
   -- Assigned once, as a fresh table per build: closures hold `state` and read mid-sweep,

@@ -81,7 +81,8 @@ after the theme on screen has changed, `views.register()` makes the registry ane
 registry is also the one that begins a flight, and for some themes it has little left of the instruction limit. `views.find()` asks the
 widget for a view the registry does not have, and one of the four joins the registry as it is opened, in every theme, a declarative
 one included, once the connection is ready and where the theme's `views` do not use the name (`detailView` in
-`runtime.lua`; [the views in detail](dashboard-themes.md#the-views-in-detail)).
+`runtime.lua`; under a theme that shows [a link lost in flight](dashboard-themes.md#a-link-lost-in-flight) itself, neither these
+nor the theme's own views open during such a loss, and an open one closes: `views.readingsStale()`; [the views in detail](dashboard-themes.md#the-views-in-detail)).
 
 A theme's module is read through the theme loader when the view is first built, in a pass of its own, and built in the next as
 `build(children, zone, state, ctx)`; its key is `renderKey(zone, state)`. What stood on screen stands until then. The pass that
@@ -315,7 +316,7 @@ string:
 | `closeView` | Close the view on top; what is under it shows again. |
 | `done` | The interaction is finished: the stack is emptied. With no base layer that leaves full screen; with one, the base layer — the theme — shows again. From a view that rose by itself over a rolling menu, the battery prompt, it closes that view only, and the menu's place shows again. |
 | `exitFullscreen` | Empty the stack and leave full screen, base layer or not. |
-| `openTool` | Open the suite's tool inside the widget, where the model is disarmed. The tool takes full screen until it is closed; see [The tool](#the-tool). The stack is emptied as for `done`, keeping what the theme's views' conditions last answered, so once the tool is closed the base layer shows, or with none the quick menu, and a theme's view whose condition still holds is not opened again. |
+| `openTool` | Open the suite's tool inside the widget, where the model is disarmed. It is refused while `state.armed` is true, which holds the last reading while there is none. The tool takes full screen until it is closed; see [The tool](#the-tool). The stack is emptied as for `done`, keeping what the theme's views' conditions last answered, so once the tool is closed the base layer shows, or with none the quick menu, and a theme's view whose condition still holds is not opened again. |
 | `openTool:<menuId>` | The same, with the tool opened on that page instead of on its menu; the back key there closes the tool again, because the pilot came from the widget. Only for a page `views.lua` lists in `TOOL_LANDINGS` — `tools_flight_log_page`, while `flightLogOffered` holds — and nothing at all otherwise, so a key bound to it does nothing while the page is not offered. |
 | `none` | Nothing. The press did whatever needed doing itself. |
 

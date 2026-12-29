@@ -41,6 +41,11 @@
 --   * `openWhen` is a function that raises on the fixture state of a phase, or costs more than
 --     CONDITION_BUDGET instructions per call on any of them.
 --
+-- A free-form theme, whether it takes fullscreen or not, is also built in each phase with the facts that can be missing on
+-- a radio -- the link's time, the transmitter's battery, a model picture, the ESC status --, without all of them and without
+-- each one. Every getter of these builds is asked once, since that is where a theme reads them. It is red where the module
+-- or a getter raises.
+--
 -- What a theme says about the views in detail (`detail_battery`, `detail_link`, `detail_status` and `detail_telemetry`, which
 -- every theme can open) is checked the same way, and is red where
 --
@@ -52,6 +57,19 @@
 --   * a key in the manifest's `keys` is none the widget answers, or is bound to an action it does not know.
 --
 -- It says, without turning red, where a text of the look stands on its ground at less than 4.5 : 1, or a line at less than 3.
+--
+-- A theme that says it shows a link lost in flight itself (`linkLost = true` in init.lua) is checked for that, whether
+-- it takes fullscreen or not: its in-flight page is built in the zone, and at the fullscreen size where it takes it, and
+-- then the link goes and comes back. The widget does not build the page again for that, so what stands has to change by its
+-- functions. The theme is red where, at 0, 1, 5 or 75 seconds, with the link away or back, with a fuel level or without,
+--
+--   * the page is the same with `state.linkLostSeconds` as without it: the last figures would pass for current ones. A
+--     node that is not `visible` counts for nothing; whether a pilot can see the change is not judged;
+--   * the page changes only when it is built, or a page built during the loss does not show it;
+--   * a function of the page, `renderKey` or a build raises;
+--
+-- and where the in-flight module has no build(), or `linkLost` is anything but `true`: the widget shows its waiting screen
+-- then.
 --
 -- The firmware and the widget are stubbed here, in this file: a theme is only ever called with
 -- a zone, a state and a ctx, and a stub answers rather than computes. The state is a fixture of
@@ -198,11 +216,19 @@ end
 -- The fixture: the state a phase build is handed
 -- ---------------------------------------------------------------------------
 
-local function makeState(phase)
+local alerts
+do
+  local Audio = _G.rfsuite.require("lib/audio.lua")
+  local ok, levels = pcall(function() return Audio.alertLevels(nil, {}) end)
+  alerts = ok and levels or {}
+end
+
+-- `shown`: the phase whose module is drawn, where that is not the phase itself.
+local function makeState(phase, shown)
   local armed = phase == "armed" or phase == "inflight"
   return {
     zoneW = width, zoneH = height, zoneX = 0, zoneY = 0,
-    flightMode = phase, themePhase = phase, armed = armed, rfConnected = phase ~= "offline",
+    flightMode = phase, themePhase = shown or phase, armed = armed, rfConnected = phase ~= "offline",
     voltage = 24.6, fuel = 82, consumedMah = 312, rpm = 1850, current = 31.4, escTemp = 61,
     mcuTemp = 44, watts = 772, throttlePercent = 67, lq = 99, rss1 = -71, bec_voltage = 8.1,
     governor = 4, profile = 1, rateProfile = 2, batteryProfile = 1, flights = 137,
@@ -211,7 +237,45 @@ local function makeState(phase)
     themeConfig = { v_min = 18.0, v_max = 25.2 }, scheme = scheme, units = units, fuelLevels = fuelLevels,
     flight = { flights = 137, armed = armed, seconds = 245, lastSeconds = 301, current = {}, last = {} },
     batteryPick = { loaded = true, pending = false, candidates = {}, dismissed = false },
+    -- Beside the readings, what the widget has on `state` from its start or from the load of a theme.
+    eventLog = {}, alerts = alerts, mainPowerLost = false, fuelTelemetrySeen = phase ~= "offline", armedSeen = true,
+    hadArmedFlight = phase ~= "preflight", hadInflightFlight = phase ~= "preflight" and phase ~= "armed",
+    fblConnected = phase ~= "offline", connectionReady = phase ~= "offline", lastFlightSeconds = 301, rss2 = -74,
   }
+end
+
+-- The facts that can be missing on a radio, as the widget hands them over. `lacks` is the one that has no value,
+-- "everything" for all of them, nil for none.
+local NAMED = {
+  esc_status = "OK", esc_status_level = 1, esc_status_known = true,
+  esc_status_live = "OK", esc_status_live_level = 1, esc_status_live_known = true,
+}
+local PAIRS = { esc_status = "esc_status_level", esc_status_level = "esc_status",
+  esc_status_live = "esc_status_live_level", esc_status_live_level = "esc_status_live" }
+-- What is there whatever a module names.
+local function addFacts(state, lacks)
+  local picture = lacks ~= "everything" and lacks ~= "the model's picture"
+  state.derived = { model_name = "Model", model_image_own = picture,
+    model_image = picture and "/IMAGES/Model.png" or SRC_PREFIX .. "widgets/dashboard/gfx/logo.png" }
+  if state.rfConnected and lacks ~= "everything" and lacks ~= "the link's time" then state.linkSeconds = 95 end
+end
+
+-- What a module lists in its `sources`: a phase module's are asked for without a zone and its pairs completed, a
+-- view's are not.
+local function addNamed(state, sources, lacks, zone)
+  if type(sources) == "function" then
+    local ok, list = pcall(sources, zone, state)
+    sources = ok and list or nil
+  end
+  if type(sources) ~= "table" or lacks == "everything" then return end
+  for _, name in ipairs(sources) do
+    if name == "tx_battery" and lacks ~= "the transmitter's battery" then
+      state.txBattery = { volts = 7.9, percent = 72, low = false }
+    elseif NAMED[name] ~= nil and lacks ~= "the ESC status" then
+      state.derived[name] = NAMED[name]
+      if zone == nil and PAIRS[name] then state.derived[PAIRS[name]] = NAMED[PAIRS[name]] end
+    end
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -395,6 +459,22 @@ local function checkPresses(label, tree, log)
   return presses, opensMenu, leaves
 end
 
+-- The getters of a build, asked: a press, a slider and the like are none.
+local ACTIONS = { press = true, longpress = true, set = true, active = true }
+local function askGetters(label, nodes)
+  local function ask(node)
+    for key, value in pairs(node) do
+      if type(value) == "table" then
+        ask(value)
+      elseif type(value) == "function" and not ACTIONS[key] then
+        local ok, err = pcall(value)
+        if not ok then red(label .. ": the getter `" .. tostring(key) .. "` raised: " .. tostring(err)) end
+      end
+    end
+  end
+  ask(nodes)
+end
+
 local function finish()
   for _, n in ipairs(notes) do print("  " .. n) end
   for _, f in ipairs(findings) do print("RED: " .. f) end
@@ -422,6 +502,54 @@ if type(init.look) == "string" then
   local ok, look = false, nil
   if chunk then ok, look = pcall(chunk, themeSuite) end
   if ok and type(look) == "function" then themeLook = look end
+end
+
+-- A module of the theme, run anew: a dashboard runs a theme's module once for itself, so what one keeps in it belongs to
+-- the one `state` it is handed from then on.
+local function runModule(file)
+  local chunk = loadfile(folder .. "/" .. file, "t")
+  if chunk == nil then return false end
+  return pcall(chunk, themeSuite)
+end
+
+-- The key of a module, asked for before a build: a theme may work out there what it then draws.
+local function askKey(module, zone, state)
+  if type(module.renderKey) == "function" then module.renderKey(zone, state) end
+end
+
+-- The file a phase is drawn from and the phase it is declared for, resolved the way the widget resolves them: a refinement
+-- phase falls back to the phase it refines, and a phase with no module of its own to widget.lua.
+local PHASES = { "preflight", "armed", "inflight", "postflight", "offline" }
+local FALLBACK = { armed = "preflight", offline = "postflight" }
+local function phaseFile(phase)
+  local key = phase
+  while type(init[key]) ~= "string" and FALLBACK[key] do key = FALLBACK[key] end
+  return type(init[key]) == "string" and init[key] or "widget.lua", key
+end
+
+-- What the module of `phase` names: a view and a look see that as well while that phase is on screen.
+local function addPhase(state, phase, lacks)
+  local ok, module = runModule((phaseFile(phase)))
+  if ok and type(module) == "table" then addNamed(state, module.sources, lacks) end
+end
+
+-- Builds one surface with every fact there, with none, and with each one missing by itself. `build(state, lacks)` runs the
+-- module as the widget does and answers the nodes. The first that fails is told, the others would mostly repeat it.
+local LACKS = { false, "everything", "the link's time", "the transmitter's battery", "the model's picture", "the ESC status" }
+local function checkFacts(label, phase, shown, build)
+  for _, lacks in ipairs(LACKS) do
+    lacks = lacks or nil
+    local where = label .. (lacks and ", without " .. lacks or "")
+    local before, state = #findings, makeState(phase, shown)
+    addFacts(state, lacks)
+    local ok, nodes = pcall(build, state, lacks)
+    if not ok then
+      red(where .. ": the module raised: " .. tostring(nodes))
+    elseif type(nodes) == "table" then
+      askGetters(where, nodes)
+    end
+    if #findings > before then return end
+  end
 end
 
 print(string.format("theme %s (%s), fullscreen %dx%d", folder, tostring(init.name), width, height))
@@ -643,6 +771,8 @@ for _, view in ipairs(themeViews) do
           batteryCapacity_1 = 3300, batteryCellCount_1 = 6, vbatwarningcellvoltage_1 = 350 }
         state.batteryProfile = 1
       end
+      -- The first build of a view that is opened: its `sources` are asked for behind it.
+      addFacts(state)
       local ctx = newCtx(log, state)
       local children = {}
       log.view = true
@@ -655,11 +785,35 @@ for _, view in ipairs(themeViews) do
         if presses == 0 and not WIDGET_VIEWS[view.id] then
           note(label .. ": binds no press; RTN " .. (type(module.back) == "function" and "runs its back()" or "closes it"))
         end
+        -- The widget builds a view that is opened first, asks for its `sources` and its key behind that, and builds it again.
+        for _, phase in ipairs(PHASES) do
+          checkFacts(label .. " [" .. phase .. "]", phase, select(2, phaseFile(phase)), function(plain, lacks)
+            local _, own = runModule(view.module)
+            addPhase(plain, phase, lacks)
+            local place, first, again = { x = 0, y = 0, w = width, h = height }, {}, {}
+            plain.batteryPick, plain.battery_config, plain.batteryProfile = state.batteryPick, state.battery_config, state.batteryProfile
+            own.build(first, place, plain, newCtx({ actions = {}, runs = {}, view = true }, plain))
+            -- On screen before the view is asked what it names.
+            askGetters(label .. " [" .. phase .. "], first opened" .. (lacks and ", without " .. lacks or ""), first)
+            askKey(own, place, plain)
+            addNamed(plain, own.sources, lacks, place)
+            askKey(own, place, plain)
+            own.build(again, place, plain, newCtx({ actions = {}, runs = {}, view = true }, plain))
+            return { first, again }
+          end)
+        end
       end
     end
     if places.zone then
       local children = {}
-      local okBuild, err = pcall(module.build, children, { x = 0, y = 0, w = width, h = height }, makeState("inflight"))
+      -- The widget asks a view for its `sources` in fullscreen only.
+      local state = makeState("inflight")
+      addFacts(state)
+      local okBuild, err = pcall(function()
+        local place = { x = 0, y = 0, w = width, h = height }
+        askKey(module, place, state)
+        module.build(children, place, state)
+      end)
       if not okBuild then
         red(label .. ": the zone build (no ctx) raised: " .. tostring(err))
       else
@@ -668,6 +822,206 @@ for _, view in ipairs(themeViews) do
             red(label .. ": a zone view binds no press, and " .. where(item) .. " has one")
           end
         end
+        for _, phase in ipairs(PHASES) do
+          checkFacts(label .. " in the zone [" .. phase .. "]", phase, select(2, phaseFile(phase)), function(plain, lacks)
+            local _, own = runModule(view.module)
+            addPhase(plain, phase, lacks)
+            local place, again = { x = 0, y = 0, w = width, h = height }, {}
+            askKey(own, place, plain)
+            own.build(again, place, plain)
+            return again
+          end)
+        end
+      end
+    end
+  end
+end
+
+-- ---------------------------------------------------------------------------
+-- A lost link shown by the theme (`linkLost` in init.lua)
+-- ---------------------------------------------------------------------------
+
+-- The functions EdgeTX asks of a node on screen; every other one in a node is called by a press or a change.
+local ASKED = { "color", "opacity", "size", "pos", "text", "font", "align", "active", "scrollTo", "title", "filled",
+  "radius", "startAngle", "endAngle", "bgStartAngle", "bgEndAngle", "pts" }
+
+-- What a tree shows now, as text. Raises where one of its functions does.
+local function picture(nodes, out)
+  local function add(value)
+    if type(value) == "table" then
+      local keys = {}
+      for k in pairs(value) do keys[#keys + 1] = k end
+      table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+      for _, k in ipairs(keys) do
+        out[#out + 1] = tostring(k)
+        add(value[k])
+      end
+    elseif type(value) ~= "function" then
+      out[#out + 1] = tostring(value)
+    end
+  end
+  for i = 1, #nodes do
+    local node = nodes[i]
+    if type(node) == "table" then
+      local visible = node.visible
+      if type(visible) == "function" then visible = visible() end
+      if visible ~= false and visible ~= 0 then
+        local plain = {}
+        for k, v in pairs(node) do if k ~= "children" and k ~= "visible" then plain[k] = v end end
+        for _, k in ipairs(ASKED) do
+          if type(plain[k]) == "function" then plain[k] = table.pack(plain[k]()) end
+        end
+        add(plain)
+        if type(node.children) == "table" then picture(node.children, out) end
+        out[#out + 1] = "end"
+      end
+    end
+  end
+  return out
+end
+
+-- What the state says besides, from the loss to the dashboard that is ready again: the loss is noted ahead of everything
+-- else, with the fuel still as read and the link's time from before; then the link is away; then it is back, its time
+-- begins at 0, the fuel is read again and the dashboard not ready yet.
+local STAGES = {
+  { rfConnected = true, connectionReady = true, linkSeconds = 95, asRead = true, seconds = { 0 } },
+  { rfConnected = true, connectionReady = true, linkSeconds = 95, asRead = true, unread = 0, seconds = { 0 } },
+  { rfConnected = false, connectionReady = false, seconds = { 0, 1, 5, 75 } },
+  { rfConnected = true, connectionReady = false, linkSeconds = 0, fuel = 80, seconds = { 0, 1, 5, 75 } },
+  { rfConnected = true, connectionReady = false, linkSeconds = 3, fuel = 80, seconds = { 0, 1, 5, 75 } },
+}
+
+-- The fixture at one of them, as the widget leaves it: the figures from before, the fuel with the level from before beside
+-- it where there was one, the flight's clock running on. `seconds` nil is the page to tell it from: the same figures
+-- without the sign of the loss, and with the link there, since a theme may take the link that is down for a sign as well.
+-- `uptime` is that link's time, false for none: a page that only counts from another time does not show the loss.
+local UPTIMES = { 95, 0, 3, false }
+local function loseLink(state, seconds, stage, level, uptime)
+  state.rfConnected, state.connectionReady, state.linkSeconds = stage.rfConnected, stage.connectionReady, stage.linkSeconds
+  if seconds == nil then
+    if not stage.rfConnected then state.rfConnected, state.connectionReady = true, true end
+    state.linkSeconds = uptime or nil
+  end
+  -- Not read, it is 0, or `nil` where the suite's own estimate had said that it has none; from the loss on it is 0.
+  if stage.asRead then state.fuel = level or stage.unread else state.fuel = stage.fuel or 0 end
+  state.fuelTelemetrySeen, state.fuelBeforeLoss = stage.fuel ~= nil or stage.asRead == true and level ~= nil, level
+  state.flightSeconds = 250
+  state.linkLostSeconds = seconds
+  return state
+end
+
+local function checkLostLink()
+  local file = type(init.inflight) == "string" and init.inflight or "widget.lua"
+  local label = "linkLost, " .. file
+  local chunk = loadfile(folder .. "/" .. file, "t")
+  local okMod, theme = false, nil
+  if chunk then okMod, theme = pcall(chunk, themeSuite) end
+  if not okMod or type(theme) ~= "table" then
+    red(label .. ": the module does not load (" .. tostring(theme) .. ")")
+    return
+  end
+  if type(theme.build) ~= "function" then
+    red(label .. ": the module has no build(), and boxes cannot show a lost link: the widget draws its waiting screen")
+    return
+  end
+  local zone = { x = 0, y = 0, w = width, h = height }
+  for _, place in ipairs(init.fullscreen == "theme" and { "zone", "fullscreen" } or { "zone" }) do
+    -- As the widget does it: a module of its own for each `state`, asked for its `sources` and its key ahead of the build.
+    local function build(state, own)
+      if own == nil then
+        own = select(2, runModule(file))
+        addNamed(state, own.sources)
+      end
+      askKey(own, zone, state)
+      local ctx = place == "fullscreen" and newCtx({ actions = {}, menuBuilt = false, runs = {} }, state) or nil
+      return own.build(zone, state, ctx), own
+    end
+    local function look(tree) return table.concat(picture(tree, {}), "\n") end
+    local function flying()
+      local state = makeState("inflight")
+      addFacts(state)
+      return state
+    end
+    local ok, err = pcall(function()
+      local stands, builds = true, true
+      for _, level in ipairs({ 82, false }) do
+        level = level or nil
+        local state = flying()
+        state.connectionReady, state.fuel, state.fuelTelemetrySeen = true, level or 0, level ~= nil
+        local tree, own = build(state)
+        for _, stage in ipairs(STAGES) do
+          local without, standing = {}, {}
+          for _, uptime in ipairs(UPTIMES) do
+            local function told()
+              without[look((build(loseLink(flying(), nil, stage, level, uptime))))] = true
+              loseLink(state, nil, stage, level, uptime)
+              standing[look(tree)] = true
+            end
+            -- A link without a time is no state of the widget, so a page may raise on it.
+            if uptime then told() else pcall(told) end
+          end
+          for _, seconds in ipairs(stage.seconds) do
+            loseLink(state, seconds, stage, level)
+            askKey(own, zone, state)
+            if standing[look(tree)] then stands = false end
+            -- The page is built during a loss where the pilot changes between the zone and fullscreen. Compared in a
+            -- module of its own, like the one without the sign; the one that stands is built again as well, and may not raise.
+            if without[look((build(loseLink(flying(), seconds, stage, level))))] then builds = false end
+            look((build(state, own)))
+          end
+        end
+      end
+      if stands and builds then return end
+      if builds then
+        red(label .. ", " .. place .. ": the page shows the lost link only when it is built, and the widget does not build it "
+          .. "again for that; read state.linkLostSeconds in a function of a node")
+      elseif stands then
+        red(label .. ", " .. place .. ": a page built while the link is lost does not show it")
+      else
+        red(label .. ", " .. place .. ": the page is the same with state.linkLostSeconds as without it, so the last figures "
+          .. "would pass for current ones")
+      end
+    end)
+    if not ok then red(label .. ", " .. place .. ": raised while the link is lost: " .. tostring(err)) end
+  end
+end
+
+if init.linkLost == true then
+  checkLostLink()
+elseif init.linkLost ~= nil then
+  red("init.lua: linkLost = " .. tostring(init.linkLost) .. " is not true, so the widget draws its waiting screen")
+end
+
+-- The phase modules, and the phases each of them draws.
+local modules, order = {}, {}
+for _, phase in ipairs(PHASES) do
+  local file, key = phaseFile(phase)
+  if modules[file] == nil then
+    modules[file] = { phases = {}, shown = {} }
+    order[#order + 1] = file
+  end
+  local list = modules[file].phases
+  list[#list + 1] = phase
+  modules[file].shown[phase] = key
+end
+
+for _, file in ipairs(order) do
+  local known = loadfile(folder .. "/" .. file, "t") ~= nil
+  local okMod, theme = runModule(file)
+  if known and not okMod then
+    red(file .. ": the module does not load (" .. tostring(theme) .. ")")
+  elseif okMod and type(theme) == "table" and type(theme.build) == "function" then
+    local zone = { x = 0, y = 0, w = width, h = height }
+    for _, phase in ipairs(modules[file].phases) do
+      for _, full in ipairs(init.fullscreen == "theme" and { false, true } or { false }) do
+        -- As the widget does it: a module of its own, asked for its `sources`, then for its key, and then built.
+        checkFacts(file .. " [" .. phase .. (full and ", full screen]" or "]"), phase, modules[file].shown[phase], function(state, lacks)
+          local _, own = runModule(file)
+          addNamed(state, own.sources, lacks)
+          askKey(own, zone, state)
+          if full then return own.build(zone, state, newCtx({ actions = {}, runs = {} }, state)) end
+          return own.build(zone, state)
+        end)
       end
     end
   end
@@ -730,8 +1084,10 @@ local function checkLook(file)
   for i = 0, 2 * #VIEW_PHASES - 1 do
     local name, phase = i < #VIEW_PHASES and "light" or "dark", VIEW_PHASES[i % #VIEW_PHASES + 1]
     local at, before = label .. ", " .. name .. " scheme", #findings
-    local state = makeState(phase)
+    local state = makeState(phase, select(2, phaseFile(phase)))
     state.scheme = name
+    addFacts(state)
+    addPhase(state, phase)
     local ok, answer = pcall(look, state)
     if not ok or type(answer) ~= "table" then
       once(red, at .. ": " .. (ok and "answers no table" or "raised: " .. said(answer)))
@@ -829,23 +1185,6 @@ if init.fullscreenExit ~= nil and not relyOnLongRtn then
   red("init.lua: fullscreenExit = " .. tostring(init.fullscreenExit) .. " is not \"longRtn\"")
 end
 
--- The phase modules, resolved the way the widget resolves them: a refinement phase falls back
--- to the phase it refines, and a phase with no module of its own to widget.lua.
-local PHASES = { "preflight", "armed", "inflight", "postflight", "offline" }
-local FALLBACK = { armed = "preflight", offline = "postflight" }
-local modules, order = {}, {}
-for _, phase in ipairs(PHASES) do
-  local key = phase
-  while type(init[key]) ~= "string" and FALLBACK[key] do key = FALLBACK[key] end
-  local file = type(init[key]) == "string" and init[key] or "widget.lua"
-  if modules[file] == nil then
-    modules[file] = { phases = {} }
-    order[#order + 1] = file
-  end
-  local list = modules[file].phases
-  list[#list + 1] = phase
-end
-
 for _, file in ipairs(order) do
   local label = file .. " [" .. table.concat(modules[file].phases, ", ") .. "]"
   local chunk = loadfile(folder .. "/" .. file, "t")
@@ -862,9 +1201,14 @@ for _, file in ipairs(order) do
   else
     local log = { actions = {}, menuBuilt = false, runs = {} }
     local state = makeState(modules[file].phases[1])
+    addFacts(state)
+    addNamed(state, theme.sources)
     local ctx = newCtx(log, state)
     local zone = { x = 0, y = 0, w = width, h = height }
-    local okBuild, tree = pcall(theme.build, zone, state, ctx)
+    local okBuild, tree = pcall(function()
+      askKey(theme, zone, state)
+      return theme.build(zone, state, ctx)
+    end)
     if not okBuild then
       red(label .. ": build() raised: " .. tostring(tree))
     elseif type(tree) ~= "table" then

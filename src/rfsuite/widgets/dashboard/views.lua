@@ -427,6 +427,28 @@ local function indexOf(stack, id)
   return nil
 end
 
+--- Whether view `id` may not show now: the link is lost in flight, the theme's in-flight page says so itself
+--- (utils.followLostLink in runtime.lua), and the view is one with readings, a theme's or one of the widget's pages in
+--- detail, which would show the last ones without a word. Under any other theme the registry has no such view then. The
+--- widget's own views, the quick menu among them, open as ever.
+function M.readingsStale(widget, id)
+  if widget.state == nil or widget.state.linkLostSeconds == nil then return false end
+  local entry = M.find(widget, id)
+  return entry == nil or entry.module == nil
+end
+
+--- Takes those views off the stack, as such a loss begins.
+function M.closeReadings(widget)
+  local stack = widget._viewStack
+  for i = stack ~= nil and #stack or 0, 1, -1 do
+    if M.readingsStale(widget, stack[i].id) then
+      if stack.held ~= nil then stack.held[stack[i].id] = nil end
+      forgetView(widget, stack[i].id)
+      table.remove(stack, i)
+    end
+  end
+end
+
 --- The id of the view on top of the stack, or nil when the stack is empty.
 function M.top(widget)
   local stack = widget._viewStack
@@ -618,7 +640,10 @@ function M.resolve(widget)
   if changed then session.refused = nil end
 
   if risen ~= nil then
-    for i = 1, #risen do raise(widget, risen[i]) end
+    for i = 1, #risen do
+      -- Not held, so it opens as soon as it may, where its condition still holds then.
+      if M.readingsStale(widget, risen[i]) then held[risen[i]] = nil else raise(widget, risen[i]) end
+    end
   end
 
   local id = M.top(widget)
@@ -886,6 +911,10 @@ function M.navigate(widget, after)
     local entry = M.find(widget, id)
     if entry == nil or entry.failed then
       viewLog("view '" .. id .. "' not opened: this widget has no such view")
+      return
+    end
+    if M.readingsStale(widget, id) then
+      viewLog("view '" .. id .. "' not opened: the link is lost in flight, and it does not say so")
       return
     end
     if not push(widget, id, false) then return end

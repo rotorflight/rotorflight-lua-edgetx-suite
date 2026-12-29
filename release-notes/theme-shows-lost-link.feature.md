@@ -1,0 +1,1 @@
+- **A dashboard theme can keep its in-flight page when the link is lost, with the time since and the last fuel level (`widgets/dashboard/runtime.lua`)**
