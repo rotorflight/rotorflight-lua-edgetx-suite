@@ -445,7 +445,8 @@ function R.tileRows(state)
         label = def.label,
         unit = R.unitOf(def),
         sample = def.sample,
-        value = def.make(state),
+        -- The flight screens name the unit of a signal strength in this reading's place; a tile is a quality or nothing.
+        value = def.id == "link" and UD.getter(function() return UD.link.quality(state) end, UD.integer) or def.make(state),
         color = def.color and def.color(state) or nil,
         range = range,
         rangeSample = def.perCell and "4.20 .. 4.20" or (def.sample .. " .. " .. def.sample),

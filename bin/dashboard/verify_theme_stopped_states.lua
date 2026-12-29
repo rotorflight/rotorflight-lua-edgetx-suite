@@ -191,7 +191,9 @@ local FULL, THREE_STOPS, EVERY_CALL = { 118, 88, 118 }, { 90, 68, 90 }, { 12, 12
 local ON_THE_GROUND = { [THREE_STOPS] = { 90, 67, 90 }, [EVERY_CALL] = { 12, 6, 12 } }
 -- One call more for the scene, or for its error.
 local ONE_CALL = { 117, 87, 117 }
-local FLOOR = { ["header_boxes and renderKey"] = EVERY_CALL, boxes = THREE_STOPS, ["broken entry in the air"] = ONE_CALL, ["broken header entry"] = ONE_CALL, ["shipped @kse5"] = ONE_CALL, layout = THREE_STOPS, build = THREE_STOPS, ["view build"] = THREE_STOPS, renderKey = EVERY_CALL, ["view renderKey"] = EVERY_CALL }
+-- A view is read in a call of its own, so one tick less.
+local VIEW_READ = { 89, 67, 89 }
+local FLOOR = { ["header_boxes and renderKey"] = EVERY_CALL, boxes = THREE_STOPS, ["broken entry in the air"] = ONE_CALL, ["broken header entry"] = ONE_CALL, ["shipped @kse5"] = ONE_CALL, layout = THREE_STOPS, build = THREE_STOPS, ["view build"] = VIEW_READ, renderKey = EVERY_CALL, ["view renderKey"] = EVERY_CALL }
 local EXPECTED = {}
 if not record then EXPECTED = assert(loadfile("bin/dashboard/theme_stopped_states_expected.lua"))() end
 local HANGS = { ["init.lua, menu, air"] = 1, ["init.lua, theme, air"] = 1, ["header_boxes and renderKey, zone, air"] = 1, ["header_boxes and renderKey, theme, air"] = 1 }

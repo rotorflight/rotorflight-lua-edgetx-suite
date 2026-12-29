@@ -1,0 +1,8 @@
+{
+  "id": "wizard-motor-hold-pause",
+  "name": "Wizard motor tests behind a pause",
+  "commands": [
+    "lua5.3 bin/wizard/verify_motor_hold_pause.lua"
+  ],
+  "rationale": "A motor test of the Helicopter Setup page never starts a motor again by itself, and a slow link does not end it."
+}

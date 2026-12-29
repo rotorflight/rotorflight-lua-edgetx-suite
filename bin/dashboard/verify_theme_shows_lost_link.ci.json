@@ -1,0 +1,8 @@
+{
+  "id": "theme-shows-lost-link",
+  "name": "A theme shows a link lost in flight",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_shows_lost_link.lua"
+  ],
+  "step": "Check that a theme that shows a lost link keeps its page in flight, and that every other theme gives way to the waiting screen"
+}

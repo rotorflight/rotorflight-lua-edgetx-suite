@@ -9,6 +9,8 @@
 --   * a theme that draws the pages itself (bin/themes/fixtures/own-pages, `ctx.page`) gets every reading, word and verdict of them;
 --   * Deck, Grid and Urban answer the four names with their own views;
 --   * the pass that begins a flight in full screen does nothing for them, and stays within the figure written down here;
+--   * a landing with a view open, behind a link lost in flight: its files are read in one pass and it is built in another, no
+--     answer of the board is taken in there, and the old picture stands meanwhile;
 --   * the battery view names the profile in force, its cells and its capacity, and the picked pack where it belongs to it;
 --   * every text fits its place in English and German, at the three screen sizes and in each step of the look.
 --
@@ -148,7 +150,7 @@ local function has(nodes, field, value)
 end
 local function open(w, Views, view)
   Views.navigate(w, "openView:detail_" .. view)
-  run(w, 14, 0)
+  run(w, 20, 0)
   return Views.top(w) == "detail_" .. view and screen() or {}
 end
 local function close(w)
@@ -737,11 +739,156 @@ do
   both, asked = true, 0
   open(w, Views, "battery")
   _G.loadScript = plainLoad
-  expect(stops == 1 and asked == 3 and shows(screen(), "two") and Views.top(w) == "detail_battery", "own pages: a stop at the limit, and the view is built again",
+  -- The stop, a pass for the code of each page, and the two builds as above.
+  expect(stops == 1 and asked == 5 and shows(screen(), "two") and Views.top(w) == "detail_battery", "own pages: a stop at the limit, and the view is built again",
     stops .. ", " .. asked)
   expect(ctx.page("battery") == nil and #logged == 1, "own pages: not outside a view's build, with a line in the log", logged[1])
   expect(ctx.page("weather") == nil and #logged == 2, "own pages: no page of another name", logged[2])
   Views.bind = bind
+end
+
+-- A theme that catches what `ctx.page` raises while the page's code is read: its view is built again all the same.
+do
+  put("catches", {
+    ["init.lua"] = [[return { name = "Catches", preflight = "w.lua", inflight = "w.lua", postflight = "w.lua", fullscreen = "theme", views = {
+      { id = "detail_battery", module = "v.lua" } } }]],
+    ["w.lua"] = 'return { build = function() return { { type = "label", x = 0, y = 0, w = 9, h = 9, text = "scene" } } end }',
+    ["v.lua"] = [[return { build = function(children, zone, state, ctx) local ok, page = pcall(ctx.page, "battery")
+      children[1] = { type = "label", x = 0, y = 0, w = 9, h = 9, text = ok and page and page.title or "no page" } end }]],
+  })
+  local w, Views = dashboard("user/catches")
+  run(w, 10, 0)
+  expect(shows(open(w, Views, "battery"), TITLE.battery) and #logged == 0, "a view that catches the wait has its page", logged[1])
+  -- One that asks for all four and catches each: one of them is read in a pass.
+  files[USER .. "catches/v.lua"] = [[return { build = function(children, zone, state, ctx) local texts = {}
+    for i, name in ipairs({ "battery", "link", "status", "telemetry" }) do local ok, page = pcall(ctx.page, name) texts[i] = ok and page and page.title or "none" end
+    children[1] = { type = "label", x = 0, y = 0, w = 9, h = 9, text = table.concat(texts, " ") } end }]]
+  w, Views = dashboard("user/catches")
+  run(w, 10, 0)
+  Views.navigate(w, "openView:detail_battery")
+  local most, reads = 0, 0
+  for _ = 1, 20 do
+    loaded = {}
+    run(w, 1, 0)
+    local n = count("theme_views/detail.lua")
+    most, reads = math.max(most, n), reads + n
+  end
+  expect(reads == 4 and most == 1, "a view that asks for all four pages reads one in a pass", reads .. ", at most " .. most)
+  expect(shows(screen(), table.concat({ TITLE.battery, TITLE.link, TITLE.status, TITLE.telemetry }, " ")), "and is built with all of them")
+end
+
+-- A landing with a view open, behind a link lost in flight. The board is asked anew who it is from the disarm on, so its
+-- answers come in while the phase changes and the theme's views are made again. FIGURE is the dearest pass that builds one, in
+-- instructions with the stubs' own, as they were counted when this was written and some 300 to spare: 18 305, 7 074 and 8 665. Read and
+-- built in one pass, with the board's answers, they were 24 808, 14 400 and 12 386.
+for _, case in ipairs({ { "system/rfstatus", "detail_telemetry", 18600 }, { "user/own-pages", "detail_telemetry", 7400 },
+  { "system/deck", "deck_battery", 9000 } }) do
+  local theme, id, figure = table.unpack(case)
+  local w, Views = dashboard(theme)
+  local up, sent, pumps, builds = true, 0, 0, 0
+  _G.getRSSI = function() return up and 100 or 0 end
+  local value, push, build = _G.getValue, Stubs.onPush, _G.lvgl.build
+  _G.getValue = function(name) if Stubs.sensors[name] ~= nil and not up then return 0 end return value(name) end
+  _G.getSourceValue = function(name) if Stubs.sensors[name] ~= nil then return Stubs.sensors[name], up, up end end
+  Stubs.onPush = function(...) if up then sent = sent + 1 return push(...) end return true end
+  _G.lvgl.build = function(...) builds = builds + 1 return build(...) end
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local pump = Msp.pump
+  Msp.pump = function(...) pumps = pumps + 1 return pump(...) end
+  run(w, 10, 0)
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"] = 1, 2
+  run(w, 10, 0)
+  Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 4, 60, 1500
+  run(w, 30, 0)
+  up = false
+  run(w, 30, 0)
+  up = true
+  run(w, 60, 0)
+  Views.navigate(w, "openView:" .. id)
+  run(w, 14, 0)
+  expect(w.flightMode == "inflight" and Views.top(w) == id and w.built == true, "control: " .. id .. " stands in flight behind a loss", w.flightMode)
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 0, 0, 0, 0
+  local reads, made, together, pumped, dear, asked, stands = 0, 0, 0, 0, 0, sent, true
+  for _ = 1, 160 do
+    local job = w._job and w._job.kind
+    loaded, pumps, builds = {}, 0, 0
+    local tally = 0
+    debug.sethook(function() tally = tally + 1 end, "", 1)
+    run(w, 1, 0)
+    debug.sethook()
+    stands = stands and #Stubs.lvgl.trees > 0
+    if job == id then
+      local files = count("theme_views/") + count(theme == "user/own-pages" and "/own-pages/telemetry.lua" or "/deck/battview.lua")
+      if files > 0 then reads = reads + 1 end
+      if builds > 0 then
+        made, dear = made + 1, math.max(dear, tally)
+        if files > 0 then together = together + 1 end
+        if pumps > 0 then pumped = pumped + 1 end
+      end
+    end
+  end
+  expect(w.flightMode == "postflight" and Views.top(w) == id and reads >= 1 and made >= 1 and sent > asked,
+    "control: " .. id .. " is read and built again behind the landing, with the board asked anew", reads .. ", " .. made .. ", " .. sent - asked)
+  expect(together == 0, id .. " of " .. theme .. ": never read and built in one pass", together)
+  expect(pumped == 0, id .. " of " .. theme .. ": no answer of the board is taken in where it is built", pumped)
+  expect(stands, id .. " of " .. theme .. ": a picture stands all the time")
+  expect(dear > 0 and dear <= figure, id .. " of " .. theme .. ": the build stays within its figure", dear)
+end
+
+-- What is not known is a dash, on the suite's page and in the data: an arm state that was never read is not "disarmed", "ready"
+-- or "safe", and a signal strength is no link quality.
+do
+  local core = "/SCRIPTS/RFSUITE/core/widgets/dashboard/theme_views/detail.lua"
+  local function both(name, state)
+    dashboard("system/rfstatus")
+    state.fuelLevels, state.scheme, state.themeConfig = { low = 30, critical = 15 }, "light", {}
+    state.derived, state.rfConnected = state.derived or {}, true
+    local view, texts, children = loadScript(core)({}, name, nil, state), {}, {}
+    view.build(children, { x = 0, y = 0, w = 800, h = 480 }, state, { action = function() end })
+    for _, node in ipairs(children) do
+      if node.type == "label" then texts[#texts + 1] = type(node.text) == "function" and node.text() or node.text end
+    end
+    return view.page(state).by, " | " .. table.concat(texts, " | ") .. " | "
+  end
+  local function said(texts, word) return string.find(texts, " | " .. word .. " | ", 1, true) ~= nil end
+  for _, case in ipairs({ { "never read", false, 0 }, { "never read, with a reason", false, 128 }, { "read", true, 0 } }) do
+    local by, texts = both("status", { armed = false, armedSeen = true, armedTaken = case[2], armDisableSeen = case[2] or case[3] ~= 0,
+      armDisableFlags = case[3], throttlePercent = 0 })
+    local words = said(texts, string.upper(Words.urban_disarmed)) or said(texts, Words.urban_ready_to_arm) or said(texts, Words.urban_throttle_safe)
+    expect(words == case[2], "the arm state " .. case[1] .. ": the page", texts)
+    local reason = case[3] ~= 0
+    if case[2] then
+      expect(by.arm.value() == Words.urban_disarmed and by.arming.level() == "ok" and by.throttle.value() == Words.urban_throttle_safe,
+        "the arm state " .. case[1] .. ": the data", by.arm.value())
+    else
+      expect(by.arm.value() == "-" and by.throttle.value() == "-" and by.arming.level() == (reason and "error" or nil)
+        and (by.arming.value() == "-") == not reason, "the arm state " .. case[1] .. ": the data", by.arm.value() .. ", " .. by.arming.value())
+    end
+  end
+  local by, texts = both("status", { armed = false, armedTaken = true, armDisableFlags = 0, throttlePercent = 0 })
+  expect(by.arm.value() == Words.urban_disarmed and by.arming.value() == "-" and by.arming.level() == nil
+    and not said(texts, Words.urban_ready_to_arm), "the reasons never read: disarmed, and not ready", texts)
+  by = both("status", { armed = false, armedTaken = false, armDisableFlags = 128 })
+  expect(by.arming.value() == "-" and by.arming.list() == nil, "reasons of the board before: not said", by.arming.value())
+  -- Through the dashboard: a radio without the two sensors, and with them.
+  for _, there in ipairs({ false, true }) do
+    local w, Views = dashboard("system/rfstatus", { before = function()
+      if not there then Stubs.sensors["ARM"], Stubs.sensors["ARMD"], Stubs.sensors["STAT"] = nil, nil, nil end
+    end })
+    run(w, 10, 0)
+    local nodes = open(w, Views, "status")
+    expect(#nodes > 20 and shows(nodes, Words.urban_ready_to_arm) == there
+      and shows(nodes, string.upper(Words.urban_disarmed)) == there and shows(nodes, Words.urban_throttle_safe) == there,
+      "the arm sensors " .. (there and "there" or "missing") .. ": the page says so")
+  end
+  for _, source in ipairs({ "RQly", "1RSS", "2RSS" }) do
+    local quality = source == "RQly"
+    local state = { lq = quality and 96 or -80, lqSource = source, rss1 = -80 }
+    local by, texts = both("link", state)
+    expect((by.rq.value() == "96") == quality and (by.rq.percent() == 96) == quality and (quality or by.rq.value() == "-")
+      and not said(texts, "-80%"), source .. ": the link quality", by.rq.value() .. texts)
+    expect(both("telemetry", state).link.value() == (quality and "96" or "-"), source .. ": its tile")
+  end
 end
 
 -- Deck, Grid and Urban: the same picture under both names.
@@ -823,7 +970,7 @@ do
             for _, armed in ipairs(tiles and { false } or { false, true }) do
               local children = {}
               local state = {
-                scheme = "light", fuelLevels = { low = 30, critical = 15 }, rfConnected = true, armed = armed, governor = 7,
+                scheme = "light", fuelLevels = { low = 30, critical = 15 }, rfConnected = true, armed = armed, armedTaken = true, armDisableSeen = true, governor = 7,
                 throttlePercent = 100, armDisableFlags = armed and 0 or 0x2100, batteryCellCount = 12, voltage = 50.4, batteryProfile = armed and 1 or 2,
                 batteryPick = { selectedId = "a", byId = { a = { name = "Goblin 700 pack number 12", targetProfile = 0 } } }, fuel = 100,
                 fuelTelemetrySeen = true, consumedMah = view == "battery" and 12000 or 5000, rpm = 9999, current = 188.8, escTemp = 110, mcuTemp = 80,

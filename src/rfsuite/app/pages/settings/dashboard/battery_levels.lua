@@ -45,7 +45,8 @@ function M.append(Controls, children, x, y, w, config, lowKey, criticalKey, opts
       end,
       display = function(value)
         if value == follow then return "@i18n(app.pages.settings_dashboard_theme.battery_suite)@ (" .. shared .. " %)" end
-        return value .. " %"
+        -- An open field turned past its limit keeps that figure and asks for the text alone.
+        return math.min(value, limit()) .. " %"
       end,
     })
     -- The shared control appends the label, then the field.

@@ -70,14 +70,6 @@ end
 
 M.onSave = saveConfig
 
-local function settingText(i18n, key, fallback)
-  if i18n and i18n.t then
-    local text = i18n.t(key)
-    if text and text ~= key and text ~= "" then return text end
-  end
-  return fallback
-end
-
 function M.build(ctx)
   ui.page = ctx and ctx.page and ctx.page.id or nil
   loadConfig(ctx.preferences)
@@ -89,7 +81,7 @@ function M.build(ctx)
 
   local children = ctx.children
   local x, y, w = ctx.x, ctx.y, ctx.w
-  Controls.appendSectionHeader(children, x, y, w, settingText(ctx.i18n, "widgets.dashboard.battery", "Battery"), true, function() end)
+  Controls.appendSectionHeader(children, x, y, w, "@i18n(app.pages.settings_dashboard_theme.section_battery)@", true, function() end)
   BatteryLevels.append(Controls, children, x, y + Controls.SECTION_H, w, ui.values, "fuel_warn", "fuel_crit",
     { common = ui.levels })
 end
