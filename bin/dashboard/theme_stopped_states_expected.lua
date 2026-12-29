@@ -1,6 +1,7 @@
 -- What stood in each state of verify_theme_stopped_states.lua while every theme was loaded as the dashboard is created, recorded with its
 -- --record: the kind of the drawn screen and the number of its nodes, the theme, the view of the full screen, whether it is built,
 -- and the readings taken for it.
+-- Since then changed: a screen file stopped once is asked for again, so the pilot's theme stands on the ground too and not Default.
 return {
   ["bgcolor, battery, ground"] = { "battery_pick 8 user/mine battery_pick true", "voltage" },
   ["bgcolor, menu, air"] = { "menu 6 user/mine menu true", "voltage" },
@@ -163,13 +164,13 @@ return {
   ["renderKey, theme, ground"] = { "nil 0 user/mine nil false", "" },
   ["renderKey, zone, air"] = { "nil 0 user/mine nil false", "" },
   ["renderKey, zone, ground"] = { "nil 0 user/mine nil false", "" },
-  ["screen file once, battery, ground"] = { "battery_pick 8 system/default battery_pick true", "link,pid_profile,rate_profile,voltage" },
+  ["screen file once, battery, ground"] = { "battery_pick 8 user/mine battery_pick true", "voltage" },
   ["screen file once, menu, air"] = { "menu 6 user/mine menu true", "voltage" },
-  ["screen file once, menu, ground"] = { "menu 10 system/default menu true", "link,pid_profile,rate_profile,voltage" },
+  ["screen file once, menu, ground"] = { "menu 10 user/mine menu true", "voltage" },
   ["screen file once, theme, air"] = { "fs_theme 25 user/mine nil true", "voltage" },
-  ["screen file once, theme, ground"] = { "fs_theme 56 system/default nil true", "link,pid_profile,rate_profile,voltage" },
+  ["screen file once, theme, ground"] = { "fs_theme 32 user/mine nil true", "voltage" },
   ["screen file once, zone, air"] = { "scene 3 user/mine nil true", "voltage" },
-  ["screen file once, zone, ground"] = { "scene 27 system/default nil true", "link,pid_profile,rate_profile,voltage" },
+  ["screen file once, zone, ground"] = { "scene 3 user/mine nil true", "voltage" },
   ["screen file, battery, ground"] = { "battery_pick 8 system/default battery_pick true", "link,pid_profile,rate_profile,voltage" },
   ["screen file, menu, air"] = { "menu 6 system/default menu true", "link,voltage" },
   ["screen file, menu, ground"] = { "menu 10 system/default menu true", "link,pid_profile,rate_profile,voltage" },

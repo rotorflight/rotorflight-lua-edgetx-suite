@@ -1,0 +1,3 @@
+- **A theme of the pilot's own is loaded like a shipped one (`widgets/dashboard`):**
+  - It is no longer loaded while the radio creates the widget, where it shared one call with the settings, but on the first passes behind the waiting screen. That leaves both more room to EdgeTX's instruction limit.
+  - Where its file is stopped at that limit, the dashboard asks for it again on the next passes, up to three times, before the Default theme takes its place.

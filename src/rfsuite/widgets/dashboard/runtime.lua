@@ -3642,7 +3642,12 @@ end
 -- The caller keeps the last two so that a phase change can be told from a MODULE change without
 -- reading init.lua off the card again: a phase that falls back to the module already on screen
 -- must not tear the scene down and build it again for no visible difference.
+--
+-- `utils.themeStopped` says behind it that the radio's instruction limit met the phase module, which is then not a broken one:
+-- reloadActiveTheme asks for it again on a later tick. Not here, since behind a stop the call runs on without a limit, and a
+-- file of the pilot's may not end. Not for init.lua, which full screen reads as well: one without an end would run oftener there.
 local function loadThemeModuleForState(themePath, flightMode)
+  utils.themeStopped = nil
   local initTable, base, folder = loadThemeInit(themePath)
   local stateKey = themeStateKey(initTable, flightMode)
 
@@ -3670,6 +3675,7 @@ local function loadThemeModuleForState(themePath, flightMode)
       return theme, stateKey, initTable
     end
     loadError = ok and "not a theme module" or theme
+    utils.themeStopped = not ok and isCpuLimitError(theme)
   end
   utils.themeFellBack = true
   if Log and type(Log.emitf) == "function" then
@@ -5579,6 +5585,15 @@ function Runtime.new(zone, options)
     else
       finishThemeLoad(self, nextConfig)
     end
+    if utils.themeStopped and self._themeLoadTries < 3 then
+      -- Default stands in for a theme whose file was stopped, and the next tick asks for that again: the count stands, so three
+      -- times in all, and a change of folder is still one. Nothing is raised, so no tick is lost to the widget's pause.
+      if self._shmOn then
+        Log.emitf("rfsuite.widget.theme", "debug", "theme %s was stopped at the instruction limit, try %d of 3",
+          tostring(selectedTheme), self._themeLoadTries)
+      end
+      return
+    end
     self._themeFolder, self._themeFolderPath = folder, selectedTheme
     self._themeLoadTries = nil
   end
@@ -6740,11 +6755,13 @@ function Runtime.new(zone, options)
     -- is in performBackgroundWork. Queuing a scene job here would build against the theme that
     -- reload is about to replace, and run ahead of it. widget.background queues no scene jobs. The
     -- same holds between the two halves of a staged load: the module is in, its readings are not,
-    -- and, outside fullscreen, while the post-flight reload waits for the disarm's event tasks
-    -- (_edgeHoldBusy). In fullscreen (`event` not nil) a menu or view on top must follow its keys
-    -- for the up to 3 s of that wait, so there the surface keeps building -- also when the reload
-    -- had already been carried off a read pass before the hold began.
-    if (self._themeSourcesPending or (self._themeReloadPending and not (self._edgeHoldBusy and isInteractive))
+    -- while a theme whose file was stopped is asked for again (_themeLoadTries), and, outside fullscreen,
+    -- while the post-flight reload waits for the disarm's event tasks (_edgeHoldBusy). In fullscreen
+    -- (`event` not nil) a menu or view on top must follow its keys for the up to 3 s of that wait, so
+    -- there the surface keeps building -- also when the reload had already been carried off a read
+    -- pass before the hold began.
+    if (self._themeSourcesPending or (self._themeLoadTries or 3) < 3
+        or (self._themeReloadPending and not (self._edgeHoldBusy and isInteractive))
         or (self._edgeHoldBusy and not isInteractive))
         and not tuningMode then
       self._passEndAt = nowSeconds()
