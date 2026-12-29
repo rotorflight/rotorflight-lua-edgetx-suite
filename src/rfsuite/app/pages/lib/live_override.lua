@@ -158,8 +158,12 @@ local function queueInput(self, at, value, sendIf, inFront)
     isWrite = true,
     sendIf = sendIf,
     timeout = timed and self.hold * REPLY_PART or nil,
+    -- What is left of a send when an answer comes late would go out with a later message, unasked, and hold the outputs again.
+    -- Without a time nothing is renewed, and the release goes out behind it in any case.
+    dropLeftoverOnComplete = timed,
     processReply = function(message)
-      if not sendIf or self.held ~= held then return end
+      -- One with a part dropped may never have left whole, and the answer be that to an older request: sent again when it is due.
+      if not sendIf or self.held ~= held or message.__dropped then return end
       -- Counted from when it was sent: the flight controller has taken it no earlier.
       local now = M.now()
       held[at] = message.__sentAt or now

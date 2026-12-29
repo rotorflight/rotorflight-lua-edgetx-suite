@@ -244,6 +244,114 @@ for _, page in ipairs(PAGES) do
   done()
 end
 
+-- The radio takes no frame of a request from the one numbered `board.refuse` on.
+local function refusing()
+  local take, frame = Stubs.onPush, 0
+  Stubs.onPush = function(kind, p)
+    frame = (p[3] & 0x10) ~= 0 and 1 or frame + 1
+    if board.refuse and frame >= board.refuse then return false end
+    return take(kind, p)
+  end
+end
+-- A renewal is answered so late that it has been sent a second time, and the radio has not taken all of that yet. Behind a pause
+-- longer than the override lasts, the rest must not go out with the next message: it would hold the outputs again, unasked.
+for _, page in ipairs(PAGES) do
+  for frame = 1, 2 do
+    local name = page.id .. ": a second send refused from frame " .. frame .. " on"
+    world(page, "master")
+    refusing()
+    switchOn(page)
+    step(5)
+    local override = find(w.page.onSave, "ui").override
+    board.rtt = 65
+    local function renewal() return w.queue.currentMessage == override.out and w.queue.retryCount or 0 end
+    local again = step(60, function()
+      if renewal() == 1 then board.refuse = frame end
+      return renewal() == 2
+    end)
+    local waits = w.queue.common.txPending()
+    check(again and waits and step(3, function() return renewal() == 0 end), name .. ", the late answer ends the renewal (control)", again)
+    clock = clock + 500
+    board.refuse, board.rtt = nil, 0
+    local on, moved = board.on, nil
+    step(secondsOf(3), function() moved = moved or anyHeld() end)
+    check(board.on == on and not moved and not isOn(), name .. ", nothing is held again behind a pause", board.on - on)
+    done()
+  end
+end
+-- A release ended by a late answer to an older request, while the radio has not taken it: it stays in the transmit buffer and goes
+-- out with the next message. The outputs would stay held without it where the firmware knows no time.
+for _, page in ipairs({ PAGES[2], PAGES[4] }) do
+  world(page, "4.6.0")
+  refusing()
+  local older
+  local deliver = Stubs.pushFrame
+  Stubs.pushFrame = function(command, frame)
+    local current = w.queue.currentMessage
+    if command == 0x7B and current and (current.command == OVERRIDE or current.command == SERVOS) then older = { table.unpack(frame) } end
+    return deliver(command, frame)
+  end
+  switchOn(page)
+  step(5)
+  board.refuse = 1
+  press()
+  step(20, w.queue.common.txPending)
+  local release = w.queue.currentMessage
+  board.push(0x7B, older)
+  step(2)
+  check(release and w.queue.currentMessage ~= release and held(page) and not isOn(), page.id .. ", 4.6.0: a release ended before the radio has taken it (control)")
+  board.refuse = nil
+  w.queue:add({ command = 101 })
+  step(5)
+  check(not anyHeld(), page.id .. ", 4.6.0: it goes out with the next message")
+  done()
+end
+
+-- The same with the first ON where the firmware knows a time: it is not taken for confirmed, and goes out once more.
+-- `stopped`: the pass ends at the instruction limit as its bytes are handed over, before the queue has noted when it was sent.
+for at = 1, 4 do
+  local page, stopped = PAGES[at < 3 and 2 or 4], at % 2 == 0
+  local name = page.id .. (stopped and ", stopped as it is handed over" or "")
+  world(page, "master")
+  refusing()
+  local older
+  local deliver = Stubs.pushFrame
+  Stubs.pushFrame = function(command, frame)
+    local current = w.queue.currentMessage
+    if command == 0x7B and current and (current.command == OVERRIDE or current.command == SERVOS) then older = { table.unpack(frame) } end
+    return deliver(command, frame)
+  end
+  switchOn(page)
+  press()
+  step(20)
+  local long, send, on = page.live == MIXER and 5 or 4, w.queue.common.sendRequest, nil
+  w.queue.common.sendRequest = function(command, payload, opts)
+    local at = #payload - 3
+    if on or #payload ~= long or payload[at] + payload[at + 1] * 256 ~= page.on then return send(command, payload, opts) end
+    board.refuse, on = 1, w.queue.currentMessage
+    local taken = send(command, payload, opts)
+    if stopped then error("CPU limit", 0) end
+    return taken
+  end
+  press()
+  step(20, function() return on ~= nil end)
+  local waits = w.queue.common.txPending()
+  older[3] = older[3] & 0x7F -- not the refusal of the question
+  board.push(0x7B, older)
+  step(2)
+  local override = find(w.page.onSave, "ui").override
+  check(on and waits and (on.__sentAt == nil) == stopped and w.queue.currentMessage ~= on and not anyHeld(), name .. ": the first ON ended before the radio has taken it (control)")
+  check(not override:confirmed(), name .. ": it is not taken for confirmed")
+  board.refuse = nil
+  local early
+  local held = step(secondsOf(3), function()
+    if override:confirmed() and not held(page) then early = true end
+    return override:confirmed() and held(page)
+  end)
+  check(held and not early, name .. ": it goes out once more, and is confirmed then", held)
+  done()
+end
+
 -- A pass can be stopped anywhere by the radio's instruction limit. Stopped at each line of a renewal in turn, the outputs stay
 -- held; stopped at each line of the end, the next pass ends it, says so and leaves nothing held.
 local function stoppedAt(line, fn)

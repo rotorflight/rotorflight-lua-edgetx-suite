@@ -4693,8 +4693,8 @@ function M.run(event, touchState)
           if state.closeReleaseCut == "over" then logToFile("Closing waits no longer for it.") end
           local _, cut = pcall(SavePipeline.cutShort)
           -- Cut short, it is said at once, while the release is still being tried. One that was through already is told only
-          -- where the block may stay.
-          if (cut or state.closeReleaseCut == "over") and not state.closeSaidAt then M.sayNotSent(now) end
+          -- where the block may stay. Nothing is put up over an armed model.
+          if (cut or state.closeReleaseCut == "over") and not state.closeSaidAt and not isModelArmed() then M.sayNotSent(now) end
         end
         pcall(MspRuntime.tick)
         pcall(SavePipeline.wakeup)

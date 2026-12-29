@@ -258,6 +258,7 @@ do
   w.tick(1.1)
   w.tick(1.1)
   equal(m.done, true, "completed with bytes left: completes on its sends")
+  equal(m.__dropped, true, "completed with bytes left: its handler can tell")
   allow = false
   h.refuse = 0
   w.ask(OTHER, nil)

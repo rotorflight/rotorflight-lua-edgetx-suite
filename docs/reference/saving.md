@@ -435,8 +435,9 @@ controller included where the page asks for one. That takes as long as before, o
 
 If something is still waiting then, or was given up while the tool closed because the link was lost or no answer came, or if the
 save failed or its restart was not sent, the tool says so for three seconds and closes; after the first second any key ends it.
-Then switch the flight controller off and on before you fly. When the model is armed meanwhile, it closes at once and says
-nothing. Opened from the dashboard, the tool closes at once and the dashboard sends the rest.
+Then switch the flight controller off and on before you fly. Closed while the model is armed, the tool says nothing and waits
+only for a save that still has to take back its block against arming. It can miss a model that is armed while it closes.
+Opened from the dashboard, the tool closes at once and the dashboard sends the rest.
 
 **An override that could not be released** ends by itself after a few seconds, where the firmware knows a
 time for it (see *Live overrides* below). With older firmware, 4.6.0 among it, it can keep its flight controller
