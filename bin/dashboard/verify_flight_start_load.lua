@@ -21,7 +21,7 @@ local ONE = [[local suite = ...
 LOADS.one = (LOADS.one or 0) + 1
 if BREAK and BREAK("one") then error("a fault", 0) end
 return {
-  sources = function(_, state) return state.flightMode == "inflight" and { "rpm" } or { "voltage" } end,
+  sources = function(_, state) if BREAK and BREAK("sources") then error("a fault", 0) end return state.flightMode == "inflight" and { "rpm" } or { "voltage" } end,
   build = function()
     BUILDS = BUILDS + 1
     if RAISE and RAISE() then error("a fault", 0) end
@@ -118,6 +118,10 @@ check(r.shownBefore == "system/default" and r.loads == 1, "Default stands in on 
 r = fly("user/mine", files("one.lua", true), function() BREAK = function() return true end end)
 control(r, "a file that never loads", "system/default")
 check(r.key == "inflight" and r.loads == 1, "a file that never loads: Default shows its screen for the flight", tostring(r.key) .. " " .. r.loads)
+
+r = fly("user/mine", files("one.lua", true), function() local n = 0; BREAK = function(what) if what == "sources" then n = n + 1 end; return what == "sources" and n == 1 end end)
+control(r, "readings that failed on the ground", "user/mine")
+check(r.loads == 1 and r.sources == "rpm", "readings that failed on the ground: the start of the flight asks again", r.loads .. " " .. r.sources)
 
 r = fly("user/mine", files("one.lua", true), function() RAISE = function() return BUILDS <= 3 end end)
 control(r, "a build that raised on the ground", "user/mine")

@@ -5347,6 +5347,7 @@ function Runtime.new(zone, options)
         if type(boxes) == "function" then
           local ok, b = run(boxes, nil, self.state)
           if ok and type(b) == "table" then parsedBoxes = b end
+          if not ok then self.themeStateKeys.inflight = "inflight" end
         elseif type(boxes) == "table" then
           parsedBoxes = boxes
         end
@@ -5373,6 +5374,8 @@ function Runtime.new(zone, options)
       local function collectDeclared(declared)
         if type(declared) == "function" then
           local ok, list = run(declared, nil, self.state)
+          -- The start of the flight asks for them again, also where the screen stays.
+          if not ok then self.themeStateKeys.inflight = "inflight" end
           declared = (ok and type(list) == "table") and list or nil
         end
         if type(declared) ~= "table" then return end
