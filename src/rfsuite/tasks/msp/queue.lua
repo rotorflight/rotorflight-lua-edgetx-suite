@@ -943,9 +943,10 @@ function Queue:processQueue(now)
     -- its sends, not on what the transport took); the next message's flush sends them, as it always
     -- has -- a repeat of a frame that already went out. A message that asks for it
     -- (`dropLeftoverOnComplete`: a send that must not go out later than its own sendIf check) has
-    -- them dropped here instead.
+    -- them dropped here instead, and `__dropped` tells its handler: the answer may be that to an older request.
     if msg.dropLeftoverOnComplete == true and self.common and type(self.common.txPending) == "function"
       and self.common.txPending() and self.common.clearTxBuf then
+      msg.__dropped = true
       self.common.clearTxBuf()
     end
     msg.buf = buf

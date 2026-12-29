@@ -438,6 +438,35 @@ for _, case in ipairs({
   check((said == true) == case[3], "Modes, " .. case[1] .. (case[3] and ": said" or ": nothing is said"), said)
   if case[3] == false then check(eaten, "Modes, " .. case[1] .. ": it was lost (control)") end
 end
+-- The request that blocks the model from arming is lost on its way, so the model can be armed while the save still owes the release.
+-- The tool closed then puts nothing up over the armed model. On the ground the same is told.
+for _, flying in ipairs({ false, true }) do
+  modes(20)
+  sent, delay = {}, 5
+  local toBoard = Stubs.onPush
+  Stubs.onPush = function(kind, p)
+    -- The command stands behind the flags in MSPv2, in front in the compact framing.
+    if (p[3] & 0x10) ~= 0 and p[(p[3] >> 5) & 3 == 3 and 4 or 5] == 99 then silent = true end
+    return toBoard(kind, p)
+  end
+  page.onSave({ requestRebuild = function() end, reportSave = function() end })
+  local lost = run(100, function() return silent end)
+  armed = flying
+  run(5)
+  local Armed, Pipeline = _G.rfsuite.require("lib/armed.lua"), _G.rfsuite.require("tasks/msp/save_pipeline.lua")
+  local before, owes = Armed.isArmed(), Pipeline.owesRelease()
+  home.requestClose()
+  local said, cut, reading
+  local took = run(400, function()
+    if state.closeReleaseCut and not cut then cut, reading = true, Armed.isArmed() end
+    said = said or shown("Not everything reached the flight controller.")
+    return ended
+  end)
+  local label = "Modes, the block never arrives, " .. (flying and "armed" or "not armed") .. " as the tool is closed"
+  check(lost and before == flying and owes and cut and reading == flying and ended and not blocked, label .. ": the release is waited for in vain (control)",
+    string.format("armed %s, owed %s, cut %s, armed at the cut %s, %s passes", tostring(before), tostring(owes), tostring(cut), tostring(reading), tostring(took)))
+  check((said == true) == not flying, label .. (flying and ": nothing is said" or ": said"), said)
+end
 
 print(string.format("tool close waits: %d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
