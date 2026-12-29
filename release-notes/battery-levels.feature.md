@@ -1,1 +1,0 @@
-- **One setting for when the battery turns yellow and red, 30 % and 15 % (`settings/dashboard/theme`)**: colours change in Urban, Deck, Grid, @KSE4, @KSE5, @Kevd, @AERC, @SRB-RC; levels you set stay

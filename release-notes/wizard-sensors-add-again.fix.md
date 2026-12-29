@@ -1,1 +1,0 @@
-- **Setup wizard: missing telemetry sensors can be added again after a write to the flight controller failed (`helicopter_setup`)**

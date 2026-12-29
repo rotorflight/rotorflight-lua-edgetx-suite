@@ -1,1 +1,0 @@
-- **System Status says when the model lacks the sensors and what to press, and shows its result again after Reload (`tools/diagnostics/system_status`)** (#835, #1404)

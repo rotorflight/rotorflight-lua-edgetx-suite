@@ -1,1 +1,0 @@
-- **Setup wizard: a save that did not come through is never called saved, also where EdgeTX stops the wizard while it handles the answer (`helicopter_setup`)** (#1493)
