@@ -380,8 +380,8 @@ local function finish(widget, reason, outcome)
   if host == nil then return end
 
   -- EdgeTX stops a call once and lets the rest of it run. Stopped before this line, nothing has been touched, and the next call
-  -- drops the tool.
-  if not pcall(letGo, widget, host) then letGo(widget, host) end
+  -- drops the tool. Whatever ends the second try, the rest is still put back below.
+  if not pcall(letGo, widget, host) then pcall(letGo, widget, host) end
 
   leaveSave()
   -- Dropped without its closing sequence, a save that still asked for the flight controller ends with its page.

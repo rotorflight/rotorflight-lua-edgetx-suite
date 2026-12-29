@@ -309,8 +309,11 @@ local function tornDown(page)
   repeat
     count = count + 1
     local load, trees = host.loader, #Stubs.lvgl.trees
-    local real, begun, through = host.home.releasePages, false, false
-    host.home.releasePages = function() begun = true real() through = true end
+    local real, begun = host.home.releasePages, false
+    host.home.releasePages = function() begun = true real() end
+    local module, closed = find(host.home.run, "getActivePageModule")(), 0
+    local onClose = module.onClose
+    module.onClose = function(...) closed = closed + 1 return onClose(...) end
     if load == nil or _G.loadScript ~= load or clients.tool ~= true or state.activePageMenuId ~= page then
       bad = "the tool was not whole before the drop (control)"
       break
@@ -333,7 +336,7 @@ local function tornDown(page)
         if begun or #Stubs.lvgl.trees ~= trees then bad = "half dropped, and the tool still there" break end
         ToolHost.abandon(widget, "drop again")
       end
-      if not through or state.activePageMenuId ~= nil then bad = "the pages were not released"
+      if closed ~= 1 or state.activePageMenuId ~= nil then bad = "the page was closed " .. closed .. " times"
       elseif host.loader ~= nil or _G.loadScript == load then bad = "the tool's loader is still in place"
       elseif clients.tool ~= nil then bad = "the tool is still on the MSP queue" end
       if bad ~= nil then break end
@@ -344,6 +347,18 @@ local function tornDown(page)
   until reached or bad ~= nil
   check(stops > 15 and bad == nil, page .. ": torn -- a drop stopped before the pages still lets everything go",
     bad and (bad .. ", stopped after " .. count) or (stops .. " stops"))
+  Stubs.releaseCard()
+end
+
+-- A clear that raises on its own account, each time: the page is not closed then, but the loader and the client still go.
+do
+  local widget, _, host = toolOn(PAGES[1])
+  local load, clear = host.loader, _G.lvgl.clear
+  _G.lvgl.clear = function() error("no screen", 0) end
+  local ok, err = pcall(ToolHost.abandon, widget, "no screen")
+  _G.lvgl.clear = clear
+  check(ok and _G.loadScript ~= load and _G.rfsuite.require("tasks/msp/runtime.lua").getState().clients.tool == nil,
+    "torn -- a clear that fails does not keep the loader and the MSP client", err)
   Stubs.releaseCard()
 end
 
