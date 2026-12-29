@@ -122,6 +122,65 @@ end
 check(once > 100, "a stopped request went out once from most places (control)")
 check(twice == 0, "a request is sent twice within its reply window, from " .. twice .. " of " .. none + once + twice .. " places")
 
+-- `writtenAt` says when a write had gone to the radio whole: only one the flight controller can put together from its frames, in their
+-- sequence, and never later than its last frame. Stopped at every instruction of the sending, each frame at a time of its own.
+do
+  local take, clock, frames = transport.mspSend, 0, {}
+  function getTime() return clock end
+  transport.mspSend = function(payload)
+    frames[#frames + 1] = { at = clock, status = payload[1], bytes = { table.unpack(payload, 2) } }
+    return true
+  end
+  -- When the last whole request had arrived: a start mark, then each frame with the next number, until its bytes are there.
+  local function arrived()
+    local at, need, seq = nil, nil, nil
+    for _, frame in ipairs(frames) do
+      local number = frame.status & 0x0F
+      if frame.status & 0x10 ~= 0 then need = 5 + (frame.bytes[4] | frame.bytes[5] << 8) - 7
+      elseif need and need > 0 and number == (seq + 1) & 0x0F then need = need - 7
+      else need = nil end
+      if need and need <= 0 then at, need = frame.at, nil end
+      seq = number
+    end
+    return at
+  end
+  local noted, later, missing = 0, 0, 0
+  local long = {} -- the sequence comes round
+  for i = 1, 109 do long[i] = i end
+  for _, request in ipairs({ { 0, 200, 0 }, { 1 }, { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, long }) do
+    for at = 1, 4000 do
+      local common = new("crsf")
+      common.setProtocolVersion(2)
+      frames, clock = {}, 100
+      common.sendRequest(195, request, { write = true })
+      local count, stopped = 0, false
+      for _ = 1, #request // 7 + 4 do
+        clock = clock + 50
+        pcall(function()
+          debug.sethook(function()
+            count = count + 1
+            if count == at then stopped = true debug.sethook() error("CPU limit", 0) end
+          end, "", 1)
+          if common.txPending() then common.processTxQ() end
+          debug.sethook()
+        end)
+        debug.sethook()
+      end
+      local note, whole = common.writtenAt(195), arrived()
+      if note and (not whole or note > whole / 100) then later = later + 1 end
+      if not stopped then
+        check(note == whole / 100, "a write of " .. #request .. " bytes that is not stopped is noted with its last frame")
+        break
+      end
+      stops = stops + 1
+      if note then noted = noted + 1 else missing = missing + 1 end
+    end
+  end
+  check(noted > 100 and missing > 100, "stopped writes are noted, and others are not (control): " .. noted .. ", " .. missing)
+  check(later == 0, "a write is noted that did not arrive whole, or later than it did, from " .. later .. " places")
+  transport.mspSend, getTime = take, nil
+end
+
 check(stops > 100, "the stops were reached")
 
 if failures > 0 then

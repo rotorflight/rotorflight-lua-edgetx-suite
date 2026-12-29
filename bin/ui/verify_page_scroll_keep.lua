@@ -39,6 +39,8 @@ local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 Stubs.clearCard()
 Stubs.install("."); FC.install(Stubs); Stubs.reset(); FC.reset()
+-- A page reads once the flight controller has told its API version.
+FC.replies[1] = { 0, 12, 9 }
 Stubs.installTool()
 -- The Telemetry page draws its groups from an accepted record.
 for _, name in ipairs({ "telemetry_config", "rx_config" }) do

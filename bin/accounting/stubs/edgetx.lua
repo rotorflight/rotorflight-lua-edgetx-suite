@@ -307,8 +307,10 @@ Stubs.lvgl = {
   refs = {},
 }
 
+-- It goes through the tables with `next`, as the radio does (lua_next): no metamethod of a table runs, so
+-- there is no Lua of the suite in this walk that a count would miss.
 local function collectRefs(node, refs)
-  for _, v in pairs(node) do
+  for _, v in next, node do
     if type(v) == "function" then
       refs[#refs + 1] = v
     elseif type(v) == "table" then
@@ -617,7 +619,13 @@ function Stubs.install(root)
     build = function(children)
       Stubs.lvgl.trees[#Stubs.lvgl.trees + 1] = children
       local refs = Stubs.lvgl.refs
-      collectRefs(children, refs)
+      -- On a radio this walk is C and costs no instruction, so a count that is running rests for it.
+      -- It goes on after a tree that raises as well: the widget catches that and works on in the pass.
+      local hook, mask, every = debug.gethook()
+      debug.sethook()
+      local ok, err = pcall(collectRefs, children, refs)
+      debug.sethook(hook, mask, every)
+      if not ok then error(err, 0) end
       return true
     end,
     -- Present as a function, not called: the tuning screen asks the lvgl table whether this

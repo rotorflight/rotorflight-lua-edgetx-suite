@@ -58,8 +58,12 @@ the widget to find the module for the phase it is in.
 | `pages` | table | Optional. Splits the theme's settings into pages, one tile each. See [Splitting the settings into pages](#splitting-the-settings-into-pages). |
 | `standalone` | boolean | `true` keeps the theme off the *Dashboard* → *Settings* page even if it declares `configure`. |
 | `fullscreen` | string | Optional. `"theme"` makes fullscreen show this theme at the fullscreen size instead of the quick menu. See [A theme that takes fullscreen](#a-theme-that-takes-fullscreen). Omit it and fullscreen is what it has always been. |
-| `keys` | table | Optional fullscreen bindings for `pageDown`, `pageUp`, `mdl`, `sys`, `tele`, and `exit` (short RTN with the theme itself showing). Host shortcut actions (`widgets/dashboard/keys.lua`): `"none"`, `"openView:menu"`, `"openTool"`, `"openTool:tools_flight_log_page"`, `"exitFullscreen"`; theme views can use `"openView:<id>"` (see [actions](dashboard-views.md#what-follows-a-press)). A non-Theme choice on the global Keys page wins, including the PAGE/SYS/TELE defaults; on Theme, base-layer resolution is `ctx.keys[key]`, then `init.keys[key]`, then nothing. No shipped theme declares this table. |
+| `keys` | table | Optional fullscreen bindings for `pageDown`, `pageUp`, `mdl`, `sys`, `tele`, and `exit` (short RTN with the theme itself showing). Host shortcut actions (`widgets/dashboard/keys.lua`): `"none"`, `"openView:menu"`, `"openTool"`, `"openTool:tools_flight_log_page"`, `"exitFullscreen"`; theme views and [the views in detail](#the-views-in-detail) can use `"openView:<id>"` (see [actions](dashboard-views.md#what-follows-a-press)). A non-Theme choice on the global Keys page wins, including the PAGE/SYS/TELE defaults; on Theme, base-layer resolution is `ctx.keys[key]`, then `init.keys[key]`, then nothing. No shipped theme declares this table. |
+| `contract` | number | Optional. The version of the [contract](#the-version-of-the-contract) the theme is written for. Nothing in the suite reads it yet. |
 | `fullscreenExit` | string | Optional, read only by `bin/themes/validate.lua`. `"longRtn"` declares that the theme binds no control that leaves fullscreen and relies on a long press on RTN. |
+| `look` | string | Optional. File name of the theme's look for [the views in detail](#the-views-in-detail). |
+| `details` | string | Optional, for a free-form theme that has views in detail of its own: what their ids start with. See [the views in detail](#the-views-in-detail). |
+| `linkLost` | boolean | Optional, for a free-form theme. `true` promises that the inflight page shows a link lost in flight itself; it then stays in place of the widget's waiting screen. See [A link lost in flight](#a-link-lost-in-flight). |
 | `views` | table | Optional, for a free-form theme. Views of the theme's own, and looks for the widget's: see [Views of a theme's own](#views-of-a-themes-own). |
 
 Beside it, `icon.png` is the tile the theme selector draws. The path is built from the folder
@@ -78,6 +82,48 @@ local init = {
 
 return init
 ```
+
+## What a theme's files are handed: `suite`
+
+The suite runs a theme's Lua files, `init.lua` aside, with one argument
+(`widgets/dashboard/theme_api.lua`): the phase modules, the modules of its views, `configure.lua`,
+and each file the theme loads through that argument. A file takes it in its first line; one that
+does not is run as before.
+
+```lua
+local suite = ...
+local Common = suite.load("common.lua")
+```
+
+| `suite.` | What it is |
+| --- | --- |
+| `contract` | The version of the contract this suite keeps. See [below](#the-version-of-the-contract). |
+| `path` | The theme as the settings name it: `system/<folder>` or `user/<folder>`. |
+| `dir` | The theme's folder on the card, ending in `/`. |
+| `load(file)` | What `file`, a path inside the theme's folder, returned. It is run once, with the same `suite`, and kept: the phases, the views and a settings page opened from the dashboard then get the same value. Name a file the same way everywhere. A file that is missing or raises raises here too, and is not kept; one that returns nothing is run again at each call. |
+| `logo(scheme)` | The path of the suite's logo that can be read on a `"light"` or on a `"dark"` ground; anything else gives the light one. `suite.logo(state.scheme)` is the one for the scheme the pilot has chosen. |
+
+So a theme names neither its own folder nor the suite's: a copy under another name loads its own
+files. What `load` keeps goes when the dashboard changes to another theme and no dashboard on the
+radio uses this one any more. The settings page may share it with the dashboard, so nothing that
+belongs to one page or one widget should be kept in such a file. A theme that remembers something, the
+highest value of a session for example, therefore keeps it by the `state` it was handed: two dashboards
+have two, and one dashboard keeps its own through all phases.
+
+### The version of the contract
+
+What this page promises a theme through `suite` and the context of its settings module has a version
+of its own, a whole number: `suite.contract`, today `1`. A theme says in `init.lua` which one it is
+written for, `contract = 1`.
+
+The number rises when a theme can rely on something more, or on something else, and not with a
+release. A suite serves themes of every lower number as well, so a theme that finds a higher one than
+its own has nothing to do. One that finds a lower one is on a suite too old for it: nothing stops it
+there yet, so where it can do without what is missing, it asks for the number before it uses it.
+Something that is to go is announced here a release before it does.
+
+An older suite, from before the contract, hands over nothing: `suite` is `nil` there. A phase module
+that uses it without asking raises, and the widget draws the Default theme in its place.
 
 ## What puts the widget into each phase
 
@@ -132,8 +178,20 @@ The three inflight conditions, any one of which is enough:
 Once any of them has been true, a latch is set and the phase stays `inflight` for the rest of
 the armed session — a governor dropping out or the throttle coming back through the threshold
 in autorotation does not send the screen back to `armed`. The latch is cleared on the next
-arm edge, and on the flight controller reconnect edge; the disarm hands it to the postflight
-phase, which is what makes a landing produce a summary screen and a bench arm not produce one.
+arm edge, and on the edge of a new flight controller connection; the disarm hands it to the
+postflight phase, which is what makes a landing produce a summary screen and a bench arm not produce
+one.
+
+**A flight that goes on over a lost link keeps the latch.** The flight controller is asked who it
+is only once the model is disarmed, so after a loss in flight the reconnect edge comes with the
+landing. Where the link came back with the model still armed and the flight controller's id had been
+read before the loss (`MspRuntime.flightWentOn()`), that edge does not reset the session: the summary,
+the theme and the battery pick stay those of the flight that has just ended. Without an id from before
+the loss there is nothing to compare, and the landing starts the session afresh. The version is read
+before the id; a load of the summary's module that falls due between the two waits for the id. An id of
+another flight controller, or a read that ends without one, starts the session afresh then. A link that
+goes while the id is still owed leaves the summary standing, as after any flight; whatever connects next
+is a new session.
 
 **The postflight module waits for the disarm's event tasks, up to three seconds.** The disarm
 starts the `ondisarm` tasks (`tasks/events/ondisarm/manifest.lua`: the flight record, the flight
@@ -151,7 +209,7 @@ The flight log write itself does not share a widget call with the telemetry read
 `ondisarm` flight log task makes its first call (`Events.passTaken()`), the read steps aside to the
 next call (see `docs/developer/background-tasks.md`).
 
-Two consequences worth knowing before writing a theme:
+Three consequences worth knowing before writing a theme:
 
 - **The post-flight screen outlives the link, and that is what `offline` names.** While the
   inflight latch is set and the flight controller is no longer answering, the widget stops
@@ -162,9 +220,81 @@ Two consequences worth knowing before writing a theme:
   can be armed again, in `offline` nothing on the screen can change any more. The theme outlives
   the link too: a model's own theme stays on the post-flight screen once its preferences have gone
   with the link, until the next flight controller connects (see below).
+- **A link lost in flight is not `offline`.** While the model counts as armed the phase stays
+  `inflight`, and until the dashboard is ready again the widget draws its own waiting screen in place of the
+  theme; the quick menu or in-flight tuning opened before stays, a view with readings closes. A theme that says `linkLost = true` keeps its
+  page and shows the loss itself: see [A link lost in flight](#a-link-lost-in-flight).
 - **A model that never publishes `armflags` never leaves preflight.** The arm reading is what
   every phase decision is built on, and the widget deliberately distinguishes *read as disarmed*
   from *never read at all*.
+
+### A link lost in flight
+
+By default the widget's waiting screen takes the place of the theme when the link goes in flight, and
+the theme's page comes back once the dashboard is ready again: usually one and a half to five seconds
+behind the link. A free-form theme can keep its page instead. It says so in `init.lua`:
+
+```lua
+return {
+  name = "Mine",
+  inflight = "inflight.lua",
+  linkLost = true,
+}
+```
+
+That is a promise: **the inflight page shows that the link is lost, so that no old figure looks like a
+current one.** The page stays as it was built, and its functions are asked on, so the theme reads the loss
+in them. The first two are there only for a theme that says `linkLost = true`:
+
+| Field | What it holds |
+| --- | --- |
+| `state.linkLostSeconds` | `nil` while nothing is lost. From the loss on the whole seconds without a link, a number from 0. It counts while the link is gone, stands still from its return until the dashboard is ready again, and is then `nil`. If the link goes again before that, it counts on. |
+| `state.fuelBeforeLoss` | The level `state.fuel` had when the link went, `nil` where none had been read, and `nil` again together with `state.linkLostSeconds`. Read this one while the link is lost: `state.fuel` itself can be 0 then, and is read again before the dashboard is ready. |
+| `state.flightSeconds` | Runs on: the flight does. |
+
+```lua
+local function lost(state) return state.linkLostSeconds ~= nil end
+
+-- in build(zone, state, ctx)
+{ type = "label", x = 10, y = 10, text = function()
+  if not lost(state) then return "" end
+  return string.format("LINK LOST %d:%02d", state.linkLostSeconds // 60, state.linkLostSeconds % 60)
+end },
+{ type = "label", x = 10, y = 40,
+  text = function()
+    local fuel = nil
+    if lost(state) then fuel = state.fuelBeforeLoss elseif state.fuelTelemetrySeen then fuel = state.fuel end
+    return fuel and string.format("%d%%", math.floor(fuel)) or "--"
+  end,
+  color = function() return lost(state) and GREY or WHITE end },
+```
+
+- **Show it as long as `state.linkLostSeconds` is not `nil`,** at 0 as well, and also where it stands still: the link is
+  back then, but the figures are not all read again yet.
+- **Voltage, current, headspeed, the temperatures and the capacity used are the last ones** and stand still without a
+  link, and so does `state.derived`, unless the theme is loaded anew meanwhile. `state.packNotFull` is `nil`.
+- **The page is not built again for the loss.** What is worked out in `build` stays as it was, so the sign of the loss has
+  to be in a function. A theme that wants another layout besides lets its `renderKey` change with
+  `state.linkLostSeconds ~= nil`, not with the number, which would have the page built every second.
+- **It lasts until something connects again, without a time limit.** Nothing tells the radio that the model
+  has landed and was switched off meanwhile, so the page goes on counting there.
+- **It ends with the flight.** Once the model is read as disarmed, or the flight controller turns out to be
+  another one or one the suite does not talk to, the page is taken off the screen
+  with the widget's next call, both fields are `nil` from then on, and the waiting screen or the page of the next phase follows.
+- **The waiting screen comes all the same** where the model was armed but not in flight yet, where no theme
+  was loaded when the link went, where the module has no `build`, and where the Default theme stands in for one that did
+  not load.
+- **At full screen the page is there where the theme draws that itself** (`fullscreen = "theme"`); under any other the
+  waiting screen stands there. Presses and keys go on working. The model counts as armed, so the tool and in-flight tuning
+  do not open, and what is not offered while armed is refused.
+- **Views with readings close.** Only the inflight page has promised to show the loss. So the theme's own views, in the zone
+  too, and the widget's [pages in detail](#the-views-in-detail) close as the link goes and do not open before the dashboard
+  is ready again; one whose `openWhen` still holds opens by itself then,
+  over a view that is open. The quick menu opens as ever.
+
+The announcements do not depend on any of this. `bin/themes/validate.lua` refuses a theme that says
+`linkLost = true` and whose page looks the same with `state.linkLostSeconds` as without it, or shows it only once it is
+built anew.
 
 ### What a phase change costs
 
@@ -173,6 +303,12 @@ the theme path for the new phase, loads that phase's module, rebuilds the box li
 standing LVGL tree down; the scene is then built in chunks of eight boxes, one chunk per pass,
 and swapped in at the end. So the modules of one theme are independent screens that share
 nothing at runtime except what they both read off the state table.
+
+An `armed` module of its own is loaded in the dearest pass of a flight: the one that also starts the tasks of the
+arming, with a telemetry read in it where the widget's calls come half a second or more apart. A theme that only
+wants another picture while the model is armed saves that load by declaring no `armed` module and letting its
+`preflight` module look at `state.armed`, in `renderKey` and in `build`; its `sources` then name the readings of
+both pictures.
 
 A reload that moves to another theme is spread over two logic ticks of the widget's background
 work: the module is loaded on the first — with the shared modules of the new theme — and the
@@ -195,7 +331,10 @@ A load that the radio stops at its instruction limit is not taken for done. Stop
 tick, the whole load runs again after the widget's pause, three runs in all; if the third is stopped
 too, the theme before stays on the screen until the next change. Where no theme stands yet, the load is
 asked for until one does. Stopped while the readings are collected, that half runs again, and after the
-third time the scene is built without them. A fault in a theme is not tried again. `bin/dashboard/verify_theme_load_stopped.lua` stops
+third time the scene is built without them. A fault in a theme is not tried again, and neither is a user
+theme's phase module that is stopped while it runs: the Default theme stands in its place until the next load,
+as it does for a module with a fault. A `boxes` or `sources` function of a user theme that is stopped leaves its
+readings out until then. `bin/dashboard/verify_theme_load_stopped.lua` stops
 both halves at many points.
 
 The first load, when the radio creates the widget, depends on whose theme it is. The radio stops `create()` at the same
@@ -205,7 +344,9 @@ and its readings follow on a later tick, so what its phase module and the files 
 `bin/dashboard/verify_create_budget.lua` holds both `create()` and the first refreshes for the shipped themes.
 
 A phase change that resolves to the *same* module does not reload anything, and does not rebuild
-the scene either. That is what keeps the two optional phases free for a theme that does not
+the scene either. What counts is the phase a module is declared for, not its file: a theme that names one
+file for `preflight` and for `inflight` has it loaded again, and the scene rebuilt, when the flight begins.
+That is what keeps the two optional phases free for a theme that does not
 declare them: entering `armed` on a theme without an `armed` module leaves the preflight scene
 standing rather than rebuilding it into itself.
 
@@ -302,12 +443,51 @@ reloaded with it; one made after the pick is found at the next look, as any save
 take its save as its own (a reload already waiting, a preference file it cannot stat), the pick is
 reloaded. Without `fstat` the dashboard sees no save at all, its own or another's, so no save is reloaded for.
 
-Load a shared module through `rfsuite.require` wherever the theme loads it, `configure.lua`
+A theme that takes [`suite`](#what-a-themes-files-are-handed-suite) loads its shared modules with
+`suite.load` everywhere; what follows is for one that does not. Load a shared module through
+`rfsuite.require` wherever the theme loads it, `configure.lua`
 included. A module loaded with `loadScript` alone has no cache entry, so its global cannot be
 released with the rest, and the next load of the theme would pair it with fresh copies of the
 modules it requires. A module loaded this way returns its table: one that returns nothing gets
 no cache entry either, `rfsuite.require` hands out `nil` for it as for a file that did not load,
 and every load runs it again ([the module loader](../reference/module-loader.md)).
+
+### The full screen views Deck, Grid and Urban share
+
+The battery, link, status and telemetry views, the themes' own menu and the view kit are the same in
+Deck, Grid and Urban, so each stands once, in `widgets/dashboard/theme_views/`. The file of the same
+name in the theme's folder loads it and hands it the theme's name; `init.lua` names those files for the
+five views as before. Each view then draws through the kit of that theme, which brings its
+`common.lua`; the link and telemetry views also read its `layout.lua`. A change to one of these views changes
+it in all three themes. `bin/dashboard/verify_shared_theme_views.lua` holds the three folders to it.
+
+What the views draw with stands there once as well, and the three themes start from it:
+
+| File | What it holds | Loaded by |
+| --- | --- | --- |
+| `theme_views/helpers.lua` | the words of the four views and the kit, the text metrics, the nodes, the readers and formats of the values, the colours a reading takes | each theme's `common.lua`, which adds the palettes, the battery's steps, the arm colours in force without a choice, and what only that theme draws |
+| `theme_views/readings.lua` | the list of readings a card, a slot, a row or a telemetry tile can show, and the telemetry view's tiles | each theme's `layout.lua`; Grid adds seven readings of its own |
+
+`theme_views/detail.lua` makes the same four views for every other theme ([the views in detail](#the-views-in-detail)).
+Deck, Grid and Urban answer those names with their own views, by `details` in their `init.lua`.
+
+A new reading is one entry in `readings.lua`: the settings pages and the screens of all three themes offer it. Its `id`
+has to be free in all three: Deck's cards have kinds with ids of their own (`L.KINDS`), and Grid its seven readings.
+
+- The shared file is loaded with `loadScript` and gets no entry of its own in the module cache, so the
+  release described above has nothing more to drop: a theme's kit stands under the theme's own path and
+  global, as before. Each load runs the file anew, so no two themes share its state, and with two or
+  three of these themes loaded at once each holds its own copy in memory, as before.
+- `flight.lua` and `postflight.lua` stay in each theme's folder although they are alike as well. They
+  load in the widget call that brings a screen of the theme up (at connect, when the model goes into
+  flight, after a landing, and when it is armed again from the statistics), one of the calls closest to
+  the instruction limit, and a second file would add to it. `helpers.lua` and `readings.lua` load wherever
+  `common.lua` and `layout.lua` do, once with each of them, and stay with those two.
+- A copy of one of these themes in the user folder holds the loaders, so its views are the suite's and
+  change with it. To give the copy a view of its own, put the file from `theme_views/` in the loader's
+  place and write the shipped theme's name for the `...` in its first line of code, as
+  `local theme = "urban"`. This holds for the five views; the kit is always the shipped theme's. A copy
+  that carries its own view code from before keeps it.
 
 ## What a phase module returns
 
@@ -598,8 +778,8 @@ ending at 100 has nowhere to draw that.
 Not a sensor. It is `1` while the main pack is gone and the flight controller is still
 answering, and `0` otherwise: the pack reads as gone rather than merely low (1.0 V or less; 2.0 V
 per cell or less once the pack has read 3.0 V per cell with the same cell count in this
-connection; or a fall at idle current that has been confirmed -- an unplugged pack whose reading
-follows the speed controller's capacitors down. While such a fall is still being judged -- at
+connection, and once more where a reading between the two comes within two seconds after a gap of two
+seconds or more; or a fall at idle current that has been confirmed -- an unplugged pack whose reading follows the speed controller's capacitors down. While such a fall is still being judged -- at
 least the first second or two, longer for a slow fall -- it stays `0`), it had read a real voltage earlier in
 this connection, and a BEC voltage is there beside it. It is the test
 `lib/audio.lua` makes for its *Main power lost* announcement, decided in one place
@@ -646,6 +826,13 @@ why the signature is needed to read the word at all, and why several protocols d
 status*: they fill no status word, so their zero is not a clean bill of health. Which protocols
 those are, and what the two sensors need on the flight controller before they exist on the radio,
 is in [ESC status](../reference/esc-status.md).
+
+**Level 1 is not always "all is well".** It also stands beside *NO STATUS* and *UNKNOWN ESC*. So a theme does
+not draw an "all is well" from the level alone: it shows the text, or asks a third name of each pair:
+`esc_status_known` beside `esc_status`, `esc_status_live_known` beside `esc_status_live`. It is `true` where the
+text says something about the controller, `false` where it only says that there is no status to read, and `nil`
+where nothing answers. It is not declared with its pair, so name it as well. No sensor is read for it that the
+pair does not read.
 
 Three properties a theme has to know:
 
@@ -726,10 +913,58 @@ the first out for itself will not agree with the announcement that speaks it:
 
 | Field | What it says |
 | --- | --- |
-| `state.mainPowerLost` | The main pack is gone while the flight controller is still answering — it reads as gone rather than merely low (1.0 V or less; 2.0 V per cell or less once the pack has read 3.0 V per cell with the same cell count; or a confirmed fall at idle current, `false` while the fall is still being judged), it had read a real voltage earlier in this connection, and a BEC voltage is there beside it. It is the test `lib/audio.lua` makes for its *Main power lost* announcement, decided in one place (`Audio.mainPowerLost`) and published here; it does **not** depend on that announcement being switched on. A theme drawing it would show the voltage slot as running on the reserve and the fuel reading as unknown, because neither is being measured any more. It is refreshed on the telemetry cadence, so like every other reading it stands still on a post-flight screen whose link is gone. |
-| `state.packNotFull` | The pack plugged in was not full: `true` when its voltage per cell was below the flight controller's *Full cell voltage* less the *Margin* of the *Pack Not Full* announcement, `false` once it was judged full, `nil` until it has been judged -- which waits for the connect chain to finish and for a pack voltage, a cell count and the battery configuration read over MSP, so it arrives after the first fuel reading. Judged once per connection and kept for the rest of it, so a pack running down in flight does not turn it `true`; judged again after a reconnect. It is the verdict `lib/audio.lua` speaks for that announcement, decided in one place (`Audio.packNotFull`) and published here on the telemetry cadence; it does **not** depend on that announcement being switched on. Read it with `== true`: `nil` and `false` both mean "nothing to say". Urban, Grid and Deck draw their fuel gauge orange instead of green while it is `true`. |
+| `state.mainPowerLost` | The main pack is gone while the flight controller is still answering — it reads as gone rather than merely low (1.0 V or less; 2.0 V per cell or less once the pack has read 3.0 V per cell with the same cell count, and once more where a reading between the two comes within two seconds after a gap of two seconds or more; or a confirmed fall at idle current, `false` while the fall is still being judged), it had read a real voltage earlier in this connection, and a BEC voltage is there beside it. It is the test `lib/audio.lua` makes for its *Main power lost* announcement, decided in one place (`Audio.mainPowerLost`) and published here; it does **not** depend on that announcement being switched on. A theme drawing it would show the voltage slot as running on the reserve and the fuel reading as unknown, because neither is being measured any more. It is refreshed on the telemetry cadence, so like every other reading it stands still on a post-flight screen whose link is gone. |
+| `state.packNotFull` | The pack plugged in was not full: `true` when its voltage per cell was below the flight controller's *Full cell voltage* less the *Margin* of the *Pack Not Full* announcement, `false` once it was judged full, `nil` until it has been judged -- which waits for the connect chain to finish and for a pack voltage, a cell count and the battery configuration read over MSP, so it arrives after the first fuel reading. A cell count estimated from the pack voltage is not enough: the verdict waits for the flight controller's, and stays `nil` where the flight controller reports one cell for a pack of more, and for a connection on which the model was armed first (`session.armedOnLink`), a link that comes back in flight included. Judged once per connection and kept for the rest of it, so a pack running down in flight does not turn it `true`; judged again after a reconnect. It is the verdict `lib/audio.lua` speaks for that announcement, decided in one place (`Audio.packNotFull`) and published here on the telemetry cadence; it does **not** depend on that announcement being switched on. Read it with `== true`: `nil` and `false` both mean "nothing to say". Urban, Grid and Deck draw their fuel gauge orange instead of green while it is `true`. |
+| `state.cellsUnclear` | The cell count the flight controller detected is in doubt. While it is `true` the widget lays the line *Cell count unclear, please check the battery settings* over the lower edge of the zone (`widgets/dashboard/cells_notice.lua`), except in full screen and where the text does not fit. The rule is in `lib/pack_cells.lua` (`unclear`, `unclearNow`): taken once per connection with the verdict above, over with the first arm. A theme needs to do nothing for it. |
+| `state.cellsCounted` | The cell count the pilot is told for a moment after a pack has been plugged in: a table with `cells` and `estimated`, or `nil`. While it is there the widget lays *6S detected* or *about 14S, estimated* over the lower edge of the zone (`widgets/dashboard/cells_notice.lua`), except in full screen and where the text does not fit. The rule is in `lib/pack_cells.lua` (`countNow`): only with *Cell count* 0, once per pack and connection, once the count has been read for two seconds (a cell count sensor that is silent for up to two seconds in between does not start them again), not while the model is armed, an estimate only once the flight controller has answered one cell for a pack estimated about the same, and `nil` while `state.cellsUnclear` is due. A theme needs to do nothing for it; the count itself is `state.batteryCellCount`. |
 | `state.alerts` | The levels of the announcements under *Settings* → *Audio* → *Events*, one entry per alert, resolved the way the alert itself resolves them — the connected model's own ESC temperature levels where it has them, a pair entered the wrong way round put in order — so a theme colouring the same reading agrees with the voice. `lq`, `rssi`, `trss`, `rsnr`, `tsnr`, `tpwr`, `escTemp`, `mcuTemp` and `escLoad` are each `{ on, warn, critical }`; `skipped` is `{ on, count, window }`, the telemetry dropouts alert. Units are the alert's own: percent for the link entries — the link quality, the headroom over the air rate's sensitivity floor (`rssi`, `trss`), the position between its two SNR thresholds (`rsnr`, `tsnr`) and the share of the TX power maximum (`tpwr`, where higher is worse) — degrees Celsius for the temperatures and percent of the ESC's current limit for `escLoad`. `tpwr` also carries `max`, the maximum in mW its shares are of: the pilot's *Maximum (mW)* where *Own Maximum* is on, otherwise the module's Max Power where the TX power alert (which reads it only while it is on) had read it when the theme was loaded, and *Maximum (mW)* otherwise — a read that finishes later is taken at the next load. `on` is the alert's own switch; whether a theme colours a reading whose alert is off is the theme's choice. Resolved when the theme is loaded — saving the announcement settings reloads it, as saving the theme's own settings does — so a box may read it in a threshold's limit; read-only, a fresh table per load, nothing per frame. An alert the suite does not have is absent rather than a placeholder. Urban's link bars read it, and so does the Default theme's link quality box where its *Colour at alert levels* is on. |
 | `state.eventLog` | What changed on the craft and when: the last thirty transitions, oldest first, each `{ kind, value, text, level, time }`. `kind` is `"armed"`, `"disarmed"`, `"connected"`, `"disconnected"`, `"governor"` or `"esc"`; `value` is the governor state index for `"governor"`; `text` is the speed controller's own verdict for `"esc"`, already in the package's language, and nil otherwise, so the theme names every other kind in its own words; `level` is 1 information, 2 warning, 3 error (the speed controller's levels, which `"esc"` carries and a disconnect takes as 2); `time` is the radio's clock as `HH:MM:SS`, empty on a radio without one. A connection's first governor state is its starting point and is not an entry; its speed controller's first verdict is. An `"esc"` entry exists only while the active theme declares `esc_status_live` — the history reads the verdict the snapshot already resolved and never the sensors. The table is never nil, is kept across connections, and changes only on a transition, so a closure reading the newest entries (`log[#log]`, `log[#log - 1]`, ...) reads a few fields per frame and allocates nothing. |
+
+The plain readings below are for a theme that draws itself. Most are refreshed on the telemetry
+cadence. Once the model has been in the phase `inflight`, the telemetry read stops while the link is
+down, so what was last read stays for the post-flight page; three fields say what became of a flight whose link
+was lost, see [A link lost in flight](#a-link-lost-in-flight). A reading that does not arrive leaves
+the one before it standing, so around the start and the end of a connection or a flight a value can
+be older than the others. `state.scheme`, `state.units` and `state.fuelLevels` follow the settings: once the
+dashboard has read saved ones, which waits while the model is armed, the theme is loaded anew with them.
+
+| Field | What it holds |
+| --- | --- |
+| `state.rfConnected` | `true` while the radio link is up. It does not say that the flight controller has answered. |
+| `state.linkSeconds` | For how many whole seconds the radio link has been up, `nil` without one. Each return of the link starts it at 0 again. It is a time, not a proof: a reading not received again since then still holds its old value, and nothing says so for a single reading. A theme decides from when on it shows its figures as fresh. For how long a link has been gone in flight is another value, `state.linkLostSeconds`, see [A link lost in flight](#a-link-lost-in-flight). |
+| `state.txBattery` | The transmitter's own battery: `volts`, `percent` between the battery limits set on the radio, and `low`, `true` from about the battery warning set there on down, as the suite's own screens show it. There while the phase module on screen, or a view open at full screen, names `tx_battery` in its `sources` (a view that alone names it has it behind its first build, not in it); `nil` otherwise, and where the radio gives no voltage. Read every five seconds, also while the telemetry read stands still. It is no box `source`. |
+| `state.armed` | `true` while the model is armed, as last read. It starts as `false`, also where the arm state never arrives. |
+| `state.armedSeen` | `true` once the arm state has been read since the flight controller connected. While it is `false`, `armed` being `false` says nothing. |
+| `state.armedTaken` | `true` while `state.armed` is the arm state as last read; `false` before one was read, and while a reading is refused because the flight controller says otherwise. A theme that calls a model disarmed or safe asks this. |
+| `state.armDisableSeen` | `true` once `state.armDisableFlags` has been read since the flight controller connected. While it is not, 0 says nothing. |
+| `state.voltage`, `state.current`, `state.watts`, `state.bec_voltage` | The pack voltage, the current, the power and the BEC voltage, in V, A and W; 0 until read. Where no sensor gives the power it is voltage times current. |
+| `state.rpm`, `state.governor` | The headspeed in rpm and the number of the governor state; 0 until read. In the modes without a state, `state.governorMode` says more; see the section on `text` / `governor` above. |
+| `state.escTemp`, `state.mcuTemp`, `state.altitude` | The temperatures, as whole numbers, and the altitude; 0 until read. The suite takes them as degrees Celsius and metres. A theme that draws them itself converts them to what the pilot has chosen, `state.units`; a box or gauge that names one of them as its `source` does it by itself. |
+| `state.units` | The units chosen on *Settings* → *Localization*: `state.units.temperature` is `"C"` or `"F"`, `state.units.altitude` is `"m"` or `"ft"`. Read only. |
+| `state.scheme` | The colour scheme chosen on *Settings* → *General* → *Appearance*, `"light"` or `"dark"`, for a theme that has colours for both. Nothing makes a theme follow it. |
+| `state.fuelLevels` | When the battery turns yellow and red, in percent of `state.fuel`, as chosen on *Settings* → *Dashboard* → *Theme*: `state.fuelLevels.low` is yellow at and below, `state.fuelLevels.critical` red. Both are whole numbers from 0 to 100, `critical` is not above `low`, and they are there with nothing chosen, 30 and 15. The suite's own percentage arcs take them for the battery. A theme with levels of its own puts them over these where the pilot has set them. Read only. |
+| `state.lqSource` | The name of the sensor `state.lq` was read from last, `nil` until one has answered. On `"1RSS"` and `"2RSS"` the figure is a signal strength in dBm, on the others a link quality in percent. |
+| `state.linkRfMode`, `state.linkGeneration` | The air-rate number the receiver reports (`RFMD`) and the ExpressLRS generation it has to be read by: 3, 4, or 0 for anything else. The first is read only while the theme names `link_packet_rate` or `link_floor`; the second is `nil` until that is known. |
+| `state.profile`, `state.rateProfile` | The numbers of the active PID profile and of the active rate profile as last read, `nil` until then. |
+| `state.batteryProfile` | The number of the battery profile as last read, `nil` until then. The profiles are 1 to 6. |
+| `state.battery_config` | The battery settings of the flight controller, `nil` until they have been read: `batteryCapacity` in mAh, and where the firmware sends them, the capacities of the six profiles as `batteryCapacity_0` to `batteryCapacity_5`, so that of `state.batteryProfile` is found one lower. The limits for one cell are `vbatmincellvoltage`, `vbatwarningcellvoltage`, `vbatfullcellvoltage` and `vbatmaxcellvoltage`, in hundredths of a volt, and `batteryCellCount` is the cell count set there, 0 where the flight controller counts by itself. The reserve set there is `consumptionWarningPercentage`, in percent; one set for the model on the radio goes before it. Read only: it is the suite's own table. |
+| `state.consumedMah` | The capacity used, in mAh. It starts at 0, and is `nil` while the suite's own fuel estimate says it has none. |
+| `state.fuelTelemetrySeen` | `true` once a fuel reading has arrived on this connection, `false` again when the link is lost or the suite's fuel estimate says it has none. `state.fuel` starts at 0, so a theme asks this first to tell an empty pack from one not read yet. |
+| `state.throttlePercent` | The throttle in percent, a whole number; 0 until it has been read. |
+| `state.armDisableFlags` | The reasons that block arming, one bit each, as the flight controller numbers them; 0 where nothing blocks, and also until the sensor has been read. Otherwise as last read. |
+| `state.flights` | The number of flights the flight controller counts. |
+| `state.flightSeconds` | How long the model has been armed in this flight, in seconds; while disarmed, the figure of the last flight. It stands still while the link is lost, but for a theme that says `linkLost = true`. |
+| `state.linkLostSeconds`, `state.fuelBeforeLoss` | For a theme that says `linkLost = true`: how long the link has been lost in flight and the fuel level from before, `nil` while nothing is lost. See [A link lost in flight](#a-link-lost-in-flight). |
+| `state.totalFlightSeconds` | The armed seconds the flight controller counts over all flights, with the flight in progress added. Where it gives none, those since the link came up. |
+| `state.flight` | The record of the current and the last flight with their highest and lowest values; see [Flight statistics](../reference/flight-statistics.md). The capacity used, for a page after the flight, is `state.flight.last.maxConsumedMah`: the highest count reached in that flight, not what the flight alone used, see there. |
+| `state.derived.model_name` | The name of the helicopter from the flight controller. Until that has been read in a connection, and where the flight controller has none, it is the name of the radio's model, or `"--"`. So a theme that remembers something for a helicopter does not take the first name it sees for it. |
+| `state.derived.model_image`, `state.derived.model_image_own` | The path of the model's picture. It always holds one: where the model has none it is the suite's logo for a dark ground. `model_image_own` is `true` for a picture of the model's own and `false` for the logo, so a theme can show something else then, or `suite.logo(state.scheme)`. |
+| `state.lastFlightSeconds` | How long the last flight was armed, in seconds. It is kept after the link is lost and goes back to 0 when a link comes up. |
+| `state.lastFlightEndingCells` | The cell count taken together with the landing voltage at the disarm; `nil` from the next arming on, and where no count was known. |
+| `state.hadArmedFlight` | `true` from the first arming on, until a flight controller connects again. A flight that went on over a lost link keeps it, unless the flight controller's id was unknown before the loss, or the id read after the landing is another one or does not come. |
+| `state.hadInflightFlight` | `true` once the model has reached the phase `inflight` since it was last armed; `false` again at the next arming, and when a flight controller connects again. A flight that went on over a lost link keeps it, unless the flight controller's id was unknown before the loss, or the id read after the landing is another one or does not come. |
+| `state.dataflash` | The flight controller's log memory as last read, `nil` until then: `total` and `used` in bytes. |
+| `state.zoneW`, `state.zoneH` | The size of the widget's zone in pixels, for a function that is handed only `state`. |
 
 **`source` is read as a literal, once, at theme load.** When a theme is loaded the widget walks
 its boxes and collects every `source` that is a string into the list the derived snapshot is
@@ -826,6 +1061,59 @@ that draws its container and no value.
 
 ## `configure.lua`
 
+A theme with settings returns a function that is called with a context and returns the page module:
+`build(ctx)` draws the page, `onSave(ctx)` stores it. The suite loads and saves the options and
+brings the rows; the theme says which options there are and what the page looks like. It may draw
+anything beside the rows, pictures of its own included.
+
+```lua
+local DEFAULTS = { warn = 90, mode = "a" }
+local PHASES = { preflight = "preflight.lua", inflight = "inflight.lua", postflight = "postflight.lua" }
+
+return function(ctx)
+  local pages = ctx.phasePages(PHASES, DEFAULTS)   -- only for a theme that offers these pages
+  local M = { offlineEdit = true }
+
+  function M.build(ctx)
+    if pages.build(ctx) then return end
+    local options, controls = ctx.options.load(DEFAULTS), ctx.controls
+    controls.appendNumberField(ctx.children, ctx.x, ctx.y, ctx.w, "Warning", {
+      min = 0, max = 200,
+      get = function() return options.warn end,
+      set = function(value) options.warn = value end,
+    })
+  end
+
+  function M.onSave(ctx)
+    if pages.save() then return true end
+    return ctx.options.save({ warn = ctx.options.load(DEFAULTS).warn })
+  end
+
+  return M
+end
+```
+
+Every context, the function's own and that of each call, carries these; a file that returns the
+page module itself, without a function, does not get them
+(`app/pages/settings/dashboard/theme_options.lua`):
+
+| `ctx.` | What it does |
+| --- | --- |
+| `options.load(defaults)` | The theme's options for what the page edits: the radio's standard values, or one model's. A name in `defaults` that was never stored has the value given there; those of the first call count. It reads once and answers the same table until the page is left or reloaded, so an edit written into it stands on the next build; nothing is stored by that. The table may hold further names, such as the choices of the phase pages. |
+| `options.save(values)` | Stores the values given by name, and nothing else, and tells the pilot the outcome. Load first; `onSave` returns its answer. |
+| `options.voltageEdited()` | Call it where the pilot changes `v_min` or `v_max`. Until then a save leaves both as they are stored, so a range the dashboard takes from the pack stays automatic. Store both together. |
+| `controls` | The rows of the suite's own pages (`ui/controls.lua`). For a theme: `appendNumberField`, `appendComboSelect` and `appendRadioSwitch`, which add a row to the list they are given and answer its height; `appendSectionHeader`, whose height is `SECTION_H`; and `ROW_H`, `controlY` and `labelY` for a row the theme makes itself. |
+| `phasePages(files, defaults)` | The pages for the tiles of each phase, the keys and the info bar ([below](#choosing-what-a-tile-shows)): `files` names the phase modules in the theme's folder, `defaults` the theme's own options. Its `build(ctx)` and `save()` answer `false` where the page open is one of the theme's own. Call it once, in the function. |
+
+A module that edits through `ctx.options` alone sets `offlineEdit = true`: its settings can then be
+opened for a model that is not connected.
+
+### A module that loads and saves by itself
+
+The shipped themes do not use `ctx.options` yet: they call the settings library and
+`theme_settings_io.lua` themselves, and so do copies of them. What follows is that older way, which
+goes on working.
+
 Voltage forms may pass a fifth argument to `setThemeConfig`,
 `{ voltageEdited = false }`, to leave both stored voltage limits unchanged. Pass `true` after
 either bound is edited: an explicit model range is then retained even when it equals numeric
@@ -874,7 +1162,7 @@ card holds a store for, with or without a connection. A module reaches it throug
 `modelPreferences`, which are the connected board:
 
 ```lua
--- the suite hands a theme's file no loader: each module brings its own
+-- `suite.load` reads the theme's own files; a module of the suite is still loaded by its path
 local function loadModule(path)
   return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
 end
@@ -974,16 +1262,27 @@ count, or were filled in for a different cell count. A move of those bounds rebu
 the render key is computed again in the pass that moves them, so the scene is queued under the key
 for the new bounds.
 
+**`v_min` need not be the flight controller's limit.** Where the settings have not been read yet, it is filled in from 3.3 V for each
+cell, and a value that was filled in is kept as long as the cell count stays, also when the settings then say another voltage. A theme that
+needs the limit itself takes `state.battery_config.vbatmincellvoltage / 100`, in volts for one cell, once `state.battery_config` is there,
+or on a page of its own the verdict of [`ctx.page("battery")`](#a-theme-that-draws-the-pages-itself).
+
 The ESC current limit the model has on file, `state.escCurrentLimit` (nil without one), is part
 of the render key too, so a box that takes its `max` from it is rebuilt when the limit arrives
 after the first build or the stored figure changes.
 
-The cell count is the one the flight controller reports in telemetry. Until that reads a count --
-it reads 0 for the moment after a pack is plugged in, until the board has detected the pack -- and
+The cell count is the one the flight controller reports in telemetry, unless no cell can have the voltage
+that count leaves: more than 4.5 V, or than *Max cell voltage* where that is higher. A count of the last
+pack is refused that way, such as 5 at 26.1 V, and so is the one cell the flight controller reports where no
+count fits: one cell is taken only from 3.0 V up to *Max cell voltage*, and up to 6 V the count in use stays. Where the count is refused, while it reads 0 -- as for the
+moment after a pack is plugged in, until the board has detected the pack -- and
 on a model without that sensor, the widget takes the cell count configured on the flight controller
 (*Setup* → *Power* → *Battery*), which is the count the board itself uses for any pack plugged in.
-Only where that is 0, which leaves the detection to the board, or has not been read yet, does it
-estimate the count from the pack voltage. An estimate cannot tell every pack apart: 42 V is a full
+Where that is 0, which leaves the detection to the board, it reads the count the board detected over
+MSP, and only until that is there, or where nothing has been read yet, does it estimate the count
+from the pack voltage. Where the sensor reports one cell for a pack of more it does not ask, since the board
+would answer the same: it takes the configured count, and with that at 0 one read before, or estimates. `state.batteryCellSource` says which it is: `"sensor"`, `"config"`, `"board"`
+or, for an estimate, `"voltage"`. An estimate cannot tell every pack apart: 42 V is a full
 10S pack and a 12S pack at 3.5 V per cell. A voltage below half a cell gives no estimate at all:
 it is no pack, not a 1S pack, so it never sets `state.batteryCellCount` and the bounds are not
 fitted to one cell. A count already held -- a pack that was detected and is then pulled -- is kept.
@@ -1088,6 +1387,9 @@ clears `thresholds`, `min` and `max`, which belonged to the original reading. Th
 ordinary theme settings, so the standard values and Per-Model Settings use the same storage
 and override rules as the theme's other settings.
 
+A theme that uses `ctx.phasePages` declares the pages in `init.lua` as the next paragraph says; the
+work it leaves to `configure.lua` is done for it.
+
 To offer the shared pages, declare `pages` in `init.lua` with the ids `preflight`, `inflight`,
 `postflight`, `bar` and `keys`, alongside any pages the theme owns. Use the phase titles **Before
 flight**, **In flight** and **Statistics**, **Info bar** for the bar page and **Keys** for the
@@ -1122,7 +1424,10 @@ so a theme that takes fullscreen gets the default bar even without the page.
 
 The Keys page binds PAGE >, PAGE <, MDL, SYS and TELE to the host actions defined in
 `widgets/dashboard/keys.lua`: nothing, quick menu, suite tool, Flight Log and exit full
-screen. Bindings start unbound. The radio-wide Keys page takes priority; rows for keys it
+screen. The choices are stored as `theme_key_page_down`, `theme_key_page_up`, `theme_key_mdl`, `theme_key_sys`
+and `theme_key_tele`, each `none`, `menu`, `suite_tool`, `flight_log` or `exit`. For a theme that declares
+boxes the widget binds them; a theme that draws itself finds them in `state.themeConfig` and puts them into
+`ctx.keys` itself, as the [actions](dashboard-views.md#what-follows-a-press) they stand for. Bindings start unbound. The radio-wide Keys page takes priority; rows for keys it
 holds are greyed out and marked *(global)*, and become editable when that page sets the key
 to Theme. Per-model theme bindings obey the same priority.
 
@@ -1159,6 +1464,7 @@ screen changes:
 | | |
 | --- | --- |
 | `ctx.action(after)` | performs an action: `openView:<id>`, `closeView`, `done`, `exitFullscreen`, `openTool`, `openTool:<menuId>` or `none` (see [what follows a press](dashboard-views.md#what-follows-a-press)) |
+| `ctx.page(name)` | what the widget's `"battery"`, `"link"`, `"status"` or `"telemetry"` page says, as data for a view of the theme's own; see [a theme that draws the pages itself](#a-theme-that-draws-the-pages-itself) |
 | `ctx.keys` | a table the theme fills with actions for the keys, `exit`, `pageDown`, `pageUp`, `mdl`, `sys` and `tele`; see below |
 | `ctx.condition(name)` | whether a named condition holds, from the list in [dashboard views](dashboard-views.md#conditions) |
 | `ctx.entries()` | the quick menu's entries, as `fullscreen_menu.lua` returns them: the ones the pilot has put in it, in the pilot's order |
@@ -1363,8 +1669,127 @@ condition, a switch or a setting the widget or the theme does not have, and a co
 that raises or costs more than 35 instructions a call. A setting counts as the theme's where its
 settings page names it — the `configure` module or a theme file that module loads. A number where
 a switch name goes is a stored switch position, and a setting's `default` may be `0`, "no
-switch", for a view that opens on a switch only once the pilot has picked one. See its
+switch", for a view that opens on a switch only once the pilot has picked one. A theme that
+builds its own node list is also built in each flight phase, with the facts that can be missing on a radio
+and without them, and is red where the module or one of its getters raises. See its
 [README](../../bin/themes/README.md#a-themes-views).
+
+### The views in detail
+
+Every theme can open four views the widget brings, whatever the theme is made of:
+
+| Action | The view |
+| --- | --- |
+| `openView:detail_battery` | The battery profile in force with its cells and its capacity, and the name of the pack the pilot picked where it belongs to that profile, shortened where it is too long for the title's line; the cell voltage on a scale of the flight controller's limits, the battery with its level, the cell count and the capacity used of the profile's, the pack voltage, the lowest cell voltage of the flight and the reserve. |
+| `openView:detail_link` | Both directions of the ELRS link: link quality, signal, signal-to-noise ratio, air rate and transmit power. |
+| `openView:detail_status` | The arm state and what stands in its way, governor, throttle and speed controller, and what happened last. |
+| `openView:detail_telemetry` | Up to twelve readings as tiles, each with the lowest and the highest of the flight where the suite keeps them. |
+
+A theme that draws itself opens one with `ctx.action("openView:detail_battery")`. A theme made of boxes has no
+press of its own and names it in its manifest, `keys = { mdl = "openView:detail_battery" }`; the same key closes the view
+again. Both need `fullscreen = "theme"`. As the radio comes, MDL is the only key left to the theme. The views only show,
+so they open while the model is armed as well. They are there once the connection is ready, and not while
+the link is lost in flight. In a theme that brings no
+views of its own nothing is loaded for them before one is opened.
+
+**On a suite from before the contract** the action is refused with a line in the log and `look` is not read. A theme that
+shows a button for one of the views and wants to run there as well draws it only where it has been handed
+[`suite`](#what-a-themes-files-are-handed-suite).
+
+**The look.** Without a word from the theme the views stand in the suite's colours for `state.scheme`. A theme that wants its
+own names a file, `look = "look.lua"`, which returns a function:
+
+```lua
+local page, text = lcd.RGB(26, 18, 10), lcd.RGB(255, 243, 220)
+
+return function(state)
+  return {
+    colors = { page = page, text = text },
+    textStep = 1,
+    telemetry = { "voltage", "current", "rpm", "esc_temp" },
+  }
+end
+```
+
+| Field | What it says |
+| --- | --- |
+| `colors` | Colours as `lcd.RGB` gives them. `page` is the ground, `text` the figures, `label` the words beside them, `line` the outlines and the X of the close box, `track` the empty part of a bar and the ground of a tile's lowest and highest value, `mark` the limits on it and the units, `ok`, `warning` and `error` the three verdicts. For the battery: `full`, `notFull` (a pack that was not full when it was plugged in), `low` and `critical` are its fills, `empty` its empty part, and `ink` the percentage that stands across all of them. |
+| `textStep` | `-1`, `0` or `1`: the text one size smaller, as the suite picks it for the screen, or one size larger. |
+| `spacing` | `0.5` to `1.5`, times the suite's distances. With `textStep = 1` they are not widened. The close box keeps its size, it is made for a finger. |
+| `telemetry` | One to twelve readings for the tiles, by their `id` in `widgets/dashboard/theme_views/readings.lua`. Without it: voltage, cell voltage, current, capacity used, level, headspeed, the temperatures of the speed controller and the flight controller, BEC voltage, throttle, power and link quality. |
+
+The function is asked each time a view is built, so it can answer for `state.scheme`; the tiles are taken once, when the
+telemetry view is first opened, and stand until the widget loads the theme again, as it does for a
+phase with a module of its own. What is missing or wrong is the suite's, item by item. A look that raises or answers no table is not used,
+with one line in the log. The battery turns at `state.fuelLevels`. Which parts a view has and where they stand is not the
+theme's to choose.
+
+**A theme's own view under one of these names** stays that theme's, with its `openWhen`: the widget adds only a name the
+theme's `views` do not use. A theme that has such views under other names, as Deck, Grid and Urban do, says how they
+start: with `details = "deck_"` the view `deck_battery` answers for `detail_battery` too, and so on; one it does not have
+is the widget's.
+
+`bin/themes/validate.lua` asks the look for both schemes and every phase, builds the four views with it, and is red on a colour, a size or
+a reading that is wrong, on a text or a line that cannot be seen on its ground, on `details` that fits no view, and on a key bound to an action the widget does not know. It names
+each text that stands at less than 4.5 : 1 on its ground, and lines at less than 3 : 1. `bin/themes/fixtures/own-look` is a small theme with all of it.
+
+#### A theme that draws the pages itself
+
+A theme that wants another picture than the look can give takes the readings and the words from the widget and draws the page
+itself: a [view of its own](#views-of-a-themes-own) under the page's name, whose build asks `ctx.page`:
+
+```lua
+-- init.lua:  views = { { id = "detail_battery", module = "battery.lua" } }
+local M = {}
+
+function M.build(children, zone, state, ctx)
+  local page = ctx.page("battery")
+  if page == nil then return children end
+  local capacity, used = page.by.capacity, page.by.used
+  children[1] = { type = "label", x = 8, y = 8, w = zone.w - 16, h = 40, text = page.title }
+  children[2] = { type = "label", x = 8, y = 56, w = zone.w - 16, h = 40,
+    text = function() return used.value() .. " / " .. capacity.value() .. " " .. capacity.unit end }
+  return children
+end
+
+return M
+```
+
+`page.title` is the page's name, `page.rows` its readings in order, `page.by` the same readings by their `id`. A reading has
+
+| Field | What it is |
+| --- | --- |
+| `id`, `label`, `unit` | Its name, its word in the package's language, and its unit, `""` without one. |
+| `sample` | A text about as wide as the reading gets, to choose a font by. |
+| `value()` | The reading as text, without its unit; `-` while there is none. The throttle is a word while the model is disarmed, so its text carries the per cent sign itself. A sensor that is not there reads 0 where its field on `state` starts at 0. |
+| `number()` | The same as a number, `nil` where it is none. |
+| `percent()` | How far a bar for it is filled, 0 to 100, `nil` while there is no reading. The field is missing where a bar says nothing. `warning` and `error` are the places of the two limits on that bar, where there are any. |
+| `level()` | The suite's verdict: `"ok"`, `"warning"` or `"error"`, `nil` without one. The field is missing where the suite gives none. The battery's `level` is a warning as well while `state.packNotFull` says the pack was not full when it was plugged in, as the suite's own battery is orange then. |
+| `lowest()`, `highest()` | Of the flight, as `value()`; missing where they are not kept. |
+
+| Page | Its readings |
+| --- | --- |
+| `battery` | `level`, `profile`, `pack` (the name of the picked pack, where it belongs to that profile), `cells`, `capacity` (of the profile; the words *no capacity set* where there is none), `used` (its bar is the part of the capacity), `cell_voltage`, `voltage`, the flight controller's limits `cell_critical`, `cell_low` and `cell_full`, and `reserve`. |
+| `link` | `rate`, `rq`, `tq`, `rss1`, `rss2` (with a second antenna), `trss`, `snr`, `power`, and `rq_min`, the lowest link quality of the flight. `rq` is `-` where the radio has a signal strength and no quality (`state.lqSource`). |
+| `status` | `model`, `arm`, `arming` (every reason in the way of arming, one by one from its `list()`), `governor`, `throttle` and `esc`. Until the arm state has been read, `arm` and `throttle` are `-`. `arming` says each reason that was read, and that there is none only when the reasons and the arm state were both read; else it is `-`. While the model is armed it is empty, and without a link it says that no flight controller is connected. `page.events(i)` answers the time, the words and the level of the `i`-th last event, nothing where there is none. |
+| `telemetry` | The tiles, by their `id` in `widgets/dashboard/theme_views/readings.lua`: those the theme's look names under `telemetry`, else the standard twelve. |
+
+Call `ctx.page` in the build and use the functions in the tree. They make a text only when the reading has changed, and are asked
+only while the view is on screen; what a view puts together out of two of them, as above, is put together at each call. Everything else is the widget's: the telemetry the page needs beyond the theme's is read while the view is
+open, and the view is built again when something the page took once has changed, such as the battery profile. Before the view is
+opened nothing of it is loaded.
+
+**The first time a page is asked for after the theme was loaded, its code is read and the build ends there; the next pass begins it
+again.** `ctx.page` raises for that, so a build must not count how often it runs, and need not catch anything: one that does is built
+again all the same. Reading the code and building in one pass is more than some views have room for.
+
+**`ctx.page` works only in the build of one of the theme's `views`, not in the scene under them, because the scene is built in the pass
+that begins a flight, which has no room for it.** There, and for another name, it answers `nil` with a line in the log.
+What a scene shows of the battery it takes from [`state`](#facts-on-state-that-are-not-a-box-source): `state.batteryProfile`, `state.battery_config`, `state.consumedMah`.
+
+A suite from before this has no `ctx.page`; a theme that runs there as well asks for it first.
+`bin/themes/validate.lua` builds such a view with the real page and is red on a name there is no page of. `bin/themes/fixtures/own-pages` is a small
+theme that draws all four.
 
 ## The battery prompt
 

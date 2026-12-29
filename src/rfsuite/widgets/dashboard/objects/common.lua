@@ -280,7 +280,7 @@ local function linkRfMode(state)
   local mode = nil
   if sensors and type(sensors.getValue) == "function" then
     local value = sensors.getValue("RFMD")
-    if type(value) == "number" then mode = value end
+    if type(value) == "number" then mode = value elseif _G.rfsuite.streamGone then mode = state.linkRfMode end
   end
   state.linkRfModeTick = tick
   state.linkRfMode = mode
@@ -365,9 +365,10 @@ end
 -- decode again, and how long a fault is remembered. Three things it has to get right, and each
 -- of them costs something if it does not:
 --
---   * one decode answers four sources. `esc_status`/`esc_status_level` are the worst reading on
---     file, `esc_status_live`/`esc_status_live_level` what the controller is saying on this pass;
---     each name is a text and a severity, and all four come out of the same snapshot build, so
+--   * one decode answers every source in ESC_FIELDS. `esc_status`/`esc_status_level` are the worst
+--     reading on file, `esc_status_live`/`esc_status_live_level` what the controller is saying on this
+--     pass; each name is a text and a severity, with a third that says whether the text is a verdict of
+--     the controller at all. They come out of the same snapshot build, so
 --     the pair of sensor reads is keyed on the radio's own tick and every source after the first
 --     pays a comparison.
 --   * the layout is read again only when a byte moved. The status word is identical on almost
@@ -382,6 +383,11 @@ end
 -- other: a status line is read as "what is wrong now" and would lie if it held a fault the
 -- controller has cleared, while a value row is read as "what has this flight seen" and would
 -- lose the fault that ended it. A surface picks the one its own wording promises.
+local ESC_FIELDS = {
+  esc_status = "text", esc_status_level = "level", esc_status_known = "known",
+  esc_status_live = "liveText", esc_status_live_level = "liveLevel", esc_status_live_known = "liveKnown",
+}
+
 local function resolveEscStatus(state, sensors)
   if type(state) ~= "table" then return nil end
   if type(sensors) ~= "table" or type(sensors.getValue) ~= "function" then return nil end
@@ -418,6 +424,7 @@ local function resolveEscStatus(state, sensors)
 
   local signature = sensors.getValue("Esc#")
   local word = sensors.getValue("EscF")
+  if (signature == nil or word == nil) and _G.rfsuite.streamGone then return cache.verdict end
   if cache.decoded and signature == cache.signature and word == cache.word then
     return cache.verdict
   end
@@ -452,21 +459,21 @@ local function resolveEscStatus(state, sensors)
   -- showing the truth about this second.
   local liveText, liveLevel = decoded.text, decoded.level
 
-  local text, level = decoded.text, decoded.level
+  local text, level, known = decoded.text, decoded.level, decoded.known
   if decoded.transient then
     -- Withdrawn by the next telemetry frame, so it is never written into the latch -- and it
     -- gives way to a fault already on file, which is the worse news of the two.
     if cache.latchLevel ~= nil and cache.latchLevel > level then
       text, level = cache.latchText, cache.latchLevel
     end
-  elseif decoded.word == nil then
-    -- No status word behind the reading: the model byte has arrived and the word has not, or
-    -- has stopped arriving, or the signature is not one we can read a word against. That says
-    -- nothing about the controller's health, so it is never written into the latch either --
+  elseif not known then
+    -- No status behind the reading: the model byte has arrived and the word has not, or has
+    -- stopped arriving, or the protocol fills none, or the signature is not one we can read a word
+    -- against. That says nothing about the controller's health, so it is never written into the latch --
     -- written there at the same severity as OK, the first healthy word could never replace it.
     -- A record already on file stands; without one, the reading is shown as it is.
     if cache.latchLevel ~= nil then
-      text, level = cache.latchText, cache.latchLevel
+      text, level, known = cache.latchText, cache.latchLevel, true
     end
   elseif cache.latchLevel == nil or level > cache.latchLevel then
     cache.latchText, cache.latchLevel = text, level
@@ -475,8 +482,8 @@ local function resolveEscStatus(state, sensors)
   end
 
   return noted({
-    text = resolveBuildMarker(state, text), level = level,
-    liveText = resolveBuildMarker(state, liveText), liveLevel = liveLevel,
+    text = resolveBuildMarker(state, text), level = level, known = known,
+    liveText = resolveBuildMarker(state, liveText), liveLevel = liveLevel, liveKnown = decoded.known,
   })
 end
 
@@ -558,20 +565,19 @@ function Utils.mapTelemetrySource(source, state)
 
   -- Derived, and from two sensors rather than one, so it is resolved here where the sensors
   -- module is already in hand rather than in the fast-path block above. A theme that names none
-  -- of the four reaches none of this and reads neither sensor.
-  if source == "esc_status" or source == "esc_status_level"
-    or source == "esc_status_live" or source == "esc_status_live_level" then
+  -- of them reaches none of this and reads neither sensor.
+  local escField = ESC_FIELDS[source]
+  if escField then
     local verdict = resolveEscStatus(state, sensors)
-    if verdict == nil then return nil end
-    if source == "esc_status" then return verdict.text end
-    if source == "esc_status_level" then return verdict.level end
-    if source == "esc_status_live" then return verdict.liveText end
-    return verdict.liveLevel
+    return verdict and verdict[escField]
   end
 
   if sensors and type(sensors.getValue) == "function" then
     local value = sensors.getValue(source)
     if type(value) == "number" then return value end
+    -- Gone with the telemetry stream in this very pass (Sensors.streamEnded): what it said before stands, since the
+    -- next snapshot comes with the link.
+    if _G.rfsuite.streamGone and state and state.derived then return state.derived[source] end
   end
 
   return nil

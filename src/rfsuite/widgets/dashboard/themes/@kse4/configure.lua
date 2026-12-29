@@ -7,84 +7,29 @@ local Controls = loadModule("ui/controls.lua")
 local DashboardLib
 local ThemeSettings = loadModule("app/pages/settings/dashboard/theme_settings_io.lua")
 local FieldsForm = loadModule("app/pages/settings/dashboard/fields_form.lua")
+local BatteryLevels = loadModule("app/pages/settings/dashboard/battery_levels.lua")
 
 -- The settings page loads this file for the theme it is configuring and hands that theme
 -- to the factory below, so a copy of this theme under RFSUITE/user/dashboard stores its
 -- values under its own key prefix instead of this one's. The literal is the fallback for
 -- a caller that passes no theme.
 local THEME_PATH = "system/@kse4"
-local THEME_NAME = "@KSE4"
 
--- The Look page: the fuel levels the fuel bar and the fuel left after the flight turn amber and
--- red at. `scale` is what a stored value is multiplied by to give the integer the number field
--- edits.
-local SETTINGS = {
-  { key = "fuel_warn", group = "widgets.dashboard.battery", groupFallback = "Battery", label = "widgets.dashboard.warning", fallback = "Warning",
-    default = 45, min = 1, max = 99, step = 1, fmt = "%d%%" },
-  { key = "fuel_crit", group = "widgets.dashboard.battery", groupFallback = "Battery", label = "widgets.dashboard.critical", fallback = "Critical",
-    default = 25, min = 1, max = 99, step = 1, fmt = "%d%%" },
-}
-
--- Settings that must rise strictly from first to last, each by at least one step of its field: a
--- range's minimum below its warning level below its maximum. An edit is held between its
--- neighbours, and a stored chain out of order is put back to its defaults when the page loads.
-local ORDERED = { { "fuel_crit", "fuel_warn" } }
+-- The Look page: the levels the battery turns amber and red at, the fuel bar and the fuel left after the flight alike. Until
+-- the pilot sets one it is the radio's.
+local THEME_DEFAULTS = { fuel_warn = "suite", fuel_crit = "suite" }
 
 -- The pages init.lua declares beside Look: what the tiles of each phase show, and the keys.
 local PHASES = { preflight = "preflight.lua", inflight = "inflight.lua", postflight = "postflight.lua" }
-
-local THEME_DEFAULTS = {}
-for _, s in ipairs(SETTINGS) do THEME_DEFAULTS[s.key] = s.default end
 
 local ui = {
   loaded = false,
   -- The page the settings page opened, nil for the whole form of a host without pages.
   page = nil,
   form = nil,
-  -- The edited integers, by key.
+  -- The two levels as they are stored, by key.
   values = {},
 }
-
-local function clamp(value, minValue, maxValue)
-  if value < minValue then return minValue end
-  if value > maxValue then return maxValue end
-  return value
-end
-
-local SETTING_BY_KEY = {}
-for _, s in ipairs(SETTINGS) do SETTING_BY_KEY[s.key] = s end
-
-local function defaultValue(s)
-  return math.floor(s.default * (s.scale or 1) + 0.5)
-end
-
---- The range an edit of `key` may take: its own, narrowed by its neighbours in an ordered chain.
-local function bounds(key)
-  local s = SETTING_BY_KEY[key]
-  local lo, hi = s.min, s.max
-  for _, chain in ipairs(ORDERED) do
-    for i = 1, #chain do
-      if chain[i] == key then
-        local prev, nxt = chain[i - 1], chain[i + 1]
-        if prev and ui.values[prev] then lo = math.max(lo, ui.values[prev] + 1) end
-        if nxt and ui.values[nxt] then hi = math.min(hi, ui.values[nxt] - 1) end
-      end
-    end
-  end
-  return lo, hi
-end
-
-local function normalizeOrder()
-  for _, chain in ipairs(ORDERED) do
-    local ordered = true
-    for i = 2, #chain do
-      if ui.values[chain[i]] <= ui.values[chain[i - 1]] then ordered = false end
-    end
-    if not ordered then
-      for i = 1, #chain do ui.values[chain[i]] = defaultValue(SETTING_BY_KEY[chain[i]]) end
-    end
-  end
-end
 
 local function loadConfig(prefs)
   if ui.loaded then return end
@@ -92,12 +37,8 @@ local function loadConfig(prefs)
   local cfg = ThemeSettings.load(DashboardLib, prefs, THEME_PATH, THEME_DEFAULTS, ui)
   ui.cfg = cfg
 
-  for _, s in ipairs(SETTINGS) do
-    local scale = s.scale or 1
-    local v = tonumber(cfg[s.key]) or s.default
-    ui.values[s.key] = clamp(math.floor(v * scale + 0.5), s.min, s.max)
-  end
-  normalizeOrder()
+  ui.values.fuel_warn, ui.values.fuel_crit = cfg.fuel_warn, cfg.fuel_crit
+  ui.levels = BatteryLevels.common(prefs)
 
   ui.loaded = true
 end
@@ -107,13 +48,8 @@ local function saveConfig(ctx)
   -- (or the whole form, on a host without pages) the theme's.
   if ui.form and ui.form.owns(ui.page) then
     return ThemeSettings.save(DashboardLib, ctx, THEME_PATH, ui, ui.form.save())
-  else
-    local values = {}
-    for _, s in ipairs(SETTINGS) do
-      values[s.key] = (tonumber(ui.values[s.key]) or s.default) / (s.scale or 1)
-    end
-    return ThemeSettings.save(DashboardLib, ctx, THEME_PATH, ui, values)
   end
+  return ThemeSettings.save(DashboardLib, ctx, THEME_PATH, ui, { fuel_warn = ui.values.fuel_warn, fuel_crit = ui.values.fuel_crit })
 end
 
 local M = {}
@@ -134,14 +70,6 @@ end
 
 M.onSave = saveConfig
 
-local function settingText(i18n, key, fallback)
-  if i18n and i18n.t then
-    local text = i18n.t(key)
-    if text and text ~= key and text ~= "" then return text end
-  end
-  return fallback
-end
-
 function M.build(ctx)
   ui.page = ctx and ctx.page and ctx.page.id or nil
   loadConfig(ctx.preferences)
@@ -153,35 +81,9 @@ function M.build(ctx)
 
   local children = ctx.children
   local x, y, w = ctx.x, ctx.y, ctx.w
-  local cursorY = y
-
-  if #SETTINGS == 0 then
-    Controls.appendSectionHeader(children, x, cursorY, w, THEME_NAME, true, function() end)
-    return
-  end
-
-  local group = nil
-  for _, s in ipairs(SETTINGS) do
-    if s.group ~= group then
-      group = s.group
-      Controls.appendSectionHeader(children, x, cursorY, w, settingText(ctx.i18n, s.group, s.groupFallback), true, function() end)
-      cursorY = cursorY + Controls.SECTION_H
-    end
-    local scale = s.scale or 1
-    cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w, settingText(ctx.i18n, s.label, s.fallback), {
-      min = s.min,
-      max = s.max,
-      step = s.step,
-      get = function() return ui.values[s.key] or defaultValue(s) end,
-      set = function(value)
-        local lo, hi = bounds(s.key)
-        ui.values[s.key] = clamp(tonumber(value) or defaultValue(s), lo, hi)
-      end,
-      display = function(value)
-        return string.format(s.fmt, (tonumber(value) or s.default * scale) / scale)
-      end
-    })
-  end
+  Controls.appendSectionHeader(children, x, y, w, "@i18n(app.pages.settings_dashboard_theme.section_battery)@", true, function() end)
+  BatteryLevels.append(Controls, children, x, y + Controls.SECTION_H, w, ui.values, "fuel_warn", "fuel_crit",
+    { common = ui.levels })
 end
 
 return function(ctx)

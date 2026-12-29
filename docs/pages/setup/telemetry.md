@@ -101,7 +101,7 @@ same message as before. The line and the save check use the same count.
   After the save settles, the page reads the configuration again before allowing another Save.
   ELRS -> RF sync obtains a current accepted telemetry record, keeping the stored sensor slots.
 - **Reload**: Re-reads the current telemetry and receiver configuration from the flight controller.
-- **Star (*)**: Loads default custom telemetry sensors into the selection.
+- **Star (*)**: Loads default custom telemetry sensors into the selection. Which ones depends on the flight controller the page was read from, also while the link is away for a moment.
 
 ## Related
 

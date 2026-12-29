@@ -1,0 +1,1 @@
+- **The battery page of the Deck, Grid and Urban themes names the battery profile in force, its cells and its capacity (`widgets/dashboard/theme_views`)**

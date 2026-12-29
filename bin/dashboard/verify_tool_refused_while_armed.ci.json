@@ -1,0 +1,8 @@
+{
+  "id": "tool-refused-while-armed",
+  "name": "Main menu refused over an armed model",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_tool_refused_while_armed.lua"
+  ],
+  "step": "Check that the dashboard does not open the main menu while it shows the model as armed"
+}

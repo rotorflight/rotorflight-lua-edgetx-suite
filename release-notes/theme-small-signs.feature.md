@@ -1,0 +1,1 @@
+- **A dashboard theme is told how long the link is up, the transmitter's battery, and whether a picture is the model's own and an ESC status known (`widgets/dashboard`)**
