@@ -13,6 +13,7 @@
 --    stands in the root list of the tree, with its place and size as numbers and no `pos`, `size` or `visible`.
 local M = {}
 local Log = _G.rfsuite.require("lib/log.lua")
+local FIRST, TAP = _G.EVT_TOUCH_FIRST, _G.EVT_TOUCH_TAP
 
 local function said(what)
   if Log then Log.emitf("rfsuite.widget.view", "debug", "button %s, taken as a press", what) end
@@ -64,10 +65,10 @@ end
 --- short tap lies within an eighteenth of the height of it, and nil for everything else. That makes a glyph of 16, 20 and
 --- 32 pixels one of 46, 54 and 84 for the finger on the three screens, and leaves the clock beside it out.
 function M.touch(wide, event, touch, height)
-  if event == EVT_TOUCH_FIRST then
+  if event == FIRST then
     -- One press a finger: EdgeTX tells some taps twice. And only on the tree the finger came down on, whose list this is.
     wide.down = true
-  elseif event == EVT_TOUCH_TAP then
+  elseif event == TAP then
     local down, nearest, best = wide.down, height // 18 + 1, nil
     wide.down = nil
     if not down then return nil end
