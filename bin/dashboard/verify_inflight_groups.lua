@@ -2115,7 +2115,7 @@ do
     if crowded then records = {[3]=own, [4]=records[4], [5]=records[5], [6]=records[6], [7]=records[7], [8]=records[8]} end
     for slot = 1, 42 do
       if not records[slot] then records[slot] = {adjFunction=5, enaChannel=255, adjChannel=6, adjStep=1,
-        adjRange1={start=1499, ["end"]=1500}, adjRange2={start=1500, ["end"]=1501}} end
+        adjRange1={start=1495, ["end"]=1500}, adjRange2={start=1505, ["end"]=1510}} end -- clear of the rest at 1500
     end
     local work = BoardPrime.newDerivation(records, nil, 11, 12)
     local done, result

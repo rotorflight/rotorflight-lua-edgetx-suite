@@ -1065,6 +1065,9 @@ function M.buildGround(children, widget, m, w, h, t, p)
   local completed = not first.readRequired and first.prime and first.prime.phase == "done"
   local emptyBoard = completed and (first.setSource ~= "board" or (first.cellCount or 0) == 0)
   local boundsRow = not busy and not first.readRequired and (first.boundsCount or 0) > 0
+  -- A slot that steps by itself took its bank out of the set (prime.lua). Where it took the whole set,
+  -- the sentence for the empty board names it instead.
+  local restRow = not busy and completed and not emptyBoard and first.restSlot ~= nil
   local saveRow = not busy and drive ~= nil and drive.saveResult ~= nil and drive.saveResult ~= "ok"
 
   -- The secondary actions share ONE row under the primary, equal in width, as long as every caption
@@ -1115,7 +1118,7 @@ function M.buildGround(children, widget, m, w, h, t, p)
   local modelLines = textFits(M.describeCheck(firstVerdict, t), valueW, lineFont) and 1 or 2
   local slotsLines = textFits(describeSet(first, t), valueW, lineFont) and 1 or 2
   local sessionLines = (job or textFits(describeBackup(first, t, drive and drive.sessionExpired), valueW, lineFont)) and 1 or 2
-  local extraRows = (job and 1 or 0) + (boundsRow and 1 or 0) + (saveRow and 1 or 0)
+  local extraRows = (job and 1 or 0) + (boundsRow and 1 or 0) + (restRow and 1 or 0) + (saveRow and 1 or 0)
   -- From 320 px up an action keeps a comfortable height and the primary a little more; below, a
   -- line of text and its margin.
   -- Sized for the rows the actions need at worst, one line per caption: sized for the one-row
@@ -1238,6 +1241,12 @@ function M.buildGround(children, widget, m, w, h, t, p)
     end
   end
 
+  if restRow then
+    appendLabel(children, labelX, y, fullW, fitText(string.format(t("widgets.dashboard.inflight_rest_warning",
+      "Slot %d steps by itself (1500 us): its bank is off"), tonumber(first.restSlot) or 0), fullW, lineFont),
+      p.error, lineFont, LEFT)
+    y = y + lineH + rowGap
+  end
   -- Reserve this row at build time; a completed ground read rebuilds the surface.
   if boundsRow then
     local lastBounds, warning
@@ -1302,7 +1311,11 @@ function M.buildGround(children, widget, m, w, h, t, p)
     changed()
   end
   if emptyBoard and available then
-    local text = first.setSource == "conflict"
+    local text = first.setSource == "conflict" and first.restSlot ~= nil and first.restSlot == first.conflictSlot
+      and fitTwoLines(string.format(t("widgets.dashboard.inflight_fc_slot_rests",
+        "Slot %d steps by itself: 1500 us lies in a step window. Change it in the Configurator."),
+        tonumber(first.restSlot) or 0), lineW, lineFont)
+      or first.setSource == "conflict"
       and fitTwoLines(string.format(t("widgets.dashboard.inflight_fc_slot_conflict",
         "Slot %d conflicts with the tuning channels. Change it in the Configurator."),
         tonumber(first.conflictSlot) or 0), lineW, lineFont)

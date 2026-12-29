@@ -447,6 +447,85 @@ do
     .. tostring(foreign.held) .. ")")
 end
 
+-- 7. The ground screen says which slot and why, whole, in both languages at every supported size: in
+-- a line of its own while the other banks are offered, and in the sentence for the empty board otherwise.
+do
+  local de = dofile("src/rfsuite/i18n/de.lua")
+  local en = dofile("src/rfsuite/i18n/en.lua")
+  widget._inflight.prime = nil
+  for _, lang in ipairs({"en", "de"}) do
+    local source = lang == "de" and de or en
+    local function lookup(key, fallback)
+      local node = source
+      for part in string.gmatch(key, "[^%.]+") do node = type(node) == "table" and node[part] or nil end
+      return type(node) == "string" and node or fallback
+    end
+    widget.i18n = {t = lookup}
+    for _, size in ipairs({{480, 272}, {480, 320}, {800, 480}}) do
+      local at = lang .. " " .. size[1] .. "x" .. size[2] .. ": "
+      widget.zone = {w = size[1], h = size[2]}
+      local function shown(inflight)
+        inflight.phase, inflight.setupVerdict = "ground", "ok"
+        inflight.prime = {phase = "done", skipped = 6}
+        widget.state.inflight = inflight
+        local nodes = {}
+        Screen.buildFullscreen(nodes, widget)
+        return texts(nodes)
+      end
+      local row = string.format(lookup("widgets.dashboard.inflight_rest_warning", "?"), SLOT)
+      check(holds(shown({setSource = "board", cellCount = 30, restSlot = SLOT}), row), at .. "the line for the slot is shown whole")
+      check(not holds(shown({setSource = "board", cellCount = 36}), tostring(SLOT)), at .. "control: no slot, no line")
+      local wanted = string.format(lookup("widgets.dashboard.inflight_fc_slot_rests", "?"), SLOT)
+      local list, whole = shown({setSource = "conflict", conflictSlot = SLOT, restSlot = SLOT}), false
+      for i = 1, #list - 1 do
+        if list[i] ~= "" and list[i] .. " " .. list[i + 1] == wanted or list[i] == wanted then whole = true end
+      end
+      check(whole, at .. "the sentence for a set refused by the slot is shown whole")
+      -- Every warning at once: the actions keep a height a line of text fits in, above the footer.
+      widget._inflight.saveResult = "failed"
+      widget.state.inflight = {phase = "ground", setupVerdict = "ok", setSource = "board", cellCount = 30, boundsCount = 2,
+        restSlot = SLOT, prime = {phase = "done", skipped = 6}}
+      local crowded, buttons, fits = {}, 0, true
+      Screen.buildFullscreen(crowded, widget)
+      widget._inflight.saveResult = nil
+      for _, node in ipairs(crowded) do
+        if node.type == "button" and node.y > 40 then -- below the header's close button
+          buttons = buttons + 1
+          if node.h < 22 or node.y + node.h > size[2] - 20 then fits = false end
+        end
+      end
+      check(buttons >= 4 and fits, at .. "with every warning shown the " .. buttons .. " actions still fit above the footer")
+    end
+  end
+  widget.i18n = nil
+end
+
+-- 8. Opened in the air before any read, the screen holds no bank and says why nothing answers.
+do
+  local writes = 0
+  local radio = {
+    now = getTime, flightMode = function() return 0 end,
+    sensor = function(name) if name == "AdjF" then return 0 elseif name == "PID#" or name == "RTE#" then return 1 end end,
+    switchValue = function() return false end, channelUs = function() return nil end,
+    globalVariableDetails = function() end, mixesCount = function() end, flightModeData = function() end,
+    setGlobalVariable = function(_, _, value) if value ~= 0 then writes = writes + 1 end return true end
+  }
+  local d = Drive.newDrive(radio, Drive.settings(widget.preferences, {}))
+  d._checkedAt, d._checkResult, d.trims, d.trimsResolved = getTime(), "ok", {}, true
+  d.open, d.live, d.phase = true, false, nil
+  widget._inflight, widget.zone = d, {w = 480, h = 320}
+  widget.state.armed, widget.state.armedSeen, widget.state.fblConnected = true, true, true
+  for _ = 1, 3 do d:tick(true) end
+  Drive.sample(widget)
+  local nodes = {}
+  Screen.buildFullscreen(nodes, widget)
+  local joined = table.concat(texts(nodes), " ")
+  check(d.live and d.phase == "live" and writes == 0, "opened in the air before a read, nothing is put on the channels (" .. writes .. " writes)")
+  check(string.find(joined, "PAUSED", 1, true) ~= nil
+    and string.find(joined, "Read values on the ground before tuning", 1, true) ~= nil, "and the screen says what is missing")
+  widget.state.armed = false
+end
+
 Stubs.releaseCard()
 print(checks .. " foreign-slot checks, " .. failures .. " failed")
 if failures > 0 then os.exit(1) end

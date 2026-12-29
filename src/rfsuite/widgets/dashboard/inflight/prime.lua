@@ -787,9 +787,6 @@ end
 --- What the finished derivation does to the drive. Called on the slice that completed it.
 local function applySet(drive, prime, derived, skipped, conflict, restSlot)
   prime.skipped = skipped or {}
-  -- A widget call can be stopped in here at its instruction limit. Until the last line below has run
-  -- the set counts as unread, so what a stopped pass leaves half written is neither offered nor held.
-  drive.setSource = "unread"
   -- The slot that refused the set, for the ground screen to name; nil whenever none did.
   drive.conflictSlot = derived == nil and conflict or nil
   -- The slot that steps by itself, whether it refused the set or only its own bank.

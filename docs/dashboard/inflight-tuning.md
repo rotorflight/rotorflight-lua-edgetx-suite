@@ -116,6 +116,16 @@ list and no press, trim or hold steps anything in it; its slots are counted as *
 the **FC slots** status line. An empty or wholly unusable read shows **No usable slots on the
 board** and clears the old row names. Before the read the line says **Not read yet**.
 
+A bank is refused as well when one of its slots steps by itself. Between two presses the value
+channel rests at 1500 µs. If that lies in a step window of the slot, the flight controller steps
+the parameter about five times a second for as long as the bank is held, up to the slot's minimum
+or maximum, with nobody pressing anything. The ground screen names the slot in red: **Slot 40
+steps by itself (1500 us): its bank is off**.
+
+No bank is held before the board's slots have been read, and none after a link loss on the ground
+until they have been read again. In the air, a flight that was read before takes its bank up again
+when the link returns.
+
 **Set up suggested functions** on the ground screen writes the suggested set (see *The
 suggested functions* and *Your own adjustment functions* below), with each parameter's
 full range as its slot minimum and maximum. The overlay still derives its set from the next
@@ -188,8 +198,8 @@ beside values, on the page itself, with a thin line under the rows that parts th
 one only where its text needs it and the actions keep their room; where they would not, the status
 is cut to one line, the slot count first, then the session, the model verdict last. The rows are
 placed by the standard font's measured line, so a long status never runs into the actions. The model verdict is green when setup passes, amber while
-unchecked or checking, and red for a setup fault. Warnings about FC bounds and an unsaved model
-default follow below the rows. Under the line, the full-width primary action comes first; the
+unchecked or checking, and red for a setup fault. Warnings about a slot that steps by itself, FC
+bounds and an unsaved model default follow below the rows. Under the line, the full-width primary action comes first; the
 other actions follow in one row of equal cells, in encoder order, **Restore all** the last of
 them. A caption may take two lines in its cell where the row is tall enough; where a caption does
 not fit, the cells go two to a row. The primary is taller than the cells, up to a fixed height, and
@@ -291,6 +301,11 @@ used when:
   *System* → *Settings* → *Dashboard* → *In-Flight Tuning* (by default channels 11 and 12). Slots with both
   channels elsewhere, such as your own profile switches, are left alone and are not shown;
 - it steps. A continuous slot on these two channels is not offered;
+- neither of its step windows contains 1500 µs, where the value channel rests between two presses.
+  A window that ends at 1500 µs does not contain it. An untouched window of 1500 to 1500 µs is never
+  read by the flight controller. The Configurator can open a new slot's windows at 1450 to 1550 µs:
+  move both step windows when you set such a slot to stepped. With one of them left there, the
+  slot's whole bank is refused and the ground screen names the slot;
 - the bank channel can be parked in its enable window without enabling another slot's window on
   the same channels. Otherwise the whole window is refused, with every slot in it;
 - its window is among the first six enable windows (lowest first) and the first six increment
@@ -310,7 +325,15 @@ screen says to change it. **Set up suggested functions** clears it as well when 
 slots 3 to 38 that it overwrites. A slot whose function is off, or whose enable range the flight
 controller never reads, does not count. Nor does a slot that is enabled and stepped by the same
 channel while its enable range shares no value with its step ranges (for a continuous slot, its
-first range and the margin around it): the flight controller can never step it.
+first range and the margin around it): the flight controller can never step it. A continuous slot
+of that kind whose minimum equals its maximum does count, because the flight controller sets that
+value as soon as the slot is enabled.
+
+Two kinds of slot step by themselves with the tuning screen closed too, and the suite cannot stop
+them: a stepped slot that is always on, and one whose enable window contains 1500 µs, each with
+1500 µs in a step window. The always-on one stops tuning altogether, the other one refuses its
+bank, and the ground screen names the slot. Change it in the Configurator, and check the parameter
+it sets: it may have moved already.
 
 Your functions get the Configurator's names and are grouped and ordered as above; a function the
 suite does not know is listed under **Other** as *Function* and its number. Profile selection
@@ -359,7 +382,8 @@ PID profile, governor profile and rescue profile. Rate profiles use the same sel
 with bit 7 (`0x80`) and read RC tuning. Governor configuration and accelerometer trim are
 read once globally. Profile indices on the wire are zero-based. STATUS checks bracket each
 profile's records. Work is sliced per widget pass and a partial read never replaces the cache.
-Each profile switch briefly releases and re-asserts the bank on the enable channel; the progress
+Where a bank is held during the read, each profile switch briefly releases it and takes it up
+again; the progress
 bar and step line move in place, and the ground surface is not redrawn for that.
 
 The job always returns to the pair active at its start, including after errors/timeouts.
@@ -583,7 +607,7 @@ and telemetry reports retain both windows. Native encoder ordering, rendered lay
 behaviour and FC acceptance still need an isolated simulator/radio/FC retest. Historical screenshots
 show the former UI.
 
-An always-active adjustment slot on the tuning value channel can fire in every bank. A step direction whose pulse would also trigger that slot is unavailable; other safe directions remain available. The slot is included in the skipped count. For a continuous slot of that kind only its first range counts, widened the way the flight controller widens it: by the range width divided by twice the slot's value span, and at least 5 µs on each side. Its second range is never used by the flight controller and refuses nothing.
+An always-active adjustment slot on the tuning value channel can fire in every bank. A step direction whose pulse would also trigger that slot is unavailable; other safe directions remain available. The slot is included in the skipped count. A stepped one with 1500 µs in a step window steps by itself and stops tuning altogether. For a continuous slot of that kind only its first range counts, widened the way the flight controller widens it: by the range width divided by twice the slot's value span, and at least 5 µs on each side. Its second range is never used by the flight controller and refuses nothing.
 
 Ground reads accept the firmware range of PID gains and rescue altitude P/I/D gains (0 to 1000) and of the governor head speed (0 to 50000), even when a value exceeds the Configurator's standard-slot range. Values outside the firmware range refuse the read with the function name and value. The standard-layout writer retains its Configurator limits.
 
