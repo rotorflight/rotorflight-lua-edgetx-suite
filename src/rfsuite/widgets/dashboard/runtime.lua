@@ -1089,8 +1089,9 @@ local function inflightLinkWatch(self, drive)
     if drive.phase == "live" then drive.linkGoneAt = nil; return 0 end
     local now = nowSeconds()
     -- Seen here with tuning closed as well: what was read before the gap is not taken for the board
-    -- that answers after it, and the ground read comes first.
-    if drive.linkGoneAt == nil then drive:invalidateRead(true) end
+    -- that answers after it, and the ground read comes first. A profile job learns of the gap by this
+    -- too: closing tuning leaves it standing, and it must not go on writing behind the gap.
+    if drive.linkGoneAt == nil then drive:invalidateRead() end
     drive.linkGoneAt = drive.linkGoneAt or now
     local gone = now - drive.linkGoneAt
     if gone >= INFLIGHT_SESSION_GAP_SECONDS then drive.sessionExpired = true end
