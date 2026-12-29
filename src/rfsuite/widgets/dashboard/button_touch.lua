@@ -18,14 +18,18 @@ local function said(what)
   if Log then Log.emitf("rfsuite.widget.view", "debug", "button %s, taken as a press", what) end
 end
 
--- The press is looked up when it is run: a theme may hand back the same table with another one.
-local function held(node)
-  return function()
-    local press = node.press
-    if press == nil then return nil end
+-- The functions made here, told from a theme's own. The key is weak: each goes with the button it was made for.
+local made = setmetatable({}, { __mode = "k" })
+
+-- Holds the press of this build, as EdgeTX does with the button's own: a theme may put another one into the same table
+-- and raise before that tree is on the screen.
+local function held(press)
+  local run = function()
     said("held")
     return press()
   end
+  made[run] = true
+  return run
 end
 
 --- Readies the buttons of a tree from node `from` on, all of them without it, and answers those named `wide` for `touch`, or nil. Written for a pass that builds a
@@ -37,7 +41,8 @@ function M.ready(nodes, from)
     if node then
       local press, children = node.press, node.children
       if press and node.type == "button" then
-        if node.longpress == nil then node.longpress = held(node) end
+        local own = node.longpress
+        if own == nil or made[own] then node.longpress = held(press) end
         if node.name == "wide" and type(node.x) == "number" and type(node.y) == "number" and type(node.w) == "number"
           and type(node.h) == "number" and node.pos == nil and node.size == nil and node.visible == nil then
           -- As it stands in this build: a theme may change the same table for the next one.
@@ -45,7 +50,7 @@ function M.ready(nodes, from)
           wide[#wide + 1] = { x = node.x, y = node.y, w = node.w, h = node.h, press = press }
         end
       end
-      if children then M.ready(children) end
+      if type(children) == "table" then M.ready(children) end
     end
   end
   return wide

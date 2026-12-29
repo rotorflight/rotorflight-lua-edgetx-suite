@@ -244,6 +244,14 @@ do
   w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
   run(w, 10)
   expect(#nodes == before and inner[1].longpress() == 2, "a tree handed back is not grown, and its new press is run")
+  -- A button copied from one that has been on the screen brings its longpress along, and takes its own press all the same.
+  local copy = {}
+  for key, value in pairs(inner[1]) do copy[key] = value end
+  copy.press = function() return 3 end
+  local Touch = _G.rfsuite.require("widgets/dashboard/button_touch.lua")
+  Touch.ready({ copy })
+  expect(copy.longpress() == 3 and inner[1].longpress() == 2, "a copied button held runs its own press")
+  expect(pcall(Touch.ready, { { type = "rectangle", children = function() end } }), "children that are no table are passed over")
   Stubs.releaseCard()
 end
 
@@ -381,8 +389,15 @@ do
     w.refresh(w, EVT_TOUCH_TAP, { x = x, y = 110, tapCount = 1 })
   end
   expect(table.concat(got, ",") == "first", "the button is the one that is shown", table.concat(got, ","))
-  button.press = nil
-  expect(pcall(button.longpress), "a held button whose press was taken away does nothing")
+  got = {}
+  button.longpress()
+  expect(table.concat(got, ",") == "first", "and held it runs the press that is shown", table.concat(got, ","))
+  broken, got = false, {}
+  w.theme = { build = function() return nodes end }
+  w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
+  run(w, 10)
+  button.longpress()
+  expect(table.concat(got, ",") == "second", "held after the next build that stands it runs the new one", table.concat(got, ","))
   Stubs.releaseCard()
 end
 
