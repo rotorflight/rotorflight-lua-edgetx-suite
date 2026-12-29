@@ -359,8 +359,12 @@ scenario("a link lost on the ground while tuning is closed leaves no bank of the
     job(widget); widget:refresh(0, nil)
     check(d.bankWritten == 0, "closing takes the bank back")
     if lost then
+      local job_ = {mode = "restore"}
+      d.profileJob = job_
       widget.state.fblConnected = false
       job(widget); widget:refresh(0, nil)
+      check(job_.linkLost == nil, "a restore under way is left to the cancelling the closing brings")
+      d.profileJob = nil
       widget.state.fblConnected = true
       job(widget); widget:refresh(0, nil)
     end

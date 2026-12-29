@@ -1029,24 +1029,20 @@ function M.mixHasTiming(mix)
     or (tonumber(mix.speedUp) or 0) ~= 0 or (tonumber(mix.speedDown) or 0) ~= 0
 end
 
--- How far a travel may be off, in microseconds at full deflection, before a value can miss its window:
--- the suggested step windows reach 25 us to either side of the value.
-local TRAVEL_SLACK_US = 20
-
 --- What the radio's Outputs page changes on a channel behind its mixer line, or nil for a channel that
 -- reaches the flight controller as the line makes it, and for a radio that cannot say.
 --
 -- EdgeTX applies all of it after the mixer (radio/src/mixer.cpp, applyLimits; the centre in
 -- radio/src/pulses/crossfire.cpp). A reversed output turns every step round. A subtrim or a centre
 -- also moves the place the value channel rests at between two presses, which the slot check takes to
--- be 1500 us, so any of it counts; a travel counts once it can carry a value out of its window.
+-- be 1500 us. No slack for the travel either: a board's own windows can be 5 us wide and stand side by
+-- side, and a value that lands in the next one steps another parameter than the screen names.
 local function outputFaults(radio, channel)
   local output = type(radio.output) == "function" and radio.output(channel) or nil
   if type(output) ~= "table" then return nil end
   local kinds = {}
   if (tonumber(output.revert) or 0) ~= 0 then kinds[#kinds + 1] = "direction" end
-  local off = math.max(math.abs((tonumber(output.max) or 1000) - 1000), math.abs((tonumber(output.min) or -1000) + 1000))
-  if off * 0.512 > TRAVEL_SLACK_US then kinds[#kinds + 1] = "travel" end
+  if (tonumber(output.max) or 1000) ~= 1000 or (tonumber(output.min) or -1000) ~= -1000 then kinds[#kinds + 1] = "travel" end
   if (tonumber(output.offset) or 0) ~= 0 or (tonumber(output.ppmCenter) or 0) ~= 0 then kinds[#kinds + 1] = "centre" end
   -- The reader names a curve only where one is set.
   if output.curve ~= nil then kinds[#kinds + 1] = "curve" end

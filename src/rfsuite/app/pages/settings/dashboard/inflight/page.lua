@@ -449,7 +449,7 @@ local function describeCheck(i18n, result)
   if output then
     local what = {
       direction = t(i18n, "output_direction", "reversed (set Inverted off)"),
-      travel = t(i18n, "output_travel", "travel (set Min -100, Max 100)"),
+      travel = t(i18n, "output_travel", "travel (set Min -100 %, Max 100 %)"),
       centre = t(i18n, "output_centre", "centre moved (set Subtrim 0, PPM Center 1500)"),
       curve = t(i18n, "output_curve", "curve (remove it)")
     }

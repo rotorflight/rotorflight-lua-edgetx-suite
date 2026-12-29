@@ -1090,7 +1090,7 @@ local function inflightLinkWatch(self, drive)
     local now = nowSeconds()
     -- Seen here with tuning closed as well: what was read before the gap is not taken for the board
     -- that answers after it, and the ground read comes first.
-    if drive.linkGoneAt == nil then drive:invalidateRead() end
+    if drive.linkGoneAt == nil then drive:invalidateRead(true) end
     drive.linkGoneAt = drive.linkGoneAt or now
     local gone = now - drive.linkGoneAt
     if gone >= INFLIGHT_SESSION_GAP_SECONDS then drive.sessionExpired = true end

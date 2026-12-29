@@ -1513,7 +1513,7 @@ do
     return { min = -1000, max = ch == 10 and 900 or 1000, offset = 0, ppmCenter = 0, revert = ch == 11 and 1 or 0 }
   end
   open()
-  check(string.find(labels(), "Outputs page of the radio, CH11: travel (set Min -100, Max 100)", 1, true) ~= nil
+  check(string.find(labels(), "Outputs page of the radio, CH11: travel (set Min -100 %, Max 100 %)", 1, true) ~= nil
     and string.find(labels(), "Outputs page of the radio, CH12: reversed (set Inverted off)", 1, true) ~= nil,
     "the page names both outputs and what to set")
   check(string.find(labels(), "Variables not set", 1, true) == nil
@@ -1591,12 +1591,13 @@ do
   end
   check(not lands({ revert = 1 }) and not lands({ min = -900, max = 900 }) and not lands({ ppmCenter = 30 }),
     "each of the reported cases does miss windows")
-  -- A travel close enough that nothing misses its window is no fault.
-  for _, travel in ipairs({ 961, 1039 }) do
-    outputs = { [config.value_ch - 1] = { min = -travel, max = travel }, [config.bank_ch - 1] = { min = -travel, max = travel } }
-    check(lands({ min = -travel, max = travel }), "control: at a travel of " .. travel / 10 .. " percent everything lands")
-    check(verdict() == "ok", "and the check lets it pass")
-  end
+  -- A little off is a fault too: the board's own windows can stand side by side.
+  local near = { start = 1935, ["end"] = 1945 }
+  local own = { start = 1945, ["end"] = 1955 }
+  local us = wire({ min = -1000, max = 980, offset = 0, ppmCenter = 0, revert = 0 }, Functions.windowCode(own))
+  check(us >= near.start and us < near["end"], "control: at 98 percent a value reaches the window beside its own")
+  outputs = { [config.bank_ch - 1] = { max = 980 } }
+  check(type(verdict()) == "table", "so a travel of 98 percent is named")
   outputs = { [config.value_ch] = { revert = 1 } }
   check(verdict() == "ok", "another channel's output is none of the check's business")
   model.getOutput = nil

@@ -515,7 +515,9 @@ do
       check(whole, at .. "the slot is named as well where the other banks offer nothing")
       -- An output of the radio that turns or moves a channel: which one and what to set, whole.
       for _, kind in ipairs({"direction", "travel", "centre", "curve"}) do
-        local fault = {"value_output", outputs = {{channel = 12, kinds = {kind}}}}
+        -- With more to come behind it, which must not cut it off.
+        local fault = {"value_output", "bank_output", outputs = {{channel = 12, kinds = {kind, "direction"}},
+          {channel = 11, kinds = {"centre", "curve"}}}}
         local line = Screen.describeCheck(fault, lookup)
         check(line == string.format(lookup("widgets.dashboard.inflight_output", "?"), 12)
           .. lookup("widgets.dashboard.inflight_output_" .. kind, "?"), at .. "the " .. kind .. " of an output has its words (" .. line .. ")")
@@ -681,7 +683,9 @@ do
     .. places .. ")")
   check(stuck == 0, "a start stopped before its first request does not wait for an answer (" .. stuck .. " of " .. places .. ")")
   d.prime, d.setSource, d.bankValues, sent = nil, "board", {-98}, 0
+  d.bankWritten, d.bankFm = -98, 0
   local started, why = Prime.start(widget, d, true)
+  check(d.bankWritten == 0, "and takes the bank back in the same call")
   state.queue = queue
   check(started == true and sent == 1, "control: a full read starts (" .. tostring(why) .. ")")
   check(d.setSource == "unread" and not d:banksKnown(), "a full read takes the last set down as it starts")

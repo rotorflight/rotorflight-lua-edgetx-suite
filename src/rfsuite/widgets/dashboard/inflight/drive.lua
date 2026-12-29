@@ -2168,8 +2168,10 @@ function M.release(widget)
 end
 
 -- A link gap invalidates current readings even when the same board returns. The flight may
--- continue while armed, but its next ground pass must read the complete board again.
-function Drive:invalidateRead()
+-- continue while armed, but its next ground pass must read the complete board again. `keepJob` leaves
+-- a profile job as it is, for a gap seen with tuning closed: closing has cancelled it already, and it
+-- goes back to its profiles by that way once the board answers.
+function Drive:invalidateRead(keepJob)
   if not self.readRequired then
     self.readArmed = self.phase == M.PHASE_LIVE
     self.valueEpoch = self.valueEpoch + 1
@@ -2179,7 +2181,7 @@ function Drive:invalidateRead()
   local session = _G.rfsuite and _G.rfsuite.session
   if session then session.inflightSlots = nil end
   if self.prime then self.prime.invalidated = true end
-  if self.profileJob then self.profileJob.linkLost = true end
+  if self.profileJob and not keepJob then self.profileJob.linkLost = true end
 end
 
 --- Revoke output during telemetry loss without advancing the flight phase from missing arm data.

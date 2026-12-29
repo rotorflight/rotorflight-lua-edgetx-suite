@@ -1265,7 +1265,9 @@ function M.start(widget, drive, automatic)
   }
   -- The set goes before the run stands: what is offered and held comes from a read that is whole, so a
   -- run that fails, is stopped or is still under way leaves nothing of the last one standing.
+  -- The bank it held goes back at once, not on the drive's next pass.
   drive:seedSet()
+  drive:releaseBank()
   drive.prime = prime
   -- The verdict on the board belongs to the table that produced it, and this run is about to read
   -- that table again. Leaving the old one up would show a board as matching while its own answer

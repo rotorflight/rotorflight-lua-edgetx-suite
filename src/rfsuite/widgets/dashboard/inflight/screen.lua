@@ -380,14 +380,14 @@ function M.describeCheck(result, t)
   if output then
     local what = {
       direction = t("widgets.dashboard.inflight_output_direction", "reversed (set Inverted off)"),
-      travel = t("widgets.dashboard.inflight_output_travel", "travel (set Min -100, Max 100)"),
+      travel = t("widgets.dashboard.inflight_output_travel", "travel (set Min -100 %, Max 100 %)"),
       centre = t("widgets.dashboard.inflight_output_centre", "centre moved (set Subtrim 0, PPM Center 1500)"),
       curve = t("widgets.dashboard.inflight_output_curve", "curve (remove it)")
     }
-    for _, entry in ipairs(result.outputs or {}) do
-      local names = {}
-      for i = 1, #entry.kinds do names[i] = what[entry.kinds[i]] end
-      parts[#parts + 1] = string.format(t("widgets.dashboard.inflight_output", "Output CH%d: "), entry.channel) .. table.concat(names, ", ")
+    -- One at a time, so that what to set is never cut off here; the settings page lists them all.
+    local entry = result.outputs and result.outputs[1]
+    if entry then
+      parts[#parts + 1] = string.format(t("widgets.dashboard.inflight_output", "Output CH%d: "), entry.channel) .. what[entry.kinds[1]]
     end
   end
   if gvar then parts[#parts + 1] = t("widgets.dashboard.inflight_check_gvar", "Variable range or precision") end
