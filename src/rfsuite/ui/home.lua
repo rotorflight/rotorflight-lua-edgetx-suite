@@ -4576,7 +4576,7 @@ function M.run(event, touchState)
 
       -- The event runtime is not woken any more, and with it goes the decoder of the arming flags. Without them a craft
       -- armed from here on still reads as disarmed, and what is left in the queue goes out to it.
-      if Events and type(Events.readArming) == "function" then pcall(Events.readArming) end
+      if Events and type(Events.readArming) == "function" then Events.readArming() end
       
       -- Closed from outside right behind the press of Save: the page is still there, so the save is brought on its way first.
       -- Its question has bounds of its own; past this one, or armed, it ends and the notice says so at the next opening.

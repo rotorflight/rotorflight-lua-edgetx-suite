@@ -60,6 +60,8 @@ local function run(n, stop)
     if stop and stop() then return i end
   end
 end
+local hosted = false
+local reached -- every command, armed or not
 local function openPage(id)
   Stubs.clearCard() Stubs.install(".") FC.install(Stubs) Stubs.reset() FC.reset()
   FC.loadReplies("src/rfsuite/tasks/msp/api", FILES)
@@ -69,8 +71,10 @@ local function openPage(id)
   _G.playFile, _G.playNumber, _G.playHaptic = function() end, function() end, function() end
   Stubs.sensors["RQly"], Stubs.sensors["1RSS"] = 100, -60
   _G.getSourceValue = function(name) return Stubs.sensors[name], Stubs.sensors[name] ~= nil end
+  reached = {}
   FC.dynamicReply = function(cmd, data)
     refused = nil
+    reached[cmd] = true
     if fcArmed then got[#got + 1] = { cmd = cmd, data = data[1], after = now - armedAt } end
     if cmd == OVERRIDE and #data >= 3 then held[data[1]] = data[2] + data[3] * 256 ~= RELEASE or nil end
     if cmd == 99 then
@@ -99,7 +103,7 @@ local function openPage(id)
   local toBoard = Stubs.onPush
   Stubs.onPush = function(...) if silent then return true end return toBoard(...) end
   home = assert(loadfile("src/rfsuite/ui/home.lua"))()
-  home.init({})
+  home.init({ hosted = hosted })
   state = assert(find(home.run, "state"))
   assert(run(600, function() return not state.initialLoad and _G.rfsuite.session.mcu_id ~= nil end), "never connected")
   run(60)
@@ -110,15 +114,18 @@ local function openPage(id)
     return page and page.canSave and page.canSave() == true
   end), "the page was never read")
 end
-local function pageSave() page.onSave({ requestRebuild = function() end, reportSave = function() end }) end
+local function pageSave() return page.onSave({ requestRebuild = function() end, reportSave = function() end }) end
+-- Pressed, and nothing of it written yet: the closing tool brings it on its way first.
+local function pressed() state.pendingSaveAction = pageSave end
 local CASES = {
-  { "Configuration", function() openPage("setup_configuration_page") find(page.onSave, "ui").dirty = true end, pageSave },
+  { "Configuration", function() openPage("setup_configuration_page") find(page.onSave, "ui").dirty = true end, pageSave, { 11, 250, 68 } },
+  { "Configuration, Save only pressed", function() openPage("setup_configuration_page") find(page.onSave, "ui").dirty = true end, pressed, { 11, 250, 68 } },
   { "Swash Geometry", function()
     openPage("setup_mixer_swashgeometry_page")
     local ui = find(page.onSave, "ui")
     ui.config.swash_phase = ui.config.swash_phase + 7
     ui.dirty = true
-  end, pageSave },
+  end, pageSave, { 43, 171, 250 } },
   { "Modes", function()
     openPage("setup_controls_modes_page")
     local ui = find(find(page.onSave, "saveModes") or page.onSave, "ui")
@@ -127,57 +134,67 @@ local CASES = {
       ui.dirtySlots[slot] = true
     end
     ui.dirty = true
-  end, pageSave },
+  end, pageSave, { 99, 35, 250 }, { 99, 35 } }, -- the dashboard carries the rest on once the tool is gone
 }
 
--- Save, `close` passes later the close begins (nil: the tool stays open), and the switch goes on `flip` passes behind that. What
--- reached the flight controller more than one pass behind the arm: the frame that says so is on its way for that long.
-local function leg(case, wait, close, flip)
+-- Save, `close` passes later the close begins (nil: the tool stays open), and the switch goes on `flip` passes behind that (nil:
+-- never). `from`: how many passes behind the arm what reaches the flight controller counts as late. The closing tool reads the
+-- arming first in each pass, so for it nothing may come any more once the frame is there; the open one sends first, then reads.
+local function leg(case, wait, close, flip, from)
   case[2]()
   delay = wait
   case[3]()
-  run(close or 0)
+  if close and close > 0 then run(close) end
   if close then home.requestClose() end
   local Armed = _G.rfsuite.require("lib/armed.lua")
   local seen, passes = false, 0
-  while not ended and passes < (close and 400 or flip + 40) do
+  while not ended and passes < (close and 400 or (flip or 60) + 40) do
     if passes == flip then switch = true end
     pass()
     passes = passes + 1
     seen = seen or fcArmed and not ended and Armed.isArmed()
   end
   local late = {}
-  for _, g in ipairs(got) do if g.after > 1 then late[#late + 1] = g.cmd .. " after " .. g.after end end
+  for _, g in ipairs(got) do if g.after >= from then late[#late + 1] = g.cmd .. " after " .. g.after end end
   return armedAt ~= nil, seen, late, ending, passes
 end
 
 for _, case in ipairs(CASES) do
   for _, wait in ipairs({ 0, 1, 5 }) do
-    local label = string.format("%s, answers after %.1f s", case[1], wait / 10)
-    local armedOpen, openLate = 0, {}
-    for flip = 0, 12, 4 do
-      local armed, _, late = leg(case, wait, nil, flip)
-      if armed then armedOpen = armedOpen + 1 end
-      for i = 1, #late do openLate[#openLate + 1] = late[i] end
-    end
-    check(armedOpen > 0 and #openLate == 0, label .. ", tool open: nothing goes out once armed (control)", armedOpen .. " armed; " .. table.concat(openLate, ", "))
-    local armedLegs, unseen, longest, sentLate, ends = 0, 0, 0, {}, {}
-    for _, close in ipairs({ 0, 2, 6 }) do
-      for flip = 0, 12, 2 do
-        local armed, seen, late, ending, passes = leg(case, wait, close, flip)
-        longest = math.max(longest, passes)
-        if armed then
-          armedLegs = armedLegs + 1
-          if not seen then unseen = unseen + 1 end
-          for i = 1, #late do sentLate[#sentLate + 1] = late[i] end
-          if ending and #late > 0 then ends[#ends + 1] = ending end
+    for _, host in ipairs({ false, true }) do
+      hosted = host
+      local label = string.format("%s, %s, answers after %.1f s", case[1], host and "in the dashboard" or "Tools page", wait / 10)
+      if wait == 0 then
+        leg(case, wait, 0, nil, 0)
+        local missing = {}
+        for _, cmd in ipairs(host and case[5] or case[4]) do if not reached[cmd] then missing[#missing + 1] = cmd end end
+        check(#missing == 0, label .. ", never armed: the save goes out behind the close (control)", table.concat(missing, ", "))
+      end
+      local armedOpen, openLate = 0, {}
+      for flip = 0, 12, 6 do
+        local armed, _, late = leg(case, wait, nil, flip, 2)
+        if armed then armedOpen = armedOpen + 1 end
+        for i = 1, #late do openLate[#openLate + 1] = late[i] end
+      end
+      check(armedOpen > 0 and #openLate == 0, label .. ", tool open: nothing goes out once armed (control)", armedOpen .. " armed; " .. table.concat(openLate, ", "))
+      local armedLegs, unseen, longest, sentLate, ends = 0, 0, 0, {}, {}
+      for _, close in ipairs({ 0, 3 }) do
+        for flip = 0, 15, 3 do
+          local armed, seen, late, ending, passes = leg(case, wait, close, flip, 0)
+          longest = math.max(longest, passes)
+          if armed then
+            armedLegs = armedLegs + 1
+            if not seen then unseen = unseen + 1 end
+            for i = 1, #late do sentLate[#sentLate + 1] = late[i] end
+            ends[#ends + 1] = ending
+          end
         end
       end
+      check(armedLegs > 0 and unseen == 0, label .. ", tool closing: the arm is seen", unseen .. " of " .. armedLegs .. " not")
+      check(#sentLate == 0, label .. ", tool closing: nothing goes out once armed", table.concat(sentLate, ", ", 1, math.min(#sentLate, 8)) .. " (" .. #sentLate .. ")")
+      check(#ends == 0, label .. ", tool closing: neither restarted nor disarmed", table.concat(ends, ", "))
+      check(longest <= 160, label .. ": the tool closes", longest)
     end
-    check(armedLegs > 0 and unseen == 0, label .. ", tool closing: the arm is seen", unseen .. " of " .. armedLegs .. " not")
-    check(#sentLate == 0, label .. ", tool closing: nothing goes out once armed", table.concat(sentLate, ", ", 1, math.min(#sentLate, 8)) .. " (" .. #sentLate .. ")")
-    check(#ends == 0, label .. ", tool closing: neither restarted nor disarmed", table.concat(ends, ", "))
-    check(longest <= 160, label .. ": the tool closes", longest)
   end
 end
 print(string.format("armed while the tool closes: %d checks, %d failed", checks, failures))
