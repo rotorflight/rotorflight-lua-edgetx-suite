@@ -217,6 +217,8 @@ for index, case in ipairs(CASES) do
       check(r.ready and (r.mode == "inflight") == air or floor == EVERY_CALL, label .. ": the phase is reached (control)", r.mode)
       -- A view is asked for its readings in full screen only, a header without a layout and the menu's scene not at all.
       check(case[1] == "nothing" or case[2].broken or r.calls > 0 or case[1] == "view sources" and not place.full, label .. ": it was run (control)", r.calls)
+      -- A screen file that is always stopped is asked for three times in the first load, and once more where the flight begins.
+      if case[1] == "screen file" then check(r.calls == (air and 4 or 3), label .. ": it is asked for three times, and once for the flight", r.calls) end
       -- The quick menu where the theme does not ask for the full screen, or has no init.lua that says so. A view of the theme's
       -- own opens over it.
       -- A view of the theme's own that is always open lies over the question.

@@ -331,10 +331,10 @@ A load that the radio stops at its instruction limit is not taken for done. Stop
 tick, the whole load runs again after the widget's pause, three runs in all; if the third is stopped
 too, the theme before stays on the screen until the next change. Where no theme stands yet, the load is
 asked for until one does. Stopped while the readings are collected, that half runs again, and after the
-third time the scene is built without them. A user theme's phase module that is stopped while it runs is asked for
-again on the widget's next ticks, three times in all and without a pause; stopped the third time too, the Default theme
-stands in its place until the next load. That is where a module with a fault and an `init.lua` that is stopped
-lead at once: a fault in a theme is not tried again. A `boxes` or `sources` function of a user theme that is stopped leaves its
+third time the scene is built without them. A user theme's phase module that is stopped in its first load, or in
+the load after a change of theme, is asked for again on the widget's next ticks, three times in a row at most and without a
+pause; after that the Default theme stands in its place until the next load. It does so at once for a module that is stopped
+in a change of phase, for one with a fault, and where a stopped `init.lua` leaves the theme without a module: a fault in a theme is not tried again. A `boxes` or `sources` function of a user theme that is stopped leaves its
 readings out until then. `bin/dashboard/verify_theme_load_stopped.lua` stops
 both halves at many points.
 
