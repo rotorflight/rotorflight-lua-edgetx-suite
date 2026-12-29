@@ -132,7 +132,7 @@ local function menuUp()
 end
 
 --- What the menu makes of `page`, and its press where it has one: "offered", "grey", "hidden" (in the list and
---- left out of the drawing) or "absent".
+--- left out of the drawing) or "absent". The rotary press is the wheel's own, on the row turned to the middle.
 local function offer(page)
   local entry = nil
   for _, one in ipairs(Menu.entries(widget)) do if one.id == page then entry = one end end
@@ -140,10 +140,16 @@ local function offer(page)
   if widget.preferences.general.menu_style == "rotary" then
     local list = _G.rfsuite.require("widgets/dashboard/menu_roll_sources.lua").quick(widget, Menu.entries(widget),
       function(_, fallback) return fallback end)
-    for _, row in ipairs(list.rows()) do
+    local roll = Views.topRoll(widget)
+    local level = roll.levels[roll.base]
+    for i, row in ipairs(level.rows) do
       if row.id == page then
-        if list.off(row) then return "grey", nil, list.reason(row) end
-        return "offered", function() list.act({ row }, Views.topRoll(widget)) end
+        local press = function()
+          level.index = i
+          _G.rfsuite.require("widgets/dashboard/menu_roll.lua").press(widget)
+        end
+        if list.off(row) then return "grey", press, list.reason(row) end
+        return "offered", press
       end
     end
     return "absent"
@@ -169,10 +175,12 @@ local function toolState()
   end
 end
 
---- The page the tool stands on, its scene built; nil while it is not up or not open.
+--- The page the tool stands on, its scene built; nil while it is not up or not open, and where the page
+--- could not be built and the tool shows an error in its place.
 local function standsOn()
   local state = toolState()
-  if state == nil or state.menu == nil or state.isClosing or state.pendingBuildUI or state.sceneBuildOwed then return nil end
+  if state == nil or state.menu == nil or state.isClosing or state.pendingBuildUI or state.sceneBuildOwed
+    or state.pageBuildFailed ~= nil then return nil end
   return state.menu.getCurrentMenuId()
 end
 
@@ -241,6 +249,7 @@ local function advisor(style, fault)
 
   menuUp()
   how, press = offer(ADVISOR)
+  check(how == "offered", name .. "back from the page, it is offered", how)
   armed = 1
   run(30, 0)
   check(widget.state.armed == true, name .. "control: armed")
@@ -255,7 +264,7 @@ local function advisor(style, fault)
   check(how == "offered", name .. "disarmed again, it is offered again", how)
   if press then
     press()
-    run(40, 0, function() return standsOn() == ADVISOR end)
+    check(run(40, 0, function() return standsOn() == ADVISOR end) ~= nil, name .. "disarmed again, it opens")
     armed = 1
     check(run(100, 0, dashboardBack) ~= nil and widget.state.armed == true, name .. "armed on the page, the dashboard is back")
   end
@@ -266,6 +275,8 @@ local function advisor(style, fault)
   how, press, reason = offer(ADVISOR)
   check(how == (style == "rotary" and "grey" or "hidden"), name .. "not connected, it cannot be pressed", how)
   if style == "rotary" then check(reason == "Needs the flight controller", name .. "and the row says why", reason) end
+  if press then press() end
+  check(run(10, 0, function() return widget._toolHost ~= nil end) == nil, name .. "not connected, a press does not open it")
   refused("not connected")
 
   newWorld(style, ADVISOR, 9, fault)
@@ -291,6 +302,7 @@ local FAULTS = {
     .. "  -- A version gate holds whether or not a board has answered: unknown is not passed.\n"
     .. "  if not M.versionPassed(row) then return \"fc\" end\n", "" },
   { advisor, "widgets/dashboard/menu_tree.lua", "if not exists(widget, entry) then", "if false then" },
+  { advisor, "widgets/dashboard/menu_roll_sources.lua", "if entry.page ~= nil then return Tree.why(widget, entry.page) end", "", "rotary" },
   { advisor, "widgets/dashboard/tool_host.lua", "if not host.closing and (event == nil or modelArmed()) then", "if not host.closing and event == nil then" },
 }
 quiet = true
@@ -298,7 +310,7 @@ local missed = 0
 for i, fault in ipairs(FAULTS) do
   checks, failures = 0, 0
   local ok, err
-  if fault[1] == advisor then ok, err = pcall(advisor, "card", fault) else ok, err = pcall(everyPage, fault) end
+  if fault[1] == advisor then ok, err = pcall(advisor, fault[5] or "card", fault) else ok, err = pcall(everyPage, fault) end
   if failures == 0 then
     missed = missed + 1
     print("NOT SEEN fault " .. i .. " in " .. fault[2] .. (ok and "" or (": " .. tostring(err))))

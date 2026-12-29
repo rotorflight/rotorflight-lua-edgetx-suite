@@ -49,8 +49,8 @@ Empty places are skipped, so the menu has no gaps: a dash in *Position 1* and *B
   controller only once it has answered with firmware new enough for the page. In the rotary style an entry that is only waiting for the connection
   or for the model to be disarmed stays, grey, and says why. Taking an entry
   out here hides it always.
-- **A page the connected flight controller's firmware is too old for** is missing from the menu in both
-  styles, as it is from the suite's own menu; *Tune Advisor* and *Governor* need newer firmware than the
+- **A page the connected flight controller's firmware is too old for** is missing from the quick menu in
+  both styles, while the suite's own menu shows its tile greyed out; *Tune Advisor* and *Governor* need newer firmware than the
   other pages. It can be chosen here all the same, and it shows with a model whose firmware has it.
 - **BATTERY PROFILE is not a position.** The menu always draws it as its last row or entry, under the
   entries chosen here, while the connection is ready, the model is disarmed and the flight controller has reported a
