@@ -6653,6 +6653,8 @@ function Runtime.new(zone, options)
       and not explicitView and not tuningMode
       -- At full screen the theme's page is there only where the theme draws that itself.
       and not ((event == nil or self._viewBase ~= nil) and utils.showsLostLink(self)) then
+      -- It draws nothing with sources, so what the view before it named is not read on.
+      self._snapshotSources = nil
       -- Full screen and the zone are two splashes, because only the first carries the tool control.
       local fullscreenSplash = event ~= nil
       local useStandby = standbyRenderActive
