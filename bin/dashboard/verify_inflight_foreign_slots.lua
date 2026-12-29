@@ -513,6 +513,22 @@ do
         if list[i] ~= "" and list[i] .. " " .. list[i + 1] == wanted or list[i] == wanted then whole = true end
       end
       check(whole, at .. "the slot is named as well where the other banks offer nothing")
+      -- An output of the radio that turns or moves a channel: which one and what to set, whole.
+      for _, kind in ipairs({"direction", "travel", "centre", "curve"}) do
+        local fault = {"value_output", outputs = {{channel = 12, kinds = {kind}}}}
+        local line = Screen.describeCheck(fault, lookup)
+        check(line == string.format(lookup("widgets.dashboard.inflight_output", "?"), 12)
+          .. lookup("widgets.dashboard.inflight_output_" .. kind, "?"), at .. "the " .. kind .. " of an output has its words (" .. line .. ")")
+        widget.state.inflight = {phase = "ground", setupVerdict = fault, setSource = "board", cellCount = 36,
+          prime = {phase = "done", skipped = 0}}
+        local nodes, seen = {}, false
+        Screen.buildFullscreen(nodes, widget)
+        local rows = texts(nodes)
+        for i = 1, #rows - 1 do
+          if rows[i] == line or rows[i] ~= "" and rows[i] .. " " .. rows[i + 1] == line then seen = true end
+        end
+        check(seen, at .. "the " .. kind .. " of an output is shown whole")
+      end
       -- Every warning at once: the actions keep a height a line of text fits in, above the footer.
       widget._inflight.saveResult = "failed"
       widget.state.inflight = {phase = "ground", setupVerdict = "ok", setSource = "board", cellCount = 30, boundsCount = 2,

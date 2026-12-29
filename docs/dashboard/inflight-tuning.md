@@ -74,6 +74,19 @@ see a receiver that is on. **Set up radio** leaves the switch to you: turn it on
 A model set up by an earlier version needs this once more if its value line has no logical
 switch and the check reports **Mixer line missing or wrong**.
 
+The check also reads the radio's **Outputs** page for the two channels, because EdgeTX applies it
+behind the mixer line. On a reversed value channel "+" would lower the value and "-" would raise it;
+with a travel of 90 % or a moved centre some or all presses do nothing. The check names the channel
+and what to set, for example **Output CH12: reversed (set Inverted off)**, and tuning drives nothing
+until it is put right:
+
+- **Inverted** off and no **Curve**;
+- **Min** and **Max** at 100 %; a travel less than 4 % off is accepted;
+- **Subtrim** 0 and **PPM Center** 1500.
+
+**Set up radio** does not change the Outputs page. Do that by hand with the helicopter powered off,
+then open the page or the tuning screen again and switch in-flight tuning on.
+
 A model whose board carries tuning slots is tunable while that switch is on for it and
 the tuning fullscreen is open. Open the dashboard in fullscreen, then choose **In-flight tuning**
 from its quick menu. Stored interlock-switch and set-layout values are ignored.

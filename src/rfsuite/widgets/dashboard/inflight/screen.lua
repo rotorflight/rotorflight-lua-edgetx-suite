@@ -346,7 +346,7 @@ function M.describeCheck(result, t)
   end
 
   local unset, mix, gvar, trim, claim = false, false, false, false, false
-  local same, twice, missing = false, false, false
+  local same, twice, missing, output = false, false, false, false
   for i = 1, #result do
     local code = result[i]
     -- The two "one thing doing both jobs" faults are matched FIRST and by name. `same_gvar` reads
@@ -358,6 +358,8 @@ function M.describeCheck(result, t)
       twice = true
     elseif code == "flight_list_missing" then
       missing = true
+    elseif code == "bank_output" or code == "value_output" then
+      output = true
     elseif string.find(code, "mix", 1, true) then
       mix = true
     elseif string.find(code, "gvar_", 1, true) then
@@ -375,6 +377,19 @@ function M.describeCheck(result, t)
   if unset then parts[#parts + 1] = t("widgets.dashboard.inflight_check_unset", "Variables not set") end
   if same then parts[#parts + 1] = t("widgets.dashboard.inflight_check_same", "Bank and value share a variable or a channel") end
   if mix then parts[#parts + 1] = t("widgets.dashboard.inflight_check_mix", "Mixer line missing or wrong") end
+  if output then
+    local what = {
+      direction = t("widgets.dashboard.inflight_output_direction", "reversed (set Inverted off)"),
+      travel = t("widgets.dashboard.inflight_output_travel", "travel (set Min -100, Max 100)"),
+      centre = t("widgets.dashboard.inflight_output_centre", "centre moved (set Subtrim 0, PPM Center 1500)"),
+      curve = t("widgets.dashboard.inflight_output_curve", "curve (remove it)")
+    }
+    for _, entry in ipairs(result.outputs or {}) do
+      local names = {}
+      for i = 1, #entry.kinds do names[i] = what[entry.kinds[i]] end
+      parts[#parts + 1] = string.format(t("widgets.dashboard.inflight_output", "Output CH%d: "), entry.channel) .. table.concat(names, ", ")
+    end
+  end
   if gvar then parts[#parts + 1] = t("widgets.dashboard.inflight_check_gvar", "Variable range or precision") end
   if trim then parts[#parts + 1] = t("widgets.dashboard.inflight_check_trim", "Trim still active") end
   if claim then parts[#parts + 1] = t("widgets.dashboard.inflight_check_claim", "Walk and adjust need two trims") end
