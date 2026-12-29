@@ -746,7 +746,7 @@ L.DEFAULT_SLOTS = { "rpm", "current", "esc_temp", "bec_voltage", "watts", "none"
 --
 -- A free-form theme declares no boxes, so the host has nothing to walk for the readings its
 -- closures want: this list is the only way any of them reaches `state.derived`. It is read on
--- every theme load and again on every phase change, with the module being drawn -- which is why
+-- every theme load and with every phase that has a module of its own, for the module being drawn -- which is why
 -- it belongs to the flight view and not to the statistics one. The statistics view reads the
 -- flight record, so a reading a pilot put on the flight screen costs nothing once the flight is
 -- over; the two link figures of its bottom bar are the exception, with a list of their own

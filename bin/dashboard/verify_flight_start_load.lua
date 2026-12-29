@@ -70,7 +70,7 @@ local function fly(theme, files, before)
   pass(50)
   r.mode, r.shown, r.built, r.files = w.flightMode, w._themeShown, w.built, table.concat(read, " ")
   r.loads, r.builds, r.other, r.newAlerts = (LOADS.one or 0) - loads, BUILDS - builds, LOADS.other or 0, w.state.alerts ~= alerts
-  r.sources = table.concat(w.boxSources or {}, ",")
+  r.sources, r.key = table.concat(w.boxSources or {}, ","), w.state.themePhase
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 0, 0, 0, 0
   pass(80)
   r.landed, r.otherLanded = w.flightMode, LOADS.other or 0
@@ -88,6 +88,9 @@ for _, name in ipairs({ "deck", "grid", "urban" }) do
   control(r, name, "system/" .. name)
   check(r.files == "", name .. ": nothing of the theme is read as the flight begins", r.files)
   check(r.newAlerts, name .. ": the announcements' levels are taken again then")
+  local link = assert(loadScript("/SCRIPTS/RFSUITE/core/widgets/dashboard/theme_views/linkview.lua"))(name)
+  check(link.renderKey(nil, { alerts = { tpwr = { max = 250 } } }) ~= link.renderKey(nil, { alerts = { tpwr = { max = 1000 } } }),
+    name .. ": an open link page is built again for another maximum of the transmitter power")
 end
 
 local FILES = { ["one.lua"] = ONE, ["other.lua"] = OTHER }
@@ -95,7 +98,7 @@ local function files(air, word) local t = { ["init.lua"] = init(air, word) }; fo
 
 local r = fly("user/mine", files("one.lua", true))
 control(r, "one file, with the word", "user/mine")
-check(r.loads == 0 and r.builds == 0, "one file, with the word: neither loaded nor built again", r.loads .. " " .. r.builds)
+check(r.loads == 0 and r.builds == 0 and r.key == "preflight", "one file, with the word: neither loaded nor built again", r.loads .. " " .. r.builds .. " " .. r.key)
 check(r.otherLanded == 1, "one file, with the word: the landing loads its own file", r.otherLanded)
 
 -- The way of a theme that draws its flight from the same file.
@@ -111,6 +114,10 @@ check(r.other == 1 and r.sources == "current", "two files, with the word: the fi
 r = fly("user/mine", files("one.lua", true), function() local n = 0; BREAK = function() n = n + 1; return n == 1 end end)
 control(r, "Default stands in on the ground", "user/mine")
 check(r.shownBefore == "system/default" and r.loads == 1, "Default stands in on the ground: the start of the flight is another try", tostring(r.shownBefore) .. " " .. r.loads)
+
+r = fly("user/mine", files("one.lua", true), function() BREAK = function() return true end end)
+control(r, "a file that never loads", "system/default")
+check(r.key == "inflight" and r.loads == 1, "a file that never loads: Default shows its screen for the flight", tostring(r.key) .. " " .. r.loads)
 
 r = fly("user/mine", files("one.lua", true), function() RAISE = function() return BUILDS <= 3 end end)
 control(r, "a build that raised on the ground", "user/mine")

@@ -370,12 +370,13 @@ The module and the scene then stay as they stand when the flight begins, which s
 It is a promise, and the theme keeps it itself:
 
 - **What changes in flight is in a function.** What `build` or the file worked out stays as it was on the ground.
-- **`sources` names the readings of both.** It is not asked again when the flight begins, and neither are the choices made for the tiles of the flight.
+- **`sources` names the readings of both.** It is not asked again when the flight begins. A theme of boxes offers no page for the
+  tiles of the flight: its tiles are the ones of the ground.
 - **`state.themePhase` stays `preflight`** in flight; `state.flightMode` says `inflight`.
 
 `state.alerts` is taken anew at that moment all the same, so read it from `state` each time. The word counts only where both keys name the
-same file. The start of the flight still loads where the Default theme stands in for the theme, or where a build of the scene has raised,
-as another try. A theme that looks at the state for which screen to draw does without the word. A suite that does not know it
+same file. The start of the flight still loads where the Default theme stands in for the theme, where a build of the scene has raised or
+the readings could not be collected, as another try, and where an `armed` module of its own stands. A theme that looks at the state for which screen to draw does without the word. A suite that does not know it
 loads as ever. Deck, Grid and Urban say it.
 
 Two state fields carry this, and they are not the same question:
@@ -1008,8 +1009,8 @@ exactly like `boxes` -- which is how a theme whose `configure.lua` lets the pilo
 show builds the list from its own configuration.
 
 **It is per phase, and that is structural rather than a setting.** The list belongs to the phase
-module, the widget loads only the module for the phase it is drawing, and it rebuilds the list on
-every phase change. A source a statistics screen needs after the flight therefore costs nothing
+module, the widget loads only the module for the phase it is drawing, and it rebuilds the list with
+every module it loads. A source a statistics screen needs after the flight therefore costs nothing
 while the aircraft is in the air. A theme that covers all three phases from one `widget.lua`
 declares one list, which is read in all three.
 

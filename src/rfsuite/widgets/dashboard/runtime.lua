@@ -3677,6 +3677,8 @@ local function loadThemeModuleForState(themePath, flightMode)
     loadError = ok and "not a theme module" or theme
   end
   utils.themeFellBack = true
+  -- Default has a screen of its own for the flight, whatever the theme says of its one file.
+  if flightMode == "inflight" then stateKey = "inflight" end
   if Log and type(Log.emitf) == "function" then
     Log.emitf("rfsuite.widget.theme", utils.themeFailRepeat and "debug" or "warn",
       "%s did not load, using the default theme: %s",
@@ -5366,7 +5368,7 @@ function Runtime.new(zone, options)
       -- closures see a snapshot holding only the fixed state fields; and a box that draws a
       -- session minimum or maximum beside its live value reads three sources through one
       -- `source` field. The list is the phase module's own, which is what makes it per phase --
-      -- this runs again on every phase change, and the module standing here is the one being
+      -- this runs again on every phase change that loads a module, and the module standing here is the one being
       -- drawn, so a source declared for the ground is not read in the air.
       local function collectDeclared(declared)
         if type(declared) == "function" then
@@ -6047,7 +6049,7 @@ function Runtime.new(zone, options)
       or (self._themeLoadTries or 3) < 3
       or (modeChanged and self.themeStateKeys[nextMode] ~= self.themeStateKey)
       -- A scene whose build has raised gets its tries back as the flight begins, also where its module stays.
-      or (modeChanged and nextMode == "inflight" and next(self._jobFaults) ~= nil)
+      or (modeChanged and nextMode == "inflight" and (self._jobFaults.scene or self._jobFaults.fs_theme) ~= nil)
 
     -- On a reconnect the edge above has dropped the model's preferences, and until this link's UID
     -- read has an outcome there is no board to load them by. A theme resolved in that window lands
@@ -6163,7 +6165,8 @@ function Runtime.new(zone, options)
         -- that is stopped each time leaves a dashboard without its readings and not none.
         local config = self._themeSourcesPending
         self._themeSourcesTries = (self._themeSourcesTries or 0) + 1
-        if self._themeSourcesTries >= 3 then self._themeSourcesPending = nil end
+        -- The start of a flight is then another try, also for a theme whose screen stays.
+        if self._themeSourcesTries >= 3 then self._themeSourcesPending, self.themeStateKeys.inflight = nil, "inflight" end
         ok, err = pcall(finishThemeLoad, self, config)
         if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil end
       end
