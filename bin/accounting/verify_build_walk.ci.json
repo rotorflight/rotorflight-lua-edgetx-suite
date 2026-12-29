@@ -1,0 +1,9 @@
+{
+  "id": "accounting-build-walk",
+  "name": "Instruction count rests while the lvgl stub walks a tree",
+  "commands": [
+    "lua5.3 bin/accounting/verify_build_walk.lua"
+  ],
+  "step": "Check that a build is not billed for the stub's walk",
+  "rationale": "A radio walks a new tree in C. The stub does it in Lua, and billed it to the pass that built the tree."
+}

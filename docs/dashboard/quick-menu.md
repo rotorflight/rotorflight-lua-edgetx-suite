@@ -209,7 +209,9 @@ EdgeTX gives a widget no way to start a tool script, so the dashboard opens the 
 runs the same tool inside the widget, at full screen, until it is closed, and then shows the
 theme again — or, over a theme that does not take full screen, this menu. A view of the theme's
 that was showing, or that the pilot had closed, does not come back on its own when the tool is
-closed. It is reached three ways, all of them only while the model is disarmed:
+closed. It is reached three ways, all of them only while the model is disarmed. While the arming
+state cannot be read, as with the link lost in flight, the last one the dashboard has read counts,
+until there is a new reading or a new connection:
 
 - **MAIN MENU** in the quick menu, and **FLIGHT LOG** and the pages the pilot has put there, which open it on their page;
 - the tool control — three slider lines — beside the menu control, over a theme that takes full

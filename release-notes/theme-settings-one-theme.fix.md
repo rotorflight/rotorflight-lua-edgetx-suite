@@ -1,1 +1,0 @@
-- **A theme's settings page reads its own theme instead of every installed one, so it takes less work to open from the dashboard (`settings/dashboard/settings`)**

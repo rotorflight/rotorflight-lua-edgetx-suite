@@ -24,6 +24,21 @@ local TAG = "rfsuite.helicopter_setup"
 local MEMORY_WARN_KB, MEMORY_STOP_KB = 350, 250
 -- A reading this small is not a heap about to run out: the simulator answers a constant 1000 bytes.
 local MEMORY_FLOOR_KB = 4
+-- The flight controller lets every motor go a second after the last value (MOTOR_OVERRIDE_TIMEOUT). A value goes out this often, in
+-- ticks of 10 ms. What else is asked during a motor test is waited for until so long after that value, as the next one waits behind it.
+local MOTOR_REFRESH, MOTOR_READ_UNTIL = 25, 80
+-- After so long without a value the test is over: one that came later would start the motor again, and that is the pilot's to do.
+-- Less than the second by what the radio's clock and the way to the flight controller can add.
+local MOTOR_LAPSE = 95
+-- And after so long without an answer to anything: where the requests are lost the flight controller has let go as well, and the next
+-- one that arrives would start the motor. Longer than the second, so that single late answers do not end a test.
+local MOTOR_SILENCE = 200
+-- STATUS is asked for at this age then, to have time for more than one try.
+local MOTOR_STATUS_AGE = 50
+-- Upwards the flight controller takes a motor by 2.5 thousandths of its range a tick (MOTOR_OVERRIDE_RATE); so much of it is asked for.
+local MOTOR_CLIMB, MOTOR_CLIMB_MOST = 2, 2.5
+-- How old the reading of full output may be that Low throttle goes by, counted from when it was asked for.
+local MOTOR_FULL_AGE = 200
 -- Blocks written row by row, and the key of their row list in the sent snapshot.
 local ROW_BLOCKS = { servo_configurations = "servos", mixer_input = "inputs", mode_ranges = "mode_ranges",
   mode_ranges_extra = "mode_ranges_extra", adjustment_ranges = "adjustment_ranges" }
@@ -151,6 +166,12 @@ function M.new(runtime, transport, mathModule, labels)
     self.bus.failure = nil
     -- Behind it: done once more, all of this selects the profile again.
     if self:allowed() then self.restoreProfile = nil end
+  end
+  -- For the error screen: full throttle was taken away ("cut", or by the error itself), not by the pilot. The ESC has seen low
+  -- throttle since then.
+  function w:calibrationCut()
+    -- With an error the motor is on its way to be released, also where a pass was stopped before it was.
+    return (self.escStage == "cut" or self.escStage == "full" and (self.error or not self.motorHold)) and self.L.fullThrottleInterrupted or nil
   end
   -- The error screen's detail line: the MSP name as the transport reports it, the reason in the
   -- pilot's language where it is one of the wizard's own.
@@ -650,6 +671,94 @@ function M.new(runtime, transport, mathModule, labels)
   function w:holdAxes(axis, value, passthrough)
     for _, i in ipairs({ 1, 2, 4 }) do self:hold("mixer", i, passthrough and 2502 or (i == axis and value or 0)) end
   end
+  -- Every motor test begins here: the ESC calibration without a mode, "spin" and "idle" with one and for fifteen seconds at most.
+  function w:holdMotor(index, value, mode, direction)
+    -- `sentAt`: when the last value had left. The time from the press to the first one counts as well.
+    self.bus.heardAt = now()
+    self.motorHold = { index = index, value = value, mode = mode, direction = direction, due = 0, pressedAt = now(), sentAt = now(), top = 1000,
+      untilAt = mode and now() + 1500 or nil }
+    -- The motor runs again: what was said about the interruption before is over.
+    local L = self.L
+    if self.message == L.fullThrottleInterrupted or self.message == L.motorTestInterrupted then self.message = L.ready end
+  end
+  -- The test had no value for MOTOR_LAPSE: something of the radio's stood over the tool, or the queue did not get to it. Or nothing was
+  -- answered, or the output fell. What is said comes before the stop, so that a pass stopped in between does all of it again.
+  function w:motorLapsed(h, output)
+    self:log("warn", "motor %s: test ended, last value %.1f s ago, last answer %.1f s ago, output %s us", h.index,
+      (now() - h.sentAt) / 100, (now() - self.bus.heardAt) / 100, output or "-")
+    if h.mode == nil then self.escStage, self.message = "cut", self.L.fullThrottleInterrupted
+    else self.message = self.L.motorTestInterrupted end
+    self:stopMotor()
+  end
+  -- One pass of a motor test, before anything else that could take the pass. Answers whether the test has ended. The first value waits
+  -- for the writes before it, the zeros of a stop among them; from then on the next one goes out when it is due, one at a time and
+  -- whatever the page does meanwhile.
+  function w:motorTick()
+    local h = self.motorHold
+    if h.untilAt and now() >= h.untilAt then self:stopMotor(); return true end
+    -- One that is out and not answered yet counts from when it left.
+    local out = h.message and h.message.__sentAt and h.message.askedAt or h.sentAt
+    if h.lapsed or now() - out >= MOTOR_LAPSE or now() - self.bus.heardAt >= MOTOR_SILENCE then self:motorLapsed(h); return true end
+    if h.message or now() < h.due then return false end
+    if not h.running and not self.bus:readOnly() then
+      -- The zeros of the stop before are still under way. Waiting a second for them is no pause.
+      h.sentAt = math.min(now(), h.pressedAt + 100)
+      return false
+    end
+    local value = h.value
+    if h.mode == "spin" then value = self.percent * 10 * h.direction end
+    if h.mode == "idle" then value = self.data.mixer_config.tail_motor_idle end
+    -- Turned down by the pilot, the output falls as well; turned up, it climbs on from the next reading.
+    if value ~= h.value then h.climbAt, h.top = nil, math.abs(value) < math.abs(h.value) and 1000 or h.top end
+    h.value = value
+    local message, q = self.bus:motorValue({ index = h.index, value = h.value },
+      -- Asked in front of each way out. A second time for the same value: the radio had not taken its frame, or the pass was stopped at
+      -- it. It is dropped then and does not count, the next one goes out in its place.
+      function(sent)
+        local at = now()
+        if self.motorHold ~= h or sent.askedAt or self.bus.failure or at - (self.statusAt or 0) > 300 then return false end
+        sent.askedAt = at
+        if sent.askedAt - h.sentAt >= MOTOR_LAPSE or sent.askedAt - self.bus.heardAt >= MOTOR_SILENCE then h.lapsed = true end
+        return not h.lapsed
+      end,
+      function(sent, reason)
+        if h.message ~= sent then return end
+        if sent.__sentAt and sent.askedAt and reason ~= "withheld" then h.sentAt, h.startedAt = sent.askedAt, h.startedAt or sent.askedAt end
+        -- The first answer: from here on the output climbs.
+        if not reason and not h.climbAt then h.climbAt = now() end
+        h.message = nil
+      end)
+    if not message then return false end
+    if self.logTrace then self:log("trace", "motor %s refresh", h.index) end
+    -- The reading that was asked for before the press gets no longer than the ones beside the test.
+    local job, p = not h.running and self.pollJob, self.bus.pending
+    if job then
+      job.optional, job.timeout, job.besideMotor = true, MOTOR_REFRESH / 100, true
+      if p and p.message and p.job == job then p.message.timeout = job.timeout end
+    end
+    -- Noted before the queue has it: a pass stopped in between leaves the test without a value rather than with two.
+    h.message, h.running, h.due = message, true, now() + MOTOR_REFRESH
+    q:add(message)
+    -- Out in this pass already: building a card takes a few long ones, and each would add to the way of the value.
+    if self.runtime.pump then self.runtime.pump() end
+    return false
+  end
+  -- What is asked during a motor test (`job`) may go without an answer: the next one is asked for, and without STATUS the test ends all
+  -- the same (tick). The queue keeps such a request quiet for as long again and holds up what is behind it, so `field` says until when
+  -- it is not asked again.
+  function w:besideMotor(job, field)
+    local h = self.motorHold
+    job.optional, job.sendIf = true, function(message)
+      local left = h.sentAt + MOTOR_READ_UNTIL - now()
+      -- No time for it before the next value has to be out: that one goes first.
+      if left < MOTOR_REFRESH then return false end
+      message.timeout = left / 100
+      self[field] = now() + math.ceil(200 * message.timeout)
+      if field == "motorAskAt" then h.readAt = now() end
+      return true
+    end
+    return job
+  end
   function w:spin(index, direction)
     if not self:usable() or not self.bladesOff or self.rebootPending then return end
     if index >= (self.data.status.motor_count or 0) then return end
@@ -663,11 +772,34 @@ function M.new(runtime, transport, mathModule, labels)
       return
     end
     if self.logTrace then self:log("trace", "spin %s at %s percent, direction %s", index, self.percent, direction) end
-    self.motorHold = { index = index, value = self.percent * 10 * direction, mode="spin", direction=direction, due = 0, untilAt = now() + 1500 }
+    self:holdMotor(index, self.percent * 10 * direction, "spin", direction)
+  end
+  -- The output of a test only climbs towards its value and stays there. Has it fallen, or not climbed for the time that lies between two
+  -- readings for certain (from one answer to the next request), the flight controller had let go: values were lost on the way,
+  -- which nothing else here can tell from late answers, and the motor has started again. A small output is back within half a second
+  -- and can be missed.
+  function w:motorOutput(d)
+    local h = self.motorHold
+    local output = d["motor_" .. h.index + 1] or 0
+    -- Zero: no output for this motor. And one asked for before the press, or before a value was answered, may show the test before.
+    if output == 0 or not h.readAt or not h.climbAt or not h.startedAt then return end
+    if output >= 0x8000 then output = 0x10000 - output end
+    -- More than this test can have reached since its first value: a late answer to a question of the one before. The queue knows them by
+    -- the command alone.
+    if output > 1000 + MOTOR_CLIMB_MOST * (now() - h.startedAt) then return end
+    local least = math.max(h.top, math.min(1000 + math.abs(h.value), h.top + MOTOR_CLIMB * (h.readAt - h.climbAt)))
+    if output < least - 5 then self:motorLapsed(h, output); return end
+    h.top, h.climbAt = math.max(h.top, output), now()
+    h.fullAt = output >= 1995 and h.readAt or nil
+  end
+  -- Is full throttle there now? By a reading of this very test: the last one of the test before says nothing, and neither does an old one.
+  function w:fullOutput()
+    local h = self.motorHold
+    return h ~= nil and h.fullAt ~= nil and now() - h.fullAt <= MOTOR_FULL_AGE
   end
   function w:stopMotor()
+    self.motorHold = nil -- first: a pass stopped behind it sends no value any more
     if self.logTrace then self:log("trace", "motor stop") end
-    self.motorHold = nil
     self.bus:dropOverrides()
     if self:allowed() then
       for i = 0, 1 do self:write("motor_override", { index = i, value = 0 }) end
@@ -801,18 +933,21 @@ function M.new(runtime, transport, mathModule, labels)
     if self.logTrace then self:log("trace", "move from %s card %s to %s card %s", STEPS[self.step], self.card, STEPS[step], card or 1) end
     -- Back in front of Connect servos, a later restart asks again whether the servos are out.
     if self.step >= 10 and step <= 9 then self.checks.unplugged = nil end
-    if step ~= self.step then self:resetVisit(step) end
+    if step ~= self.step then self.escStage = nil; self:resetVisit(step) end
     -- Full throttle must remain active while the battery instruction is displayed.
     -- Back and every other transition still release all overrides.
     local calibrationForward=self.step==12 and step==12 and self.card==1 and card==2
       and self.data.motor_config.motor_pwm_protocol==0 and self.escStage=="full" and self.motorHold
       and self.motorHold.index==0 and self.motorHold.value==1000 and self.motorHold.mode==nil
-    if not calibrationForward then self:release() end
+    if not calibrationForward then
+      self:release()
+      if self.escStage == "full" then self.escStage = "idle" end
+    end
     -- A result reported on one card (a learned switch, a calibration) is not about the next one;
     -- only the unsaved-change reminder and a pending status check carry over.
     local L = self.L
     if not self.statusWaiting and self.message ~= L.pendingSave and self.message ~= L.liveApplied
-      and self.message ~= L.pendingReboot and self.message ~= L.pendingRestart then
+      and self.message ~= L.fullThrottleInterrupted and self.message ~= L.pendingReboot and self.message ~= L.pendingRestart then
       self.message = L.ready
     end
     -- A move between cards of one step keeps that step's cards while nothing they were built
@@ -1051,7 +1186,7 @@ function M.new(runtime, transport, mathModule, labels)
     -- Begun again behind a stopped pass, it does not go behind what the first time had queued.
     self.bus:restart()
     self.edits = self.edits + 1
-    self.checks,self.card,self.bladesOff,self.calibratedEsc={},1,false,nil
+    self.checks,self.card,self.bladesOff,self.calibratedEsc,self.escStage={},1,false,nil,nil
     if self.escParams then self.escParams.block = nil end
     self.escAttempted,self.escBusy,self.rangeSource=nil,nil,nil
     -- A choice made on the check card ends once it is stored and live. Behind the step's own restart it is on trial there.
@@ -1200,7 +1335,8 @@ function M.new(runtime, transport, mathModule, labels)
     -- On Power cards, replace the unused servo poll with one nine-byte selected-source reading.
     local card = self.cards and self.cards[self.card]
     if self.step == 11 and card and card.power and self.pollIndex == 2 then api = "analog" end
-    if self.motorHold then api = "motor" end
+    -- A STATUS that did not come goes before the output: without it the test ends.
+    if self.motorHold then api = not self.statusAskAt and now() >= (self.motorAskAt or 0) and "motor" or nil end
     if not api then return end
     local selectedSources = self.sent.battery_config or self.saved.battery_config
     -- An idle bus holds no queued or pending job, so the previous poll's job is free again.
@@ -1211,7 +1347,8 @@ function M.new(runtime, transport, mathModule, labels)
       self.pollJob = job
     end
     -- A reading only shown may go unanswered. Everything else ends a test that relies on it.
-    job.api, job.optional = api, api == "analog" or api == "attitude"
+    job.api, job.optional, job.sendIf, job.timeout, job.besideMotor = api, api == "analog" or api == "attitude", nil, nil, nil
+    if self.motorHold then self:besideMotor(job, "motorAskAt") end
     -- The steps count these readings, and the next poll brings another one.
     job.passing = api == "rc" or api == "rx_channels"
     job.voltageSource = selectedSources and selectedSources.voltageMeterSource
@@ -1220,8 +1357,11 @@ function M.new(runtime, transport, mathModule, labels)
   end
   function w:pollReply(job, d, err)
     local api = job.api
-    -- The last attitude stands, with its age, until the next poll answers.
-    if err and api == "attitude" then return end
+    -- The last attitude stands, with its age, until the next poll answers; so does the output while a motor test runs.
+    -- So does a STATUS that was still out as a motor test began (motorTick), also where the test is over by now. Any other
+    -- STATUS without an answer is a failure of the page and does not come here.
+    if err and (api == "attitude" or api == "status" and job.besideMotor or api == "motor" and self.motorHold) then return end
+    if api == "motor" then self.motorAskAt = nil end
     self.data[api] = not err and d or nil
     if api == "analog" then
       self.analogAt = not err and now() or nil
@@ -1234,6 +1374,7 @@ function M.new(runtime, transport, mathModule, labels)
     if api == "status" then
       self:acceptStatus(d)
     end
+    if api == "motor" and d and self.motorHold then self:motorOutput(d) end
     if self.onLive then self.onLive(api, d) end
   end
   function w:motorised() return self.data.mixer_config and self.data.mixer_config.tail_rotor_mode ~= 0 end
@@ -1347,6 +1488,8 @@ function M.new(runtime, transport, mathModule, labels)
     if self.cleanupFailed and self:cleanupLeft()==0 and not self.error then
       self:fail("cleanup",self.L.cleanupFailed);return
     end
+    -- Behind a STATUS that is too old no value goes out any more, the check below ends the test.
+    if self.motorHold and self.ready and not self.error and now() - (self.statusAt or 0) <= 300 and self:motorTick() then return end
     -- STATUS preempts long indexed writes and wiring trials. Check expiry before
     -- waiting for the transport, so an unanswered request cannot keep a hold alive.
     if self.ready and self.locked and not self.error and not self.rebootPhase then
@@ -1365,11 +1508,15 @@ function M.new(runtime, transport, mathModule, labels)
           self:release()
         end
       end
-      if age > 100 and not self.statusQueued then
-        self.bus:urgent({ api = "status", after = function(d)
-          self.statusQueued = nil; self:acceptStatus(d)
+      if age > (self.motorHold and MOTOR_STATUS_AGE or 100) and not self.statusQueued and now() >= (self.statusAskAt or 0) then
+        local job = { api = "status", after = function(d, err)
+          self.statusQueued = nil
+          if err then return end
+          self.statusAskAt = nil
+          self:acceptStatus(d)
           if self.onLive then self.onLive("status", d) end
-        end })
+        end }
+        self.bus:urgent(self.motorHold and self:besideMotor(job, "statusAskAt") or job)
         -- Behind it: noted alone, it would keep every later one away.
         self.statusQueued = true
       end
@@ -1474,21 +1621,6 @@ function M.new(runtime, transport, mathModule, labels)
     if self.holdPollTurn then
       self.holdPollTurn, self.lastPoll = nil, nil
       self:poll(); return
-    end
-    if self.motorHold then
-      local h = self.motorHold
-      if h.untilAt and now() >= h.untilAt then self:stopMotor(); return end
-      -- A refresh takes about as long as its interval on a radio link, so without a turn of
-      -- its own the motor output read would never run while a hold is active.
-      if now() >= h.due and not h.pollTurn then
-        if self.logTrace then self:log("trace", "motor %s refresh", h.index) end
-        if h.mode=="spin" then h.value=self.percent*10*h.direction end
-        if h.mode=="idle" then h.value=self.data.mixer_config.tail_motor_idle end
-        h.due, h.pollTurn = now() + 25, true
-        self.bus:add({ api = "motor_override", write = true, override = true,
-          data = { index = h.index, value = h.value } }); return
-      end
-      if h.pollTurn then h.pollTurn = nil; self.lastPoll = nil end
     end
     local refreshed = false
     -- Finish one round of due holds, then reserve a turn for live output reads.

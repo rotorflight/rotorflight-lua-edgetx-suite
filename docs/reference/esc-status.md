@@ -94,9 +94,8 @@ switching the model off and on, not landing.
 restarted before parameters just written to it take effect reports that in place of its model
 byte, and the flight controller withdraws it again on the very next telemetry frame. That is a
 passing request rather than a state, so it is never put on file, and a fault already on file
-outranks it. Nor is a *NO STATUS* that only means the status word has not arrived yet — the
-model byte can arrive first — so the first real reading replaces it, and a status word that
-stops arriving leaves the record as it was.
+outranks it. Nor is a *NO STATUS* or an *UNKNOWN ESC*: it says nothing about the controller, so the
+first real reading replaces it, and a status word that stops arriving leaves the record as it was.
 
 **The live reading is what the controller is saying on this pass, and nothing more.** It follows
 the status word down as well as up, so a fault the controller has cleared stops being shown; the
@@ -115,8 +114,8 @@ One file: `src/rfsuite/lib/esc_status.lua`, one table per protocol, and a commen
 which of the manufacturer's own words the severity came from. It is a pure decoder — two bytes in,
 one verdict out — so a new protocol is a new table and nothing else.
 
-A theme declares a reading as a box source; the four names and how to colour a box from a level
-are in [dashboard themes](../developer/dashboard-themes.md).
+A theme declares a reading as a box source; the names, how to colour a box from a level and how to
+tell a level 1 that says nothing are in [dashboard themes](../developer/dashboard-themes.md).
 
 ## Related
 

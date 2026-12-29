@@ -170,7 +170,7 @@ and in [docs/features.md](docs/features.md). In short:
   ZTW, unlocked automatically for the ESC telemetry protocol that the flight controller reports
 * Motor Override, for spooling up main and tail motors on the bench behind an explicit disarm
   confirmation, an arming switch check and a deadman timeout
-* Dashboard widget with ten shipped themes (among them Urban, Grid and Deck), separate
+* Dashboard widget with thirteen shipped themes (among them Urban, Grid and Deck), separate
   preflight, inflight and postflight screens, and user-supplied themes
 * Customizable dashboards: choose what each value tile shows before the flight, in flight and
   in the post-flight statistics, bind the full-screen keys per theme, show any of the radio's

@@ -10,6 +10,7 @@ local Common = nil
 local Controls = nil
 local DashboardLib = nil
 local ThemeLoad = nil
+local BatteryLevels = nil
 local Log = nil
 
 local M = {}
@@ -58,6 +59,9 @@ local function ensureDeps()
   end
   if not ThemeLoad then
     ThemeLoad = loadModule("app/pages/settings/dashboard/theme_load.lua")
+  end
+  if not BatteryLevels then
+    BatteryLevels = loadModule("app/pages/settings/dashboard/battery_levels.lua")
   end
   if not Log then
     Log = loadModule("lib/log.lua")
@@ -166,6 +170,8 @@ local function ensureLoaded(prefs)
   ui.modelOverridesInferred = src.model_overrides == nil
   ui.config.model_overrides = DashboardLib.overridesAllowed(src)
   ui.modelOverridesShown = ui.config.model_overrides
+  local levels = BatteryLevels.common(prefs)
+  ui.config.battery_low, ui.config.battery_critical = levels.low, levels.critical
 
   ui.loaded = true
 end
@@ -352,6 +358,16 @@ local function radioValues()
   values.model_theme_preflight = Common.UNSET
   values.model_theme_inflight = Common.UNSET
   values.model_theme_postflight = Common.UNSET
+  -- Red as the page shows it, never above yellow. The pair the suite starts with is not written: a value in the file is a
+  -- choice.
+  local low = ui.config.battery_low
+  local critical = math.min(ui.config.battery_critical, low)
+  ui.config.battery_critical = critical
+  local start = BatteryLevels.common(nil)
+  local chosen = low ~= start.low or critical ~= start.critical
+  values.battery_low = chosen and low or Common.UNSET
+  values.battery_critical = chosen and critical or Common.UNSET
+  debugLog("battery levels %s/%s, %s", low, critical, chosen and "stored" or "the standard, not stored")
   return values
 end
 
@@ -468,6 +484,17 @@ function M.build(ctx)
     cursorY = cursorY + appendPhaseOverrides(children, x, cursorY, w, i18n, "theme_", overrideOptions, nil)
   end
 
+  -- For every theme that colours the battery, unless the pilot has set the theme's own.
+  cursorY = cursorY + 10
+  Controls.appendSectionHeader(children, x, cursorY, w, t(i18n, "section_battery", "Battery"), true, function() end)
+  cursorY = cursorY + Controls.SECTION_H
+  cursorY = cursorY + BatteryLevels.append(Controls, children, x, cursorY, w, ui.config, "battery_low", "battery_critical",
+    { changed = ui.runtime.markValueChanged,
+      low = { helpText = t(i18n, "help_battery_low",
+        "The battery percentage at and below which the dashboard shows the battery yellow. With SmartFuel, 0 % means that the Consumption reserve is reached. A theme can have levels of its own.") },
+      critical = { helpText = t(i18n, "help_battery_critical",
+        "The battery percentage at and below which the dashboard shows the battery red; never above the yellow level. The spoken fuel announcements have settings of their own.") } })
+
   cursorY = cursorY + 10
   Controls.appendSectionHeader(children, x, cursorY, w,
     t(i18n, "section_model_overrides", "Per-Model Settings"), true, function() end)
@@ -522,6 +549,7 @@ function M.onClose()
   Common = nil
   DashboardLib = nil
   ThemeLoad = nil
+  BatteryLevels = nil
   Log = nil
   t = nil
 end

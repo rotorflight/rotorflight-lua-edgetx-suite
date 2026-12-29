@@ -1,1 +1,0 @@
-- **Colour thresholds now work on the flight time and flight count tiles, and a stats tile is coloured by the number it shows (`widgets/dashboard`)** (#596)

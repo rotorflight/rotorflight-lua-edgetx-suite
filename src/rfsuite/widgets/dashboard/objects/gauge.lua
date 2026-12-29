@@ -125,7 +125,7 @@ local function isCellGraded(source, box)
 end
 
 -- The percentage grading further down is the fuel rule: low is bad, red at 15 % and orange at
--- 30 %. A throttle reading is the other way round -- low throttle is idle or a disarmed model,
+-- 30 %, on the battery at the levels the pilot has set for the radio (state.fuelLevels). A throttle reading is the other way round -- low throttle is idle or a disarmed model,
 -- not a warning -- so a throttle box keeps the plain fill and its number the box's text colour.
 -- A theme that wants it graded states its own `thresholds`, or opts into the percentage rule by
 -- carrying `alertpct` / `warnpct`.
@@ -141,8 +141,9 @@ local function getArcValueColor(value, state, box, themeCommon, utils, isTemp, f
   end
 
   if percentGraded then
-    local alertPct = tonumber(box and box.alertpct) or 15
-    local warnPct = tonumber(box and box.warnpct) or 30
+    local levels = (source == "smartfuel" or source == "fuel") and state and state.fuelLevels
+    local alertPct = tonumber(box and box.alertpct) or levels and levels.critical or 15
+    local warnPct = tonumber(box and box.warnpct) or levels and levels.low or 30
     if value <= alertPct then return ARC_ALERT_COLOR end
     if value <= warnPct then return ARC_WARN_COLOR end
     return ARC_OK_COLOR

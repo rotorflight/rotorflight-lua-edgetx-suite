@@ -1,1 +1,0 @@
-- **The armed banner at the top of the tool draws its message in a colour that reads on the warning fill in both colour schemes (`ui/home`)** (#1236)

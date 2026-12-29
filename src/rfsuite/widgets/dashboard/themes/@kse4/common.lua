@@ -62,23 +62,19 @@ function Common.grid(state, cols, rows, padding)
     return math.max(0, math.floor((total - (count - 1) * padding) / count))
   end
   return { cols = cols, rows = rows, padding = padding, colW = track(w, cols), rowH = track(h, rows), lowres = w <= 480 or h <= 176,
-    cfg = type(state) == "table" and type(state.themeConfig) == "table" and state.themeConfig or {} }
+    cfg = type(state) == "table" and type(state.themeConfig) == "table" and state.themeConfig or {},
+    fuelLevels = type(state) == "table" and state.fuelLevels or nil }
 end
 
--- Keep in step with @kse4/configure.lua.
-Common.FUEL_DEFAULTS = { fuel_warn = 45, fuel_crit = 25 }
-
---- The fuel levels the fuel readings turn amber and red at, from the theme's settings. A pair
---- out of order -- the critical level not below the warning one, compared in whole percent as the
---- settings page edits them -- falls back to the defaults, as the page resets it.
+--- The levels the battery turns amber and red at: this theme's own where the pilot has set them on its Look page, the
+--- radio's (Settings > Dashboard > Theme) for the rest.
+local ThemeApi = nil
 function Common.fuelLevels(grid)
-  local cfg = grid and grid.cfg or {}
-  local warn = tonumber(cfg.fuel_warn) or Common.FUEL_DEFAULTS.fuel_warn
-  local crit = tonumber(cfg.fuel_crit) or Common.FUEL_DEFAULTS.fuel_crit
-  if math.floor(crit + 0.5) >= math.floor(warn + 0.5) then
-    return Common.FUEL_DEFAULTS.fuel_warn, Common.FUEL_DEFAULTS.fuel_crit
+  if not ThemeApi then
+    local path = "widgets/dashboard/theme_api.lua"
+    ThemeApi = _G.rfsuite.require and _G.rfsuite.require(path) or assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
   end
-  return warn, crit
+  return ThemeApi.fuelLevels(grid.cfg.fuel_warn, grid.cfg.fuel_crit, grid.fuelLevels)
 end
 
 function Common.span(grid, colspan, rowspan)

@@ -1,1 +1,0 @@
-- **Setup wizard: a change made in the ESC telemetry step no longer brings up the restart card asking for unplugged servos (`helicopter_setup`)**

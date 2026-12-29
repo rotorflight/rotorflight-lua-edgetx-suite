@@ -1,1 +1,0 @@
-- **A long page stays scrolled where it was after a switch or choice on it is changed (`ui/home`)** (#1310)
