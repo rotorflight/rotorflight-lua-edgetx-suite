@@ -60,7 +60,7 @@ come from the suite's translations, so it speaks the language of the package tha
   the arm state in the middle, the transmitter power and the skipped-frame count. The middle says
   *MAIN POWER LOST* in red while the main pack is lost and the flight controller still answers,
   and the speed controller's live verdict in its level's colour while the controller reports a
-  warning or a fault; otherwise the arm state. While the flight controller names reasons that
+  warning or a fault; otherwise the arm state, a dash until it was read. While the flight controller names reasons that
   block arming, the whole bar shows them one at a time instead.
 
 **After a flight** Urban's statistics screen in Grid's colours: the model with its totals, a

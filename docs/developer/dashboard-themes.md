@@ -532,10 +532,11 @@ So in those two modes the box shows the mode instead, `Gov. Off` and `Gov. Limit
 names the mode is set by. It reads `state.governorMode`, which the widget carries over from the
 `gov_mode` the connect chain reads once over MSP; until that has answered the field is `nil` and
 the box behaves as it always did. The earlier branches are unchanged and still come first: an
-arming-disabled reason, and the disarmed label while the model is not armed.
+arming-disabled reason, and the disarmed label while the model is not armed. Until the arm state was read
+(`state.armedTaken`) the box shows `--` in its plain text colour, unless a reason was read.
 
 A box's `thresholds` are matched against the internal name of what the box shows first, and
-against the text it shows second: `DISARMED` while the model is not armed, the state's name
+against the text it shows second: `UNKNOWN` until the arm state was read (and while armed, until the governor's was), `DISARMED` while the model is not armed, the state's name
 (`OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`, `ACTIVE`, `THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`,
 `DISABLED`, `UNKNOWN`), or the mode's. The name is the same in every language and whether or not
 the text was translated, so a theme, shipped or not, writes its thresholds on these names rather
@@ -821,7 +822,7 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.armedTaken` | `true` while `state.armed` is the arm state as last read; `false` before one was read, and while a reading is refused because the flight controller says otherwise. A theme that calls a model disarmed or safe asks this. |
 | `state.armDisableSeen` | `true` once `state.armDisableFlags` has been read since the flight controller connected. While it is not, 0 says nothing. |
 | `state.voltage`, `state.current`, `state.watts`, `state.bec_voltage` | The pack voltage, the current, the power and the BEC voltage, in V, A and W; 0 until read. Where no sensor gives the power it is voltage times current. |
-| `state.rpm`, `state.governor` | The headspeed in rpm and the number of the governor state; 0 until read. In the modes without a state, `state.governorMode` says more; see the section on `text` / `governor` above. |
+| `state.rpm`, `state.governor` | The headspeed in rpm and the number of the governor state; 0 until read, for the governor until `state.governorSeen` is `true`. In the modes without a state, `state.governorMode` says more; see the section on `text` / `governor` above. |
 | `state.escTemp`, `state.mcuTemp`, `state.altitude` | The temperatures, as whole numbers, and the altitude; 0 until read. The suite takes them as degrees Celsius and metres. A theme that draws them itself converts them to what the pilot has chosen, `state.units`; a box or gauge that names one of them as its `source` does it by itself. |
 | `state.units` | The units chosen on *Settings* → *Localization*: `state.units.temperature` is `"C"` or `"F"`, `state.units.altitude` is `"m"` or `"ft"`. Read only. |
 | `state.scheme` | The colour scheme chosen on *Settings* → *General* → *Appearance*, `"light"` or `"dark"`, for a theme that has colours for both. Nothing makes a theme follow it. |

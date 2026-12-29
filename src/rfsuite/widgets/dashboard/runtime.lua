@@ -4433,7 +4433,10 @@ readTelemetry = function(state, audioState)
     -- Whether they were read at all: 0 is "nothing in the way of arming" only then.
     state.armDisableSeen = true
   end
-  setField("governor", roundInt(getSensor("governor") or state.governor, state.governor or 0))
+  local governorValue = getSensor("governor")
+  -- Whether it was read at all: 0 is a state of the governor, throttle off, only then.
+  if type(governorValue) == "number" then state.governorSeen = true end
+  setField("governor", roundInt(governorValue or state.governor, state.governor or 0))
   -- The rescue state (rotorflight-firmware flight/rescue.h, 0 = off), for lib/audio.lua. The
   -- last reading, taken about TELEMETRY_READ_SECONDS (0.5 s) ago, on the ground one call more, because this runs
   -- only when a read is due, and nil while nothing answers. Assigned rather than set through setField,
@@ -4875,6 +4878,7 @@ function Runtime.new(zone, options)
       -- newBatteryPickState above.
       batteryPick = newBatteryPickState(),
       governor = 0,
+      governorSeen = false,
       -- The effective governor mode, computed from the session in readTelemetry; nil until
       -- the connect chain has read the stored mode or found the governor feature off.
       governorMode = nil,
@@ -5662,7 +5666,8 @@ function Runtime.new(zone, options)
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
       self.state.armedTaken = false
-      self.state.armDisableSeen = false
+      self.state.armDisableSeen, self.state.armDisableFlags = false, 0
+      self.state.governorSeen = false
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:

@@ -1,0 +1,1 @@
+- **The dashboard no longer calls a model disarmed, safe or ready before its arm state was read; a dash stands there (`widgets/dashboard`)** (#1552)

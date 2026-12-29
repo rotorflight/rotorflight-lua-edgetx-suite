@@ -316,7 +316,7 @@ local function govState(state)
     if mode == GOV_MODE_OFF or mode == GOV_MODE_LIMIT then return nil end
   end
   local v = num(state.governor)
-  if v == nil then return nil end
+  if v == nil or state.governorSeen == false then return nil end
   return math.floor(v + 0.5)
 end
 
@@ -336,16 +336,6 @@ function M.governorFrameColor(state)
     local v = govState(state)
     if v == 6 or v == 7 then return M.C.crit end
     return M.C.line
-  end
-end
-
--- The arm card's arm state: "No FC connected" while no flight controller answers, since the
--- craft's state is then not known and "Disarmed" would be a claim.
-function M.armedText(state)
-  return function()
-    if state.rfConnected ~= true then return M.T.no_fc end
-    if state.armed then return M.T.armed end
-    return M.T.disarmed
   end
 end
 

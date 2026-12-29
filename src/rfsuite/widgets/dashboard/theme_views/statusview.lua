@@ -87,26 +87,9 @@ end
 
 M.describe = describe
 
--- Whether the arm state is known. It starts as not armed before it was ever read, stays so where no sensor carries it, and
--- may be a reading that was refused (`armedTaken`, widgets/dashboard/runtime.lua): nothing here may call the model disarmed,
--- ready or safe then. Ready needs the reasons against arming to have been read as well (`armDisableSeen`).
-local function armKnown(state)
-  return state.rfConnected == true and state.armedTaken == true
-end
-
-local function readyKnown(state)
-  return armKnown(state) and state.armDisableSeen == true
-end
-
--- The throttle cell, `-` while the arm state is not known: "Safe" is what it says of a model that is disarmed.
-local function throttleText(state)
-  local text = K.UD.throttleText(state)
-  return function()
-    if state.rfConnected == true and not armKnown(state) then return "-" end
-    return text()
-  end
-end
-
+-- Without a kit the file still loads, and its build is what fails.
+local Shared = K.UD or {}
+local armKnown, readyKnown, throttleText = Shared.armKnown, Shared.readyKnown, Shared.throttleText
 M.armKnown, M.readyKnown, M.throttleText = armKnown, readyKnown, throttleText
 
 function M.build(children, zone, state, ctx)
