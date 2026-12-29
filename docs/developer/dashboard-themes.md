@@ -1462,7 +1462,7 @@ what `press` does. A theme that wants something else there sets `longpress` itse
 A small button can take a tap beside it as well: give it `name = "wide"`, in the root list of the tree and with `x`,
 `y`, `w` and `h` as numbers, without `pos`, `size` or `visible`. A short tap that meets no button and lies within an eighteenth of the screen's height of it,
 across and down, then runs its `press`; between two, the nearer one. A tap on another button stays that button's; something drawn over it that is no button does
-not keep the tap away.
+not keep a short tap away, only a held one.
 
 ### The theme draws, the widget acts
 

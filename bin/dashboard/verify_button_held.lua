@@ -251,6 +251,13 @@ do
   local Touch = _G.rfsuite.require("widgets/dashboard/button_touch.lua")
   Touch.ready({ copy })
   expect(copy.longpress() == 3 and inner[1].longpress() == 2, "a copied button held runs its own press")
+  -- One whose press is taken away, at arming for one, does nothing when held; a copy of it and a theme's own stay right too.
+  copy.press, inner[1].press, inner[2].press = nil, nil, nil
+  Touch.ready({ copy })
+  w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
+  run(w, 10)
+  expect(inner[1].longpress == nil and copy.longpress == nil, "a button without its press has no longpress of ours left")
+  expect(inner[2].longpress == own, "and a theme's own is not taken away with it")
   expect(pcall(Touch.ready, { { type = "rectangle", children = function() end } }), "children that are no table are passed over")
   Stubs.releaseCard()
 end

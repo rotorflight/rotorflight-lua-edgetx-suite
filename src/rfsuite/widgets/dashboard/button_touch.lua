@@ -33,7 +33,7 @@ local function held(press)
 end
 
 --- Readies the buttons of a tree from node `from` on, all of them without it, and answers those named `wide` for `touch`, or nil. Written for a pass that builds a
---- hundred nodes: two reads a node, and more only for one that has a press or children.
+--- hundred nodes: three reads a node, and more only for one that has a press or children.
 function M.ready(nodes, from)
   local wide = nil
   for i = from or 1, #nodes do
@@ -49,8 +49,11 @@ function M.ready(nodes, from)
           wide = wide or {}
           wide[#wide + 1] = { x = node.x, y = node.y, w = node.w, h = node.h, press = press }
         end
+      elseif node.longpress and made[node.longpress] then
+        -- The same table without its press, taken away at arming for one: held it does nothing either.
+        node.longpress = nil
       end
-      if type(children) == "table" then M.ready(children) end
+      if children and type(children) == "table" then M.ready(children) end
     end
   end
   return wide
