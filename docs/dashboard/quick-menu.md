@@ -18,6 +18,8 @@ global shortcuts) to open the quick menu. Default binds no keys: a key put on **
 nothing while the dashboard itself is showing.
 Closing the menu returns to the dashboard.
 
+A button of the full screen does the same whether it is tapped or held; in-flight tuning has rules of its own.
+
 Other themes can also take full screen for themselves (a theme author's choice, see
 [dashboard themes](../developer/dashboard-themes.md#a-theme-that-takes-fullscreen)); their
 menu control or page-key bindings open the quick menu over the theme. A theme that does not

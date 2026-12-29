@@ -1,0 +1,8 @@
+{
+  "id": "button-held",
+  "name": "Dashboard buttons that are held",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_button_held.lua"
+  ],
+  "step": "Check that a button of the full screen answers a held finger as it answers a tap"
+}

@@ -1453,6 +1453,12 @@ screen changes:
 | `ctx.status(id)` | what became of the last `ctx.run` of that entry in this visit to fullscreen: `nil`, `"busy"`, `"ok"` or `"failed"` |
 | `ctx.info(entry)` | what the entry knows about the state it acts on, read now: `{ used, total }` of the blackbox for `erase_blackbox`, `nil` for the others |
 
+### A button that is held
+
+EdgeTX drops the click of a button that is held longer than 400 ms, unless the button has a `longpress`. The widget
+therefore gives every `button` with a `press` in a fullscreen tree, a theme's own views included, a `longpress` that does
+what `press` does. A theme that wants something else there sets `longpress` itself, and that one stays.
+
 ### The theme draws, the widget acts
 
 A theme may draw the quick menu's entries itself — all of them in its own layout, or a few of
