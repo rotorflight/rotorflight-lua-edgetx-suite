@@ -946,6 +946,15 @@ end
 -- out, no reply due, no error. A flight controller with nothing configured is exactly the board
 -- this feature exists to offer a set to.
 local function startDerive(drive, prime)
+  -- A populated slot whose record is missing (a short reply, or a parse stopped at the instruction
+  -- limit) could be one that steps by itself, so a table with a gap is a failed read, not a set.
+  for _, slot in ipairs(prime.slotList or {}) do
+    if type(prime.records[slot]) ~= "table" then
+      prime.failedIn = "slots"
+      fail(drive, prime, "slot_record_missing")
+      return
+    end
+  end
   -- The settings picker reuses this completed ground read without sending its own MSP.
   local session = _G.rfsuite and _G.rfsuite.session
   if session then
@@ -990,9 +999,21 @@ local function stepDerivation(widget, drive)
     prime.setApplied = true
     return true
   end
-  local done, derived, skipped, conflict = M.deriveStep(prime.derivation, DERIVE_SLICE)
-  if not done then return true end
-  prime.derived = { set = derived, skipped = skipped, conflict = conflict, restSlot = prime.derivation.restSlot }
+  -- A widget call stopped at its instruction limit inside a slice leaves the slot it was at half
+  -- classified and the cursor past it, so that slot could be missed. The table is taken from the start.
+  local work = prime.derivation
+  if work.inSlice then
+    work = M.newDerivation(work.records, work.map, work.bankCh, work.valueCh)
+    prime.derivation = work
+    logPrime("the slot check was stopped in the middle and starts again")
+  end
+  work.inSlice = true
+  local done, derived, skipped, conflict = M.deriveStep(work, DERIVE_SLICE)
+  if not done then
+    work.inSlice = nil
+    return true
+  end
+  prime.derived = { set = derived, skipped = skipped, conflict = conflict, restSlot = work.restSlot }
   prime.derivation = nil
   return true
 end

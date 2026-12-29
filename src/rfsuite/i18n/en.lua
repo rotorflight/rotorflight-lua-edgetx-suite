@@ -4936,7 +4936,7 @@ return {
       inflight_board_no_slots = "No usable slots on the board",
       inflight_board_conflict = "Slot %d blocks tuning",
       inflight_bounds_warning = "%d beyond the FC limits: set up the FC again",
-      inflight_rest_warning = "Slot %d steps by itself (1500 us): its bank is off",
+      inflight_rest_warning = "Slot %d steps by itself: 1500 us in a step window",
       inflight_session_start = "Start values %s",
       inflight_session_expired = "Battery changed: new session at next read",
       inflight_choose_parameters = "Choose parameters",

@@ -1067,7 +1067,8 @@ function M.buildGround(children, widget, m, w, h, t, p)
   local boundsRow = not busy and not first.readRequired and (first.boundsCount or 0) > 0
   -- A slot that steps by itself took its bank out of the set (prime.lua). Where it took the whole set,
   -- the sentence for the empty board names it instead.
-  local restRow = not busy and completed and not emptyBoard and first.restSlot ~= nil
+  local restRow = not busy and not first.readRequired and not emptyBoard and first.setSource == "board"
+    and first.restSlot ~= nil
   local saveRow = not busy and drive ~= nil and drive.saveResult ~= nil and drive.saveResult ~= "ok"
 
   -- The secondary actions share ONE row under the primary, equal in width, as long as every caption
@@ -1243,7 +1244,7 @@ function M.buildGround(children, widget, m, w, h, t, p)
 
   if restRow then
     appendLabel(children, labelX, y, fullW, fitText(string.format(t("widgets.dashboard.inflight_rest_warning",
-      "Slot %d steps by itself (1500 us): its bank is off"), tonumber(first.restSlot) or 0), fullW, lineFont),
+      "Slot %d steps by itself: 1500 us in a step window"), tonumber(first.restSlot) or 0), fullW, lineFont),
       p.error, lineFont, LEFT)
     y = y + lineH + rowGap
   end

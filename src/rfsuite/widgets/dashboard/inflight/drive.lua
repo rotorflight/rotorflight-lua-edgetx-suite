@@ -615,11 +615,25 @@ function Drive:releaseBank(force)
   self.bankFm = nil
 end
 
+--- Why the board on the link may not be the one that was read: "board_unknown", "session_unread", or
+-- nil when it is that one, or when no board has been identified yet.
+function Drive:boardRefusal()
+  if not self.board then return nil end
+  if not boardIdentity then boardIdentity = requireModule("widgets/dashboard/inflight/prime.lua") end
+  local board = boardIdentity.boardOnLink()
+  -- A link that came back in the air has no identified board until landing, and the widget
+  -- vouches for this flight with an armed reading taken since (armedThrough).
+  if board == nil and not (self.armedThrough and self.phase == M.PHASE_LIVE) then return "board_unknown" end
+  if board ~= nil and board ~= self.board then return "session_unread" end
+  return nil
+end
+
 --- Whether the banks are the connected board's own, read since the link last came up. A flight that
 -- was already read keeps them through a link gap (Drive:invalidateRead).
 function Drive:banksKnown()
   if self.setSource ~= "board" then return false end
-  return not self.readRequired or (self.readArmed == true and self.phase == M.PHASE_LIVE)
+  if self.readRequired and not (self.readArmed == true and self.phase == M.PHASE_LIVE) then return false end
+  return self:boardRefusal() == nil
 end
 
 --- Assert the selected bank while the surface is open, including on ground and after landing.
@@ -1144,15 +1158,8 @@ function Drive:profileRefusal()
   if self.profileBusy or self.restorePending then return "profile_reading" end
   if self.readRequired and not (self.readArmed and self.phase == M.PHASE_LIVE) then return "session_unread" end
   if self.sessionProfiles == nil then return "session_unread" end
-  if self.board then
-    if not boardIdentity then boardIdentity = requireModule("widgets/dashboard/inflight/prime.lua") end
-    local board = boardIdentity.boardOnLink()
-    -- A link that came back in the air has no identified board until landing, and the widget
-    -- vouches for this flight with an armed reading taken since (armedThrough).
-    if board == nil and not (self.armedThrough and self.phase == M.PHASE_LIVE) then return "board_unknown" end
-    if board == nil then board = self.board end
-    if board ~= self.board then return "session_unread" end
-  end
+  local refusal = self:boardRefusal()
+  if refusal ~= nil then return refusal end
   if self.profile == nil or self.rateProfile == nil then return "profile_unknown" end
   if not self.sessionProfiles.pid[self.profile] then return "pid_unread" end
   if not self.sessionProfiles.rate[self.rateProfile] then return "rate_unread" end

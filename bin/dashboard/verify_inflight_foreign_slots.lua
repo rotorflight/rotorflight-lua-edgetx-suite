@@ -353,7 +353,7 @@ do
       local us = Functions.gvarToUs(held)
       return us >= band.min and us < band.max
     end
-    local result = {drive = d}
+    local result = {drive = d, now = function() return held end}
     for _ = 1, 3 do d:tick(false) end
     result.live, result.before = d.live, enabled()
     -- `stopAt`: the pass that applies the finished table is stopped after that many instructions, as
@@ -442,6 +442,19 @@ do
     .. " places)")
   check(#bad == 0, "a stop at the instruction limit there never leaves the slot's bank held (" .. #bad .. " places do, first "
     .. tostring(bad[1]) .. ")")
+  -- Another helicopter behind a link that was never seen to go: the banks of the first one are not its.
+  local swapped = wire(board(nil))
+  local onLink = Prime.boardOnLink
+  swapped.drive.board = "A"
+  Prime.boardOnLink = function() return "A" end
+  swapped.drive:tick(false)
+  check(swapped.now() ~= 0, "control: the bank stays with the helicopter that was read")
+  for _, other in ipairs({"B", false}) do
+    Prime.boardOnLink = function() return other or nil end
+    swapped.drive:tick(false)
+    check(swapped.now() == 0, "no bank of another or an unidentified helicopter is held (" .. tostring(other) .. ")")
+  end
+  Prime.boardOnLink = onLink
   local foreign = wire(board(slot({})), board(nil))
   check(foreign.held == 0, "a second read that finds a foreign slot lets the held bank go as well (variable "
     .. tostring(foreign.held) .. ")")
@@ -524,6 +537,75 @@ do
   check(string.find(joined, "PAUSED", 1, true) ~= nil
     and string.find(joined, "Read values on the ground before tuning", 1, true) ~= nil, "and the screen says what is missing")
   widget.state.armed = false
+end
+
+-- 9. A slot is never lost on the way: neither by a stop at the instruction limit anywhere in the slot
+-- check, nor by a reply that does not hold a whole record. Each slot here changes the answer.
+do
+  local band = Functions.REFERENCE_BANDS[1]
+  local inBank1 = {start = band.min, ["end"] = band.max}
+  local rest = {start = 1450, ["end"] = 1550}
+  local cases = {
+    {"a slot that steps by itself", slot({enaChannel = BANK_FIELD, enaRange = inBank1, adjRange1 = rest})},
+    {"an always-on slot that steps by itself", slot({enaChannel = 255, adjRange1 = rest})},
+    {"a slot whose minimum is its maximum", slot({enaChannel = VALUE_FIELD, adjStep = 0, adjMin = 7, adjMax = 7})},
+  }
+  local d = widget._inflight
+  local function derive(records, stopAt)
+    d:seedSet()
+    d.prime = {phase = Prime.PHASE_DERIVE, skipped = {}, derivation = Prime.newDerivation(records, nil, BANK, VALUE)}
+    widget.state.armed, widget.state.armedSeen, widget.state.fblConnected = false, true, true
+    local left, stopped = stopAt, false
+    for _ = 1, 60 do
+      widget._job = nil
+      if left ~= nil and not stopped then
+        -- Counted over the passes, one instruction at a time, up to the place of the stop.
+        stopped = not pcall(function()
+          debug.sethook(function()
+            left = left - 1
+            if left <= 0 then debug.sethook(); error("stopped at the instruction limit", 0) end
+          end, "", 1)
+          Prime.tick(widget, d)
+          debug.sethook()
+        end)
+      else
+        Prime.tick(widget, d)
+      end
+      if d.prime.setApplied then break end
+    end
+    return stopped, d.setSource, d.bankValues and d.bankValues[1], d.conflictSlot, d.restSlot
+  end
+  for _, case in ipairs(cases) do
+    local _, source, bank1, conflict, resting = derive(board(case[2]))
+    local places, lost, first = 0, 0, nil
+    for stopAt = 1, 60000, 41 do
+      local stopped, nowSource, nowBank1, nowConflict = derive(board(case[2]), stopAt)
+      if not stopped then break end
+      places = places + 1
+      -- Refused as without the stop, or nothing offered at all.
+      local same = nowSource == source and nowBank1 == bank1 and nowConflict == conflict
+      if not same and nowSource == "board" then lost, first = lost + 1, first or stopAt end
+    end
+    check((resting or conflict) == SLOT and places > 200 and lost == 0, case[1] .. " is still found after a stop in the check ("
+      .. lost .. " of " .. places .. " places lose it, first " .. tostring(first) .. ")")
+  end
+
+  local api = rfsuite.require("tasks/msp/api/get_adjustment_range.lua")
+  local function reply(bytes)
+    local buf = {}
+    for i = 1, bytes do buf[i] = i == 1 and 14 or 0 end
+    d:seedSet()
+    d.prime = {phase = Prime.PHASE_SLOTS, skipped = {}, records = board(nil), slotList = {3, SLOT}, slotAt = 3, done = 0,
+      pending = {{kind = "slot", slot = SLOT, api = api, buf = buf}}, pendingHead = 1, pendingTail = 1}
+    widget._job = nil
+    Prime.tick(widget, d)
+    return d.prime.phase
+  end
+  check(reply(14) == Prime.PHASE_DERIVE, "control: a whole record completes the slot table")
+  local short = reply(13)
+  check(short == Prime.PHASE_ERROR and d.setSource == "unread", "a short record of a slot in use fails the read ("
+    .. tostring(short) .. ")")
+  d.prime = nil
 end
 
 Stubs.releaseCard()

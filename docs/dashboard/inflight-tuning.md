@@ -120,7 +120,7 @@ A bank is refused as well when one of its slots steps by itself. Between two pre
 channel rests at 1500 µs. If that lies in a step window of the slot, the flight controller steps
 the parameter about five times a second for as long as the bank is held, up to the slot's minimum
 or maximum, with nobody pressing anything. The ground screen names the slot in red: **Slot 40
-steps by itself (1500 us): its bank is off**.
+steps by itself: 1500 us in a step window**.
 
 No bank is held before the board's slots have been read, and none after a link loss on the ground
 until they have been read again. In the air, a flight that was read before takes its bank up again

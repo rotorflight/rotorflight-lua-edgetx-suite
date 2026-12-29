@@ -4930,7 +4930,7 @@ return {
       inflight_board_no_slots = "Keine nutzbaren Plätze auf dem Flugcontroller",
       inflight_board_conflict = "Platz %d sperrt das Tuning",
       inflight_bounds_warning = "%d außerhalb der FC-Grenzen: FC erneut einrichten",
-      inflight_rest_warning = "Platz %d verstellt sich selbst (1500 us): Bank aus",
+      inflight_rest_warning = "Platz %d verstellt sich selbst: 1500 us im Fenster",
       inflight_session_start = "Startwerte %s",
       inflight_session_expired = "Neuer Akku: neue Sitzung beim Lesen",
       inflight_choose_parameters = "Parameter wählen",
