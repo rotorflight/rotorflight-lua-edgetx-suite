@@ -93,42 +93,55 @@ local function placed(wide)
   return true
 end
 
---- A touch event that met no button. Answers the press of the nearest of the widget's `wide` buttons where a finger that
---- stayed in its place is lifted within an eighteenth of the screen's height of it, and nil for everything else. That makes
---- a glyph of 16, 20 and 32 pixels one of 46, 54 and 84 for the finger on the three screens, and leaves the clock beside it out.
+-- The press of the button nearest to a place, none farther than `reach`, for a finger that came down on this tree and view.
+local function pressed(wide, x, y, view, reach)
+  wide.down = false
+  if view ~= wide.view then return nil end
+  local nearest, best = reach + 1, nil
+  for i = 1, #wide do
+    local node = wide[i]
+    local away = math.max(node.x - x, x - node.x - node.w + 1, node.y - y, y - node.y - node.h + 1, 0)
+    if away < nearest then nearest, best = away, node end
+  end
+  if best then said("missed by a little") end
+  return best and best.press
+end
+
+--- A touch event that met no button, and the pass behind an EVT_TOUCH_BREAK whatever it brings (`_fingerLifted`): EdgeTX puts the
+--- TAP right behind the BREAK, so what comes without one was held. Answers the press of the nearest of the widget's `wide`
+--- buttons where a finger that stayed in its place is lifted within an eighteenth of the screen's height of it, and nil for
+--- everything else. That makes a glyph of 16, 20 and 32 pixels one of 46, 54 and 84 for the finger on the three screens, and
+--- leaves the clock beside it out.
 function M.touch(self, event, touch)
   local wide, reach, stack = self._wideButtons, self.zone.h // 18, self._viewStack
-  local x, y, view = touch.x or 0, touch.y or 0, stack and stack[#stack]
+  local view, lifted = stack and stack[#stack], self._fingerLifted
+  self._fingerLifted = nil
+  if lifted and wide.down and event ~= TAP then
+    if placed(wide) then
+      local press = pressed(wide, wide.toX, wide.toY, view, reach)
+      if press then return press end
+    elseif Log then
+      Log.emitf("rfsuite.widget.view", "trace", "a finger held at %d,%d of an object not known presses nothing", wide.toX, wide.toY)
+    end
+    wide.down = false
+  end
+  if touch == nil then return nil end
+  local x, y = touch.x or 0, touch.y or 0
   if event == FIRST then
     -- One press a finger, and only on the tree and the view it came down on. A finger that lies on the screen while a new tree
     -- is built is told as one that comes down on it: with the next reading, behind what waits in EdgeTX's queue of four events,
     -- of which a pass takes one. Too soon for a finger that aims at what this screen shows.
     local passes = self._shmPass and wide.pass and self._shmPass - wide.pass or 5
     wide.down = passes < 0 or passes > 4
-    wide.x, wide.y, wide.view = x, y, view
-    wide.toX, wide.toY = x, y
+    wide.x, wide.y, wide.toX, wide.toY, wide.view = x, y, x, y, view
   elseif wide.down then
-    if event == SLIDE then
+    if event == TAP then return pressed(wide, x, y, view, reach) end
+    if event == BREAK then
+      self._fingerLifted = true
+    elseif event == SLIDE then
       -- By the way it has gone, not by the event: behind a held swipe EdgeTX sends it for a finger that lies still as well.
       if math.max(math.abs(x - wide.x), math.abs(y - wide.y)) > reach then wide.down = false end
       wide.toX, wide.toY = x, y
-    elseif event == TAP or (event == BREAK and placed(wide)) then
-      -- Held or not is not asked: EdgeTX sends the TAP by a clock of its own, and it finds `down` gone.
-      wide.down = false
-      if view ~= wide.view then return nil end
-      if event == BREAK then x, y = wide.toX, wide.toY end
-      local nearest, best = reach + 1, nil
-      for i = 1, #wide do
-        local node = wide[i]
-        local away = math.max(node.x - x, x - node.x - node.w + 1, node.y - y, y - node.y - node.h + 1, 0)
-        if away < nearest then nearest, best = away, node end
-      end
-      if best then
-        said("missed by a little")
-        return best.press
-      end
-    elseif event == BREAK and Log then
-      Log.emitf("rfsuite.widget.view", "trace", "finger lifted at %d,%d of an object not known, only a tap is answered", wide.toX, wide.toY)
     end
   end
   return nil

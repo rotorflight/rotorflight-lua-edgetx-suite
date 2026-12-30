@@ -166,6 +166,7 @@ local function tap(w, tree, x, y, held)
     w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
     w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
   end
+  w.refresh(w, 0, nil)
   Views.navigate = real
   return asked, hit
 end
@@ -320,8 +321,8 @@ do
   expect(table.concat(tap(w, tree, 449, 12, true), "+") == "", "a finger held on the radio's battery presses nothing")
 
   local real = Views.navigate
-  -- The events of one finger from 13,25 on, and what they asked for. `between` runs before it is lifted.
-  local function finger2(events, between)
+  -- The events of one finger from 13,25 on, and what they asked for. `between` runs before it is lifted; `tapAt`: a short one.
+  local function finger2(events, between, tapAt)
     local asked = {}
     Views.navigate = function(_, after) asked[#asked + 1] = after end
     w.refresh(w, EVT_TOUCH_FIRST, { x = 13, y = 25 })
@@ -330,7 +331,8 @@ do
     if between then between() end
     Views.navigate = function(_, after) asked[#asked + 1] = after end
     w.refresh(w, EVT_TOUCH_BREAK, { x = 0, y = 0 })
-    w.refresh(w, EVT_TOUCH_TAP, { x = 13, y = 25, tapCount = 1 })
+    if tapAt then for _ = 1, 2 do w.refresh(w, EVT_TOUCH_TAP, { x = tapAt[1], y = tapAt[2], tapCount = 1 }) end end
+    for _ = 1, 2 do w.refresh(w, 0, nil) end
     Views.navigate = real
     return table.concat(asked, "+")
   end
@@ -340,6 +342,9 @@ do
   expect(finger2({ { 13, 60 }, { 13, 25 } }) == "", "nor one that comes back to where it began")
   expect(finger2({ { 13, 25 }, { 15, 26 } }) == "openView:menu", "one that EdgeTX calls a slide and that stays in its place presses")
   expect(finger2({ { 27, 27 } }) == "openTool", "one that slides a little presses what it is lifted beside")
+  -- EdgeTX tells no slide of less than 6 pixels between two readings. The place of a tap is where it was lifted all the same.
+  expect(finger2({}, nil, { 27, 27 }) == "openTool" and finger2({}, nil, { 73, 25 }) == "", "a tap counts where it is lifted, told as a slide or not")
+  expect(finger2({}, nil, { 13, 25 }) == "openView:menu", "and presses once")
   -- A key opens a view while the finger lies there.
   expect(finger2({}, function() Views.navigate(w, "openView:deck_battery") end) == "", "a finger over which a view was opened presses nothing")
   Views.navigate(w, "closeView")
@@ -367,7 +372,7 @@ do
     local nodes = { { type = "rectangle", x = 0, y = 0, w = W, h = H }, { type = "button", name = "wide", x = 10, y = 10, w = 20, h = 20, press = function() pressed = pressed + 1 end }, node }
     local w = { zone = { h = H }, _wideButtons = Touch.ready(nodes, 1) }
     Touch.touch(w, EVT_TOUCH_FIRST, { x = x or 35, y = y or 20 })
-    local press = Touch.touch(w, EVT_TOUCH_BREAK, { x = 0, y = 0 })
+    local press = Touch.touch(w, EVT_TOUCH_BREAK, { x = 0, y = 0 }) or Touch.touch(w, 0, nil)
     if press then press() end
     return pressed
   end

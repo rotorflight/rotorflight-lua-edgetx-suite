@@ -6273,7 +6273,7 @@ function Runtime.new(zone, options)
     end
 
     -- A finger just beside a button named `wide`, and its press. As a press between two passes: this one is over then.
-    if touchState ~= nil and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
+    if (touchState ~= nil or self._fingerLifted) and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
       local press = requireModule("widgets/dashboard/button_touch.lua").touch(self, event, touchState)
       if press then
         press()
