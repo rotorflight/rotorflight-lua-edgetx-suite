@@ -129,7 +129,7 @@ local function screen()
         if type(node.type) == "string" then
           local copy = {}
           for k, v in pairs(node) do
-            if type(v) == "function" and k ~= "press" then v = v() end
+            if type(v) == "function" and k ~= "press" and k ~= "longpress" then v = v() end
             copy[k] = v
           end
           nodes[#nodes + 1] = copy

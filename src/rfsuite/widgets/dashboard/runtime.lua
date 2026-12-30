@@ -152,6 +152,7 @@ local function releaseStandby(self, reason)
     self.built = false
     self.renderKey = nil
     self._treeKey = nil
+    self._wideButtons = nil
     if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
     self._treeKind = nil
   end
@@ -233,6 +234,35 @@ local ONCONNECT_STEP_TEXT = {
 }
 
 local utils = {}
+
+--- Takes the tree off the screen, and with it the list of its controls that answer a tap beside them. Every tree goes this
+--- way, or it could be pressed after it has gone; releaseStandby above does the same for itself.
+function utils.clear(self)
+  self._wideButtons = nil
+  lvgl.clear()
+end
+
+--- Puts the tree `nodes` on the screen in place of the one that stands. `from`: a tree of the full screen, whose buttons from
+--- that node on are readied for a finger (widgets/dashboard/button_touch.lua): each answers when it is held, and a control named
+--- `wide` a finger just beside it. Nil for a zone, which takes no touch, and for in-flight tuning, where a held control has a
+--- meaning of its own. The controls count once the tree stands: a build that raises leaves none. Answers when the old tree
+--- was gone, for the view's timing line.
+function utils.show(self, nodes, from)
+  local wide = nil
+  if from then
+    local Touch = requireModule("widgets/dashboard/button_touch.lua")
+    wide = Touch and Touch.ready(nodes, from) or nil
+  end
+  utils.clear(self)
+  local clearedAt = getTime and getTime() or 0
+  lvgl.build(nodes)
+  if wide then wide.pass, wide.nodes, self._touchDue = self._shmPass, nodes, true end
+  self._wideButtons = wide
+  if from and self._traceOn then
+    Log.emitf("rfsuite.widget.view", "trace", "screen of %d nodes stands, %d controls take a tap beside them", #nodes, wide and #wide or 0)
+  end
+  return clearedAt
+end
 
 local function isTruthy(value)
   return value == true or value == 1 or value == "1" or value == "true"
@@ -1338,8 +1368,7 @@ local function splashJobStep(self)
       Controls.appendTool(splash, self, colors.raised, colors.text)
     end
   end
-  lvgl.clear()
-  lvgl.build(splash)
+  utils.show(self, splash, self._job and self._job.fullscreenSplash and 1 or nil)
   self.built = true
   -- What the reactive sweep walks from the next pass on. Kept up to date here as well as
   -- at the scene build below, so the usage line never reports a count belonging to a
@@ -1521,8 +1550,7 @@ local function standbyJobStep(self)
       end
     end
     self._treeKind, self._treeKey = nil, nil
-    lvgl.clear()
-    lvgl.build(children)
+    utils.show(self, children, self._standbyFullscreen == true and 1 or nil)
     self._standbyCache.elrsWidths = job.elrsWidths
     self._standbyCache.elrsActiveWidths = job.elrsWidths
     if job.intro and not self._standbyIntroShown then
@@ -1684,8 +1712,7 @@ local function sceneJobStep(self)
   -- GEMINI.md asks for an explicit collect after large I/O or JSON work; a repaint is
   -- neither.
   if job.swap then
-    lvgl.clear()
-    lvgl.build(job.build.nodes)
+    utils.show(self, job.build.nodes, job.controlsFrom)
     self.built = true
     self._lastChildCount = #job.build.nodes
     logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #job.build.nodes)
@@ -1720,8 +1747,7 @@ local function sceneJobStep(self)
       local nodes = {}
       local ok, err = pcall(zoneView.build, nodes, self.zone, self.state)
       if ok then
-        lvgl.clear()
-        lvgl.build(nodes)
+        utils.show(self, nodes)
         self.built = true
         self._lastChildCount = #nodes
         return true
@@ -1736,8 +1762,7 @@ local function sceneJobStep(self)
     -- what it does not render.
     local children = self.theme.build(self.zone, self.state)
     checkNodeList(self, children)
-    lvgl.clear()
-    lvgl.build(children)
+    utils.show(self, children)
     self.built = true
     self._lastChildCount = #children
     logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #children)
@@ -1751,8 +1776,7 @@ local function sceneJobStep(self)
 
   -- Neither free-form nor declarative: hand LVGL an empty scene, exactly as the
   -- single-step build did.
-  lvgl.clear()
-  lvgl.build({})
+  utils.show(self, {})
   self.built = true
   self._lastChildCount = 0
   logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), 0)
@@ -1834,9 +1858,7 @@ local function viewJobStep(self)
     view.build(children, self)
   end
   local madeAt = timed and getTime() or nil
-  lvgl.clear()
-  local clearedAt = timed and getTime() or nil
-  lvgl.build(children)
+  local clearedAt = utils.show(self, children, 1)
   if timed then
     Log.emit("rfsuite.widget", string.format("view %s built: %d ms in Lua, %d ms clearing, %d ms building",
       tostring(entry.id), (madeAt - startedAt) * 10, (clearedAt - madeAt) * 10, (getTime() - clearedAt) * 10), "trace")
@@ -1931,6 +1953,7 @@ local function fsThemeJobStep(self)
     -- The info bar with the controls in it, for a declarative theme; the controls alone where the
     -- bar cannot be drawn. Kept inside this step: the chunk is at its limit of top-level locals.
     local Controls = requireModule("widgets/dashboard/fullscreen_controls.lua")
+    local tiles = #job.build.nodes
     if type(Controls) == "table" and type(Controls.appendThemeBar) == "function" then
       Controls.appendThemeBar(job.build.nodes, self, job.build, self.dashboardEngine)
       -- What the widget's refresh takes the bar's readings with while the bar is up.
@@ -1938,6 +1961,8 @@ local function fsThemeJobStep(self)
     else
       appendFullscreenControls(self, job.build.nodes)
     end
+    -- The tiles take no press; the controls stand behind them.
+    job.controlsFrom = tiles + 1
     return sceneJobStep(self)
   end
   if job.build then return sceneJobStep(self) end
@@ -1956,8 +1981,7 @@ local function fsThemeJobStep(self)
       children = nodes
       appendFullscreenControls(self, children)
     end
-    lvgl.clear()
-    lvgl.build(children)
+    utils.show(self, children, 1)
     self.built = true
     self._lastChildCount = #children
     logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #children)
@@ -1977,8 +2001,7 @@ local function fsThemeJobStep(self)
 
   local empty = {}
   appendFullscreenControls(self, empty)
-  lvgl.clear()
-  lvgl.build(empty)
+  utils.show(self, empty, 1)
   self.built = true
   self._lastChildCount = #empty
   logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #empty)
@@ -2180,8 +2203,7 @@ local function tuningFullscreenJobStep(self)
   local children = {}
   screen.buildFullscreen(children, self)
   releaseInflightHold(self)
-  lvgl.clear()
-  lvgl.build(children)
+  utils.show(self, children)
   screen.ready(self)
   self.built = true
   self._lastChildCount = #children
@@ -2208,8 +2230,7 @@ local function failedJobStep(self)
     end
   end
   releaseInflightHold(self)
-  lvgl.clear()
-  lvgl.build(splash)
+  utils.show(self, splash, self._job and self._job.fullscreenSplash and 1 or nil)
   self.built = true
   self._lastChildCount = #splash
   return true
@@ -2234,8 +2255,7 @@ local function failedLabelJobStep(self)
       color = COLOR_THEME_PRIMARY2, font = MIDSIZE },
   }
   releaseInflightHold(self)
-  lvgl.clear()
-  lvgl.build(nodes)
+  utils.show(self, nodes)
   self.built = true
   self._lastChildCount = #nodes
   return true
@@ -2900,7 +2920,7 @@ end
 function utils.dropLostPage(self)
   local kind = self._treeKind
   if kind == nil or kind == "scene" or kind == "fs_theme" then
-    lvgl.clear()
+    utils.clear(self)
     self._treeKind, self._treeKey = nil, nil
     if self._job == nil then self.built, self.renderKey = false, nil end
   end
@@ -6235,6 +6255,7 @@ function Runtime.new(zone, options)
       -- Outside fullscreen there is no touch target that could be holding a step: a hold left by
       -- a fullscreen exit ends on this pass rather than on the next rebuild.
       cleanupInflight(self)
+      self._wideButtons = nil
       self._viewStack = nil
       self._cachedFullscreenKey = nil
       self._fullscreenBarControls = nil
@@ -6264,11 +6285,22 @@ function Runtime.new(zone, options)
       updateInflightRelease(self)
     end
 
+    -- A finger just beside a button named `wide`, and its press. As a press between two passes: this one is over then.
+    if (touchState ~= nil or self._touchDue) and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
+      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self, event, touchState)
+      if press then
+        press()
+        self._passEndAt = nowSeconds()
+        return
+      end
+    end
+
     -- The suite's tool, opened from a fullscreen control, runs in place of the whole pass until
     -- it is closed (widgets/dashboard/tool_host.lua). It drives the MSP runtime and the event
     -- runner itself, so nothing below may run beside it; once it is closed the next pass finds
     -- the scene dropped and builds it again.
     if self._toolHost ~= nil then
+      self._wideButtons = nil
       releaseStandby(self, "tool_open")
       self._passWork = "tool"
       local ToolHost = toolHostModule()
