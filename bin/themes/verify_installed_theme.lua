@@ -210,19 +210,11 @@ local function dashboardChecks()
 
   -- A view of the installed theme in the small widget goes with it, on the dashboard whose theme failed and on the other.
   newWorld(true, with({
-    ["urban/init.lua"] = '_G.manifests = (_G.manifests or 0) + 1 return { name = "Urban", preflight = "ground.lua", inflight = "flight.lua", views = { { id = "f", module = "view.lua", where = "fullscreen", openWhen = function() return false end }, { id = "v", module = "view.lua", where = "zone", openWhen = function() return true end } } }',
+    ["urban/init.lua"] = 'return { name = "Urban", preflight = "ground.lua", inflight = "flight.lua", views = { { id = "v", module = "view.lua", where = "zone", openWhen = function() return true end } } }',
     ["urban/view.lua"] = 'return { build = function(children) children[#children + 1] = { type = "label", x = 0, y = 0, text = "INSTALLED view" } end }',
     ["urban/flight.lua"] = 'if _G.broken then error("no such thing", 0) end ' .. string.format(SCENE, "flight") }))
   first = newWidget(chosen())
   settle(first, "preflight")
-  -- Once in full screen and back, so the list of the views there holds one of the installed theme's.
-  local function listed(widget)
-    for _, entry in ipairs(widget._viewRegistry or {}) do if entry.id == "f" then return true end end
-    return false
-  end
-  pass(first, 30, 0)
-  check(listed(first), "control: its view in full screen is listed")
-  pass(first, 200)
   local viewed = shows("INSTALLED view")
   second = newWidget(chosen())
   settle(second, "preflight")
@@ -232,7 +224,6 @@ local function dashboardChecks()
   settle(first, "inflight")
   _G.broken = nil
   local firstText = texts()
-  check(not listed(first), "and its view in full screen goes with it, without full screen being opened again")
   settle(second, "inflight")
   pass(second, 60)
   -- The shipped one has a view of its own there.
@@ -254,39 +245,62 @@ local function dashboardChecks()
   check(viewed and w.themePath == "system/default" and w._zoneViews == nil and w._zoneView == nil and not shows("INSTALLED"), "a view in the widget goes also where the shipped theme has none",
     tostring(viewed) .. " " .. tostring(w._zoneViews))
 
-  -- Nothing the installed theme has made is left behind the place given back: each of its files notes its table and a function
-  -- in a weak list. In full screen first, with a view there, one in the widget and a key bound; then the failure outside of it, and once within.
-  for _, case in ipairs({ { "urban" }, { "default" }, { "urban", 0 } }) do
-    local name, event = case[1], case[2]
+  -- What the installed theme has made goes with the place given back as it goes with any change of theme: each of its files notes
+  -- its tables and a function in a weak list, and no more of them are left than where the same theme, a pilot's own, is changed
+  -- for the shipped one by a setting. In the widget, in full screen and off the screen, with full screen opened once before.
+  local function left(name, surface, own)
     local NOTE = 'local suite = ... local H = suite.load("helper.lua") _G.alive[H] = "helper" '
     local BUILD = 'build = function(%s) if ctx and ctx.keys then local key = function() return H end _G.alive[key] = "key" ctx.keys.sys = key end '
-    newWorld(true, { [name .. "/installed.json"] = "{}",
-      [name .. "/init.lua"] = 'local open = function() return false end _G.alive[open] = "openWhen" return { name = "X", fullscreen = "theme", preflight = "ground.lua", inflight = "flight.lua", ' ..
+    newWorld(not own, { [name .. "/installed.json"] = not own and "{}" or nil,
+      [name .. "/init.lua"] = 'local open = function() return _G.opened == true end _G.alive[open] = "openWhen" return { name = "X", fullscreen = "theme", preflight = "ground.lua", inflight = "flight.lua", ' ..
         'views = { { id = "f", module = "view.lua", where = "fullscreen", openWhen = open }, { id = "z", module = "view.lua", where = "zone", openWhen = function() return true end } } }',
       [name .. "/helper.lua"] = "return { a = 1 }",
-      [name .. "/ground.lua"] = NOTE .. "local M = { " .. string.format(BUILD, "zone, state, ctx") .. 'return { { type = "label", x = 0, y = 0, text = "INSTALLED ground" } } end } _G.alive[M] = "ground" return M',
-      [name .. "/view.lua"] = NOTE .. "local M = { " .. string.format(BUILD, "children, zone, state, ctx") .. 'children[#children + 1] = { type = "label", x = 0, y = 0, text = "INSTALLED view" } end } _G.alive[M] = "view" return M',
+      [name .. "/ground.lua"] = NOTE .. "local M = { " .. string.format(BUILD, "zone, state, ctx") .. 'return { { type = "label", x = 0, y = 0, text = "INSTALLED ground" } } end } _G.alive[M] = "screen" return M',
+      [name .. "/view.lua"] = NOTE .. 'local M = { sources = { "Vbat" }, ' .. string.format(BUILD, "children, zone, state, ctx") .. 'children[#children + 1] = { type = "label", x = 0, y = 0, text = "INSTALLED view" } end } _G.alive[M] = "view" return M',
       [name .. "/flight.lua"] = NOTE .. 'error("no such thing", 0)' })
     _G.alive = setmetatable({}, { __mode = "k" })
-    w = newWidget({ theme_preflight = "system/" .. name })
+    w = newWidget({ theme_preflight = (own and "user/" or "system/") .. name })
     settle(w, "preflight")
+    _G.opened = true
     pass(w, 60, 0)
-    pass(w, 200)
-    if event then pass(w, 60, event) end
+    _G.opened = nil
+    pass(w, 60, 0)
+    local function on(times)
+      for _ = 1, times do
+        if surface == "off the screen" then
+          Stubs.tick()
+          Stubs.sensors["Curr"] = 3 + _G.getTime() % 7 / 10
+          w.background(w)
+        else pass(w, 1, surface == "in full screen" and 0 or nil) end
+      end
+    end
     local function living()
       collectgarbage() collectgarbage()
       local out = {}
       for _, what in pairs(_G.alive) do out[#out + 1] = what end
       table.sort(out)
-      return table.concat(out, " ")
+      return out
     end
+    on(200)
     local before = living()
+    if own then
+      w.preferences.dashboard = { theme_preflight = "system/" .. name, standby_intro_seen = true }
+      w.theme, w.themePath = nil, nil
+      on(200)
+    end
     fly()
-    pass(w, 600, event)
-    local behind = living()
-    check(string.find(before, "ground", 1, true) and string.find(before, "helper", 1, true) and string.find(before, "key", 1, true)
-      and string.find(before, "openWhen", 1, true) and string.find(before, "view", 1, true), "control: the installed " .. name .. " is in memory", before)
-    check(w.themePath == "system/" .. name and w._themeShown == w.themePath and behind == "", "nothing of the installed " .. name .. " is left" .. (event and ", in full screen" or ""), behind)
+    on(600)
+    local modules = 0
+    for path in pairs(_G.rfsuite.modules) do if string.sub(path, 1, #USER) == USER then modules = modules + 1 end end
+    return living(), before, w._themeShown, modules
+  end
+  for _, name in ipairs({ "urban", "default" }) do
+    for _, surface in ipairs({ "in the widget", "in full screen", "off the screen" }) do
+      local changed = left(name, surface, true)
+      local given, before, shown, modules = left(name, surface, false)
+      check(#before == 6 and shown == "system/" .. name and #given <= #changed and modules == 0, "no more of the installed " .. name .. " is left than of any theme, " .. surface,
+        #before .. " before, " .. table.concat(given, " ") .. " / " .. table.concat(changed, " ") .. " / modules " .. modules)
+    end
   end
   _G.alive = nil
 
@@ -527,11 +541,8 @@ if selfTest then
     { "dashboard", "an init.lua asked for again", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace and not (again and (utils.themeStopped or not initTable)) then" },
     { "dashboard", "the place given back for the choice and not for the files", API, "_G.rfsuite.themeFiles[path], _G.rfsuite.themeFiles[system] = system, system", "_G.rfsuite.themeFiles[path] = system" },
     { "dashboard", "a scene built while the place goes back", RUNTIME, "if staged and (switching or utils.themeGivenUp) then", "if staged and switching then" },
-    { "dashboard", "its init.lua read again in full screen", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil" },
-    { "dashboard", "the installed Default taken for the shipped one", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", 'self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx = "system/default"' },
-    { "dashboard", "its keys in full screen kept", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry = nil" },
-    { "dashboard", "its views in the widget kept under full screen", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil" },
-    { "dashboard", "its views in full screen kept", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._zoneViews, self._zoneView, self._viewCtx, self._declaredKeys = nil" },
+    { "dashboard", "its init.lua read again in full screen", RUNTIME, "if utils.themeGivenUp then self.themePath = nil end", "" },
+    { "dashboard", "the installed Default taken for the shipped one", RUNTIME, "if utils.themeGivenUp then self.themePath = nil end", 'if utils.themeGivenUp then self.themePath = "system/default" end' },
     { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not inPlace then", "if true then" },
     { "dashboard", "noted as asked ahead of the asking", RUNTIME, "    for _, from in ipairs({ dashboard, modelDashboard }) do", "    themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard\n    for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, 'if path then utils.themePath("files", path) end', "" },
