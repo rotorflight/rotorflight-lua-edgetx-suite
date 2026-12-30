@@ -3875,7 +3875,11 @@ local function detailPage(self, name)
     if not entry.again then
       module = shared.load(name)
       if module == nil then return nil end
-      module.prepare()
+      local ok, err = pcall(module.prepare)
+      if not ok then
+        _G.rfsuite.notePartFailed()
+        error(err, 0)
+      end
       shared.pages[name] = module
       entry.again = true
     end
@@ -6154,7 +6158,7 @@ function Runtime.new(zone, options)
           tostring(isFblConnected), tostring(self.connectionReady))
       end
       -- With no load at the start of the flight the levels are taken again here: the module's full power may have been read since.
-      if not wantReload and nextMode == "inflight" and nextMode ~= self.flightMode
+      if not wantReload and nextMode == "inflight" and nextMode ~= self.flightMode and self.themeStateKeys.inflight == "preflight"
           and DashboardAudio and type(DashboardAudio.alertLevels) == "function" then
         self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events, self.audioState)
       end
@@ -6175,12 +6179,13 @@ function Runtime.new(zone, options)
         self._themeSourcesTries = (self._themeSourcesTries or 0) + 1
         if self._themeSourcesTries >= 3 then self._themeSourcesPending = nil end
         ok, err = pcall(finishThemeLoad, self, config)
-        if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil
-        elseif not self._themeSourcesPending then _G.rfsuite.notePartFailed() end
+        if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil end
       end
       if not ok then
         -- A fault is no stop: it lies in the theme and would only come again, so nothing is tried a second time for it.
         if not isCpuLimitError(err) then self._themeLoadTries, self._themeSourcesPending, self._themeSourcesTries = nil, nil, nil end
+        -- Given up, the third stop as well.
+        if not self._themeSourcesPending then _G.rfsuite.notePartFailed() end
         error(err, 0)
       end
     end

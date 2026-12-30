@@ -263,8 +263,6 @@ end
 local function switchIndex(entry, widget)
   local config = widget.state and widget.state.themeConfig or nil
   if entry.switchResolved and entry.switchFor == config then return entry.switchIndex end
-  entry.switchResolved = true
-  entry.switchFor = config
 
   local spec = entry.openWhen
   local name = spec.switch
@@ -293,7 +291,9 @@ local function switchIndex(entry, widget)
       if index == nil and _G.rfsuite.notePartFailed then _G.rfsuite.notePartFailed() end
     end
   end
-  entry.switchIndex = index
+  -- Last, so that a lookup stopped on the way is made again.
+  entry.switchIndex, entry.switchFor = index, config
+  entry.switchResolved = true
   return index
 end
 

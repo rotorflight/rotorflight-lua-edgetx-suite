@@ -45,7 +45,7 @@ local function fly(theme, files, before, ground)
   local file = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
   io.write(file, 'return {\n  dashboard = { theme_preflight = "' .. theme .. '", standby_intro_seen = true },\n}\n-- generation 1 \n')
   io.close(file)
-  LOADS, BUILDS, BREAK, RAISE, STOPS = {}, 0, nil, nil, nil
+  LOADS, BUILDS, BREAK, RAISE, STOPS, FAULT = {}, 0, nil, nil, nil, nil
   if before then before() end
   local read, load = {}, _G.loadScript
   _G.loadScript = function(path, mode)
@@ -58,7 +58,7 @@ local function fly(theme, files, before, ground)
   local main = assert(loadScript("/WIDGETS/rfsuite/main.lua"))()
   local outer = main.create({ x = 0, y = 0, w = 800, h = 458 }, {})
   local w
-  if STOPS then
+  if STOPS or FAULT then
     -- The second half of a theme load, stopped at the instruction limit in its snapshot as often as that: each try moves the count.
     local Derived, seen = _G.rfsuite.require("widgets/dashboard/derived.lua"), nil
     local build = Derived.build
@@ -66,7 +66,8 @@ local function fly(theme, files, before, ground)
       local tries = (outer.createdLater or outer)._themeSourcesTries
       local new = tries ~= nil and tries ~= seen
       seen = tries
-      if new and STOPS > 0 then STOPS = STOPS - 1; error("CPU limit", 0) end
+      if new and FAULT then FAULT = nil; error("a fault", 0) end
+      if new and STOPS and STOPS > 0 then STOPS = STOPS - 1; error("CPU limit", 0) end
       return build(...)
     end
   end
@@ -202,6 +203,21 @@ for _, case in ipairs({ { 2, "stopped twice, then collected", true }, { 3, "stop
   control(r, "readings " .. case[2], "system/deck")
   check(STOPS == 0 and (r.files == "") == case[3], "readings " .. case[2] .. ": the start of the flight " .. (case[3] and "loads nothing" or "is another try"),
     STOPS .. " stops left; " .. r.files)
+end
+
+r = fly("system/deck", {}, function() FAULT = true end)
+control(r, "readings with one fault", "system/deck")
+check(FAULT == nil and r.files ~= "", "readings with one fault: the start of the flight is another try", tostring(FAULT) .. " " .. r.files)
+
+-- The same for a theme of tiles: its list is asked for its readings, and again for the scene, where a fault leaves the scene empty.
+for _, at in ipairs({ 0, 2 }) do
+  CALLS = 0
+  r = fly("user/mine", { ["init.lua"] = init("one.lua", true), ["other.lua"] = OTHER,
+    ["one.lua"] = 'LOADS.one = (LOADS.one or 0) + 1 return { layout = { cols = 1, rows = 1 }, boxes = function() CALLS = CALLS + 1 if CALLS == ' .. at
+      .. ' then error("a fault", 0) end return { { col = 1, row = 1, type = "text", source = "voltage" } } end }' })
+  local name = at == 0 and "tiles" or "tiles that failed for the scene"
+  control(r, name, "user/mine")
+  check((r.loads == 0) == (at == 0), name .. ": the start of the flight " .. (at == 0 and "loads nothing" or "is another try"), r.loads .. " " .. CALLS)
 end
 
 Stubs.releaseCard()
