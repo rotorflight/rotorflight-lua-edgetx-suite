@@ -118,7 +118,7 @@ function PAGES.link(view, _, state)
 end
 
 function PAGES.status(view, _, state)
-  local known = view.armKnown
+  local known = UD.armKnown
   local function connected(read)
     return function()
       if state.rfConnected ~= true then return "-" end
@@ -150,15 +150,15 @@ function PAGES.status(view, _, state)
       value = function()
         if state.rfConnected ~= true then return T.no_fc end
         if state.armed == true then return "" end
-        return state.armDisableSeen == true and blocked() or view.readyKnown(state) and T.ready_to_arm or "-"
+        return state.armDisableSeen == true and blocked() or UD.readyKnown(state) and T.ready_to_arm or "-"
       end,
       level = function()
         if state.rfConnected ~= true or state.armed == true then return nil end
-        return state.armDisableSeen == true and reasons() and "error" or view.readyKnown(state) and "ok" or nil
+        return state.armDisableSeen == true and reasons() and "error" or UD.readyKnown(state) and "ok" or nil
       end },
     { id = "governor", label = T.governor, sample = UD.governorSample(), value = UD.governorText(state) },
     -- A word while disarmed, so the per cent is part of the text.
-    { id = "throttle", label = T.throttle, sample = "100%", value = connected(view.throttleText(state)),
+    { id = "throttle", label = T.throttle, sample = "100%", value = connected(UD.throttleText(state)),
       number = function() return known(state) and state.armed == true and num(rawget(state, "throttlePercent")) or nil end },
     { id = "esc", label = T.esc, sample = "YGE ESC OK",
       value = connected(function()

@@ -20,14 +20,16 @@ end
 -- the teller in one Lua state share one instance of it -- one level, one path cache, one alarm
 -- window -- which that module keeps on the state's root. The suite's module loader first, and a
 -- plain load where there is none or where it answered with nothing.
-local Playback = nil
+local Playback, Governor = nil, nil
 do
   local root = _G.rfsuite
-  local ok = false
-  if type(root.require) == "function" then ok, Playback = pcall(root.require, "lib/audio_playback.lua") end
-  if not ok or type(Playback) ~= "table" then
-    Playback = assert(loadScript(root.paths.core .. "/lib/audio_playback.lua", root.loadMode or "bt"))()
+  local function shared(path)
+    local ok, mod = false, nil
+    if type(root.require) == "function" then ok, mod = pcall(root.require, path) end
+    if ok and type(mod) == "table" then return mod end
+    return assert(loadScript(root.paths.core .. "/" .. path, root.loadMode or "bt"))()
   end
+  Playback, Governor = shared("lib/audio_playback.lua"), shared("lib/governor.lua")
 end
 -- What this module writes there: the level, whether this state drives it, and the two windows.
 local PlaybackState = Playback.state
@@ -1208,8 +1210,15 @@ local function announceArmEvent(self, opts)
   tryPlayEventFile(audioState, now, "evt/" .. file, opts)
 end
 
+--- The first governor state of a connection, from whoever reads it, as it is read: this module looks less often, and the
+--- state can have moved on by then, which is a change to speak of.
+function Audio.governorRead(audioState, value)
+  local last = audioState and audioState.lastValues
+  if last and last.governor_state == nil then last.governor_state = roundProfileValue(value) end
+end
+
 local function announceGovernorEvent(self, events, opts)
-  local value = roundProfileValue(self.state.governor)
+  local value = roundProfileValue(Governor.reading(self.state))
   if value == nil then return false end
 
   local audioState = self.audioState
@@ -1219,8 +1228,11 @@ local function announceGovernorEvent(self, events, opts)
     return false
   end
 
-  if not audioState.initialized then
+  -- Only a change is spoken. The first state of a connection is where the governor stands already, so it is recorded without a
+  -- word whenever it arrives, as the profiles are: here, or by Audio.governorRead.
+  if not audioState.initialized or audioState.lastValues.governor_state == nil then
     audioState.lastValues.governor_state = value
+    emitLog(opts, "governor state " .. tostring(value) .. " recorded as the start, not announced", "debug")
     return false
   end
 

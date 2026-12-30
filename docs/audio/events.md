@@ -60,7 +60,7 @@ A sound pack without the announcement's file (`evt/battery.wav` for an electric 
 
 | Setting | Switch / Key | Default | Scope | Description |
 | --- | --- | --- | --- | --- |
-| Governor state | `governor_state` | On | Radio | Spoken announcements when the governor transitions between operating states (Idle, Spool-up, Recovery, Active, Throttle off, Lost headspeed, Autorotation, Bailout, Bypass). A state is spoken once it has held for a moment. Individual states can be toggled independently. |
+| Governor state | `governor_state` | On | Radio | Spoken announcements when the governor transitions between operating states (Idle, Spool-up, Recovery, Active, Throttle off, Lost headspeed, Autorotation, Bailout, Bypass). A state is spoken once it has held for a moment; the first one read after a connection is not, as it is no change. Individual states can be toggled independently. |
 
 ### 4. Voltage
 

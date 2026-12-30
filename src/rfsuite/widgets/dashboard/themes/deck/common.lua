@@ -315,9 +315,8 @@ local function govState(state)
     mode = math.floor(mode + 0.5)
     if mode == GOV_MODE_OFF or mode == GOV_MODE_LIMIT then return nil end
   end
-  local v = num(state.governor)
-  if v == nil or state.governorSeen == false then return nil end
-  return math.floor(v + 0.5)
+  local v = M.governorReading(state)
+  return v and math.floor(v + 0.5)
 end
 
 function M.governorColor(state)

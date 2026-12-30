@@ -10,7 +10,12 @@
 --   late     the first reading says armed: no theme says disarmed before it, and it says armed as soon as it is read;
 --   refused  a reading is refused while the model counts as armed: it stays armed;
 --   governor no sensor carries the governor's state: an armed model's is not called off, and it is as soon as 0 is read;
---   box      the text and the colour of the governor box follow the first reading, also where every value stays the same.
+--   box      the text and the colour of the governor box follow the first reading, also where every value stays the same;
+--            while it shows a reason against arming, a theme's threshold on DISARMED counts;
+--   source   a box that names the governor as its source has nothing to show before the first reading;
+--   history  the first governor state of a connection is no change, however late it is read, and the next one is;
+--   mark     a state without the marks is taken at its word, by the box and by the views alike;
+--   page     the status page as data needs nothing of the drawn one but its words for an entry of the history.
 --
 -- Exit status: 0 green, 1 failed expectations.
 local verbose = arg and arg[1] == "--verbose"
@@ -60,8 +65,8 @@ local function run(w, n)
   end
 end
 
--- `sensors`: the arm state's own, nil for one that no row carries.
-local function dashboard(theme, arm, reasons)
+-- `arm`, `reasons`: the arm state's sensors, nil for one that no row carries. `without`: another row there is none of.
+local function dashboard(theme, arm, reasons, without)
   Stubs.install(".")
   FC.install(Stubs)
   Stubs.reset()
@@ -81,6 +86,7 @@ local function dashboard(theme, arm, reasons)
     Stubs.sensors[k] = v
   end
   Stubs.sensors["ARM"], Stubs.sensors["ARMD"], Stubs.sensors["STAT"] = arm, reasons, nil
+  if without then Stubs.sensors[without] = nil end
   _G.getRSSI = function() return 100 end
   local w = _G.rfsuite.require("widgets/dashboard/runtime.lua").new({ x = 0, y = 0, w = 800, h = 480 }, {})
   w.preferences = { general = {}, dashboard = { theme_preflight = "system/" .. theme, standby_intro_seen = true } }
@@ -261,6 +267,124 @@ do
   expect(shows() == "OFF", "the governor box behind the first one, which is 0", (shows()))
   state.armedTaken, state.governor = false, 4
   expect(shows() == "ACTIVE", "the governor box, a refused reading in flight: the governor's state stays", (shows()))
+end
+
+-- The history: a governor state that comes late is where the governor stood, and only the one behind it is a change.
+do
+  local w = dashboard("rfstatus", 1, 0, "Gov")
+  local function noted()
+    local n, last = 0, nil
+    for _, e in ipairs(w.state.eventLog or {}) do if e.kind == "governor" then n, last = n + 1, e.value end end
+    return n, last
+  end
+  run(w, 60)
+  expect(w.state.governorSeen == false and #w.state.eventLog > 0, "control: connected, and no governor state read")
+  Stubs.sensors["Gov"] = 4
+  _G.rfsuite.require("lib/sensors.lua").reset()
+  run(w, 330)
+  expect(w.state.governorSeen == true and w.state.governor == 4, "control: the governor's state was read", w.state.governor)
+  expect(noted() == 0, "the history: the first governor state is no change", (noted()))
+  Stubs.sensors["Gov"] = 5
+  run(w, 60)
+  local n, last = noted()
+  expect(n == 1 and last == 5, "the history: the next one is", n .. ", " .. tostring(last))
+
+  -- The link is lost in that flight, and behind it is another flight controller, whose version comes before its id and whose
+  -- governor state comes late.
+  _G.getRSSI = function() return 0 end
+  run(w, 100)
+  local Msp, asked = _G.rfsuite.require("tasks/msp/runtime.lua"), 0
+  local real = Msp.flightWentOn
+  Msp.flightWentOn = function()
+    asked = asked + 1
+    if asked < 100 then return nil end
+    return false
+  end
+  Stubs.sensors["Gov"], Stubs.sensors["ARM"] = nil, 0
+  _G.getRSSI = function() return 100 end
+  run(w, 300)
+  expect(asked >= 100 and w.state.fblConnected == true and w.state.governorSeen == false, "control: another flight controller, its governor not read", asked)
+  n = noted()
+  Stubs.sensors["Gov"] = 0
+  _G.rfsuite.require("lib/sensors.lua").reset()
+  run(w, 330)
+  expect(w.state.governorSeen == true and noted() == n, "the history: nor is the first one behind another model's", n .. ", " .. noted())
+  Msp.flightWentOn = real
+end
+
+-- Where the call ends at the first reading, as at the instruction limit, behind each thing that is stored of it: the history has
+-- the change behind it, and the announcements start from the first one.
+for _, last in ipairs({ "governorFirst", "eventGovernor", "governor", "governorSeen" }) do
+  local w, ended, start = dashboard("rfstatus", 1, 0, "Gov"), false, nil
+  run(w, 60)
+  local before = { governor = 0, governorSeen = false }
+  w.state.governor, w.state.governorSeen, w.state.governorFirst, w.state.eventGovernor = nil, nil, nil, nil
+  setmetatable(w.state, { __index = function(_, k) return before[k] end, __newindex = function(t, k, v)
+    rawset(t, k, v)
+    if k == last and v and not ended then ended = true; coroutine.yield() end
+  end })
+  Stubs.sensors["Gov"] = 4
+  _G.rfsuite.require("lib/sensors.lua").reset()
+  for _ = 1, 330 do
+    coroutine.wrap(run)(w, 1)
+    if ended then Stubs.sensors["Gov"] = 5 end
+    start = start or w.audioState.lastValues.governor_state
+  end
+  setmetatable(w.state, nil)
+  local behind = {}
+  for _, e in ipairs(w.state.eventLog) do if e.kind == "governor" then behind[#behind + 1] = e.value end end
+  expect(ended and w.state.governor == 5 and #behind == 1 and behind[1] == 5, "the history: a call that ends behind " .. last .. " loses no change",
+    tostring(ended) .. ", " .. tostring(w.state.governor) .. ", " .. table.concat(behind, " "))
+  expect(start == 4, "the announcements: nor do they, and start from the first state", start)
+end
+
+-- A box with the governor as its source, the box of the governor's own, and the views, on states made by hand.
+do
+  dashboard("deck", 1, 0)
+  local UD = assert(packaged("core/widgets/dashboard/themes/deck/common.lua"))()
+  local Utils = _G.rfsuite.require("widgets/dashboard/objects/common.lua")
+  local function drawn(subtype, state, box)
+    local nodes = {}
+    box.type, box.subtype = "text", subtype
+    _G.rfsuite.require("widgets/dashboard/objects/text/" .. subtype .. ".lua").render(nodes, { x = 0, y = 0, w = 200, h = 80 }, box, state, nil, Utils)
+    local label = nodes[#nodes]
+    local text, color = label.text, label.color
+    if type(text) == "function" then text = text() end
+    if type(color) == "function" then color = color() end
+    return text, color
+  end
+  local state = { governor = 0, governorSeen = false }
+  expect(Utils.mapTelemetrySource("governor", state) == nil, "the source: none before the first reading", Utils.mapTelemetrySource("governor", state))
+  expect(drawn("telemetry", state, { source = "governor" }) == "--", "a box with the source: the text for nothing read", (drawn("telemetry", state, { source = "governor" })))
+  state.governorSeen = true
+  expect(Utils.mapTelemetrySource("governor", state) == 0 and drawn("telemetry", state, { source = "governor" }) == "0", "and 0 once it was read",
+    (drawn("telemetry", state, { source = "governor" })))
+
+  local named = { textcolor = BLUE, warningcolor = BLACK, thresholds = { { value = "DISARMED", textcolor = RED }, { value = "UNKNOWN", textcolor = GREEN } } }
+  state = { armed = false, armFlags = 0, armDisableFlags = 128, armDisableSeen = true, governor = 0, armedTaken = false }
+  local text, color = drawn("governor", state, named)
+  expect(text ~= "--" and color == RED, "a reason read before the arm state: the threshold on DISARMED counts", tostring(text) .. ", " .. tostring(color))
+  state.armFlags = 1
+  text, color = drawn("governor", state, named)
+  expect(color == RED, "also over the arm flags of another model", tostring(text) .. ", " .. tostring(color))
+  text, color = drawn("governor", state, { textcolor = BLUE, warningcolor = RED, activecolor = GREEN })
+  expect(color == RED, "and without thresholds it has the warning colour", tostring(text) .. ", " .. tostring(color))
+  state.armFlags, state.armDisableFlags = 0, 0
+  text, color = drawn("governor", state, named)
+  expect(text == "--" and color == GREEN, "and without a reason the one on UNKNOWN", tostring(text) .. ", " .. tostring(color))
+
+  state = { rfConnected = true, armed = false, armFlags = 0, armDisableFlags = 0, governor = 0, themeConfig = {} }
+  local card, throttle = UD.armedText(state)(), UD.throttleText(state)()
+  text = drawn("governor", state, {})
+  expect(string.upper(text) == "DISARMED" and card == "Disarmed" and throttle == "Safe" and UD.armKnown(state) == true
+    and UD.armedColor(state)() ~= UD.C.disabled, "a state without the mark: disarmed, in the box and in the views", text .. ", " .. card .. ", " .. throttle)
+  state.armedTaken = false
+  card, throttle, text = UD.armedText(state)(), UD.throttleText(state)(), drawn("governor", state, {})
+  expect(text == "--" and card == "-" and throttle == "-" and UD.armKnown(state) == false, "and with it: none of them says so",
+    text .. ", " .. card .. ", " .. throttle)
+
+  local ok, page = pcall(assert(packaged("core/widgets/dashboard/theme_views/pages.lua"))(UD, UD.T), "status", { describe = function() return "", 1 end }, nil, state)
+  expect(ok and page.by.arm.value() == "-" and page.by.throttle.value() == "-", "the status page as data: without the drawn page's functions", tostring(page))
 end
 
 print(string.format("%d checks, %d failures", checks, failures))
