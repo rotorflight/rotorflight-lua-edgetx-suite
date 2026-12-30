@@ -426,6 +426,7 @@ local function zoneChecks()
   Stubs.sensors["2RSS"] = -47
   pass(w, 120)
   check(_G.built == built + 1 and shows("rss2=-47"), "built again where the page has another row", texts())
+  check(getmetatable(w._zoneViews.of).__mode == "v" and w._zoneViews.of[1] == w.theme, "the views hold no theme that has been replaced")
   -- A flight that begins under it.
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 1, 4, 40, 1800
   check(settle(w, "inflight") and shows("snr=9"), "it goes on in flight", texts())
@@ -631,6 +632,11 @@ local function fitChecks()
     local text = w._cellsTile and w._cellsTile.nodes[2].text or ""
     check(string.find(text, "newer", 1, true) == nil and _G.rfsuite.newerThemes["user/mine"] == nil, "it waits behind " .. label, text)
   end
+  -- A widget with room for neither says nothing, and is not asked again.
+  set, _G.rfsuite.newerThemes = Widths.std, {}
+  local small = { zone = { w = 90, h = 30 }, preferences = {}, state = { armedTaken = true }, _newerTheme = { path = "user/mine" } }
+  Notice.make(small)
+  check(small._cellsTile.nodes == nil and _G.rfsuite.newerThemes["user/mine"] == true, "no room at all")
   lcd.sizeText = plain
 end
 
@@ -709,7 +715,7 @@ if selfTest then
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
     { "held", "the menu's key without the held writes", "widgets/dashboard/fullscreen_menu.lua", '(state.writesHeld == true and "h" or "")', '""' },
     { "newer", "every theme taken for a newer one", API, "contract > CONTRACT", "contract > 0" },
-    { "newer", "told at each load", NOTICE, "  if newer then _G.rfsuite.newerThemes[newer] = true end\n", "" },
+    { "newer", "told at each load", NOTICE, "  tile.nodes = nodes\n  if newer then _G.rfsuite.newerThemes[newer] = true end\n", "  tile.nodes = nodes\n" },
     { "fit", "whatever the arm state is", NOTICE, "state.armedTaken == true and state.armed ~= true and newer or nil", "newer" },
     { "newer", "without an end", NOTICE, "if newer.till and getTime() >= newer.till then", "if false then" },
     { "newer", "no line in the log", NOTICE, 'log("info",', 'log("debug",' },

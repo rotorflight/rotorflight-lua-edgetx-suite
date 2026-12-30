@@ -20,8 +20,8 @@ local MAX_W = 560
 -- The most of the zone it may take, and the most it needs for two rows.
 local SHARE, MAX_H = 0.4, 64
 local PADDING_X, PADDING_Y = 8, 5
--- How long the count and the word on the theme stand, in hundredths of a second from when it is drawn: the pilot plugs the pack in at the
--- model and looks at the radio after that.
+-- How long the count and the word on the theme stand, in hundredths of a second from when it is drawn: the pilot
+-- plugs the pack in at the model and looks at the radio after that.
 local COUNT_SHOWN_TICKS = 1000
 local UNCLEAR = "unclear"
 
@@ -83,7 +83,6 @@ function M.make(widget)
   widget._cellsTile = tile
   if count then count.till = count.till or getTime() + COUNT_SHOWN_TICKS end
   local newer = count and count.path
-  if newer then _G.rfsuite.newerThemes[newer] = true end
   local Notice = assert(loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/notice.lua", _G.rfsuite.loadMode or "t"))()
   local colors = _G.rfsuite.require("lib/color_schemes.lua").colors(tile.scheme)
   local t = widget.i18n and widget.i18n.t
@@ -110,6 +109,7 @@ function M.make(widget)
   local nodes = {}
   if not (Notice.append(nodes, x, 0, w, room, text, {}, colors) or short and Notice.append(nodes, x, 0, w, room, short, {}, colors)) then
     log("debug", "cell count notice: no room in %sx%s", tostring(zone.w), tostring(zone.h))
+    if newer then _G.rfsuite.newerThemes[newer] = true end
     return
   end
   -- As high as its rows, down at the edge: it covers no more of the theme than it has to.
@@ -126,6 +126,7 @@ function M.make(widget)
   end
   lvgl.build(nodes)
   tile.nodes = nodes
+  if newer then _G.rfsuite.newerThemes[newer] = true end
   log("debug", "%s up, %dx%d", newer and "word on a newer theme" or count and "cell count line" or "cell count notice", w, h)
 end
 

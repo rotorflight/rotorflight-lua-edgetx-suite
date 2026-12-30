@@ -8,7 +8,8 @@
   | options.voltageEdited()     | the pilot has changed v_min or v_max                             |
   | controls                    | the rows the suite's own pages are made of (ui/controls.lua)     |
   | fuelLevels                  | when the battery turns yellow and red, `low` and `critical`      |
-  | phasePages(files, defaults, actions) | the pages for the tiles of each phase, the keys, with `actions` of the theme's own, and the info bar |
+  | phasePages(files, defaults, actions) | the pages for the tiles of each phase, the keys and the info bar;  |
+  |                             | `actions`: what a key can do beside the suite's actions          |
 
   One of these belongs to one settings module: one theme, page, scope and model. It is made with
   the module and goes with it, so a Reload reads again. Which file a value is stored in, whose

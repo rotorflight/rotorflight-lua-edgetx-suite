@@ -1866,7 +1866,8 @@ local function buildsThemeView(self)
 end
 
 -- What the derived snapshot resolves while a fullscreen view stands whose module names readings of
--- its own, or a view in the widget that draws from a page: the theme's sources (`self.boxSources`, collected at the theme load) followed by the
+-- its own, or a view in the widget that draws from a page: the theme's sources (`self.boxSources`,
+-- collected at the theme load) followed by the
 -- view's `sources(zone, state)` and those of the pages it draws from (`ctx.page`), without duplicates. Nil where no such view is on top, and the
 -- snapshot then resolves the theme's sources alone -- so a reading only a view shows is read only
 -- while that view is open.
@@ -4131,7 +4132,7 @@ zoneViewFor = function(self)
   if entry == nil then return nil end
   -- What the pages read of the theme's look stands as long as the theme's module, as in full screen.
   local list = self._zoneViews
-  if list.of ~= self.theme then list.of, list.details = self.theme, nil end
+  if list.of == nil or list.of[1] ~= self.theme then list.of, list.details = setmetatable({ self.theme }, WEAK_VALUES), nil end
   local view = entry.loaded
   if view == nil then
     view = entry.load()
