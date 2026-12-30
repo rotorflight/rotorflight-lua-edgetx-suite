@@ -5,6 +5,8 @@ local done = false
 -- True when the request ended without an answer it could use; see hasFailed().
 local failed = false
 local requestSent = false
+-- True once what stood in the session as this task began is marked as kept or gone; see reset().
+local settled = false
 local smartfuelConfigApi = nil
 local Log = nil
 local ApiVersion = nil
@@ -68,6 +70,7 @@ function M.wakeup()
     session.smartfuel_config = nil
   end
   local stood = session.smartfuel_config
+  settled = true
 
   -- Do not block the onconnect pipeline when API version is still unknown.
   -- SmartFuel page itself can read/write once API becomes available.
@@ -168,9 +171,15 @@ function M.hasFailed()
 end
 
 function M.reset()
+  local session = _G.rfsuite and _G.rfsuite.session
+  if not settled and type(session) == "table" then
+    Origin = Origin or loadShared("lib/read_origin.lua")
+    if Origin then Origin.letGo(session, "smartfuel_config", Log) end
+  end
   done = false
   failed = false
   requestSent = false
+  settled = false
   waitingLogged = false
 end
 

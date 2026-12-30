@@ -5,6 +5,8 @@ local done = false
 -- True when the request ended without an answer it could use; see hasFailed().
 local failed = false
 local requestSent = false
+-- True once what stood in the session as this task began is marked as kept or gone; see reset().
+local settled = false
 local batteryConfigApi = nil
 local Log = nil
 local MspRuntime = nil
@@ -63,6 +65,7 @@ function M.wakeup(args)
   -- The pages keep the same table under this second name, and readers take it first.
   session.batteryConfig = nil
   local stood = session.battery_config
+  settled = true
 
   -- Load the MSP battery_config API
   if not batteryConfigApi then
@@ -137,9 +140,16 @@ function M.hasFailed()
 end
 
 function M.reset()
+  local session = _G.rfsuite and _G.rfsuite.session
+  if not settled and type(session) == "table" then
+    Origin = Origin or loadShared("lib/read_origin.lua")
+    if Origin then Origin.letGo(session, "battery_config", Log) end
+    session.batteryConfig = nil
+  end
   done = false
   failed = false
   requestSent = false
+  settled = false
 end
 
 return M

@@ -6,8 +6,10 @@
 --
 -- `session.readFrom[key]` is the proof: the table the reply set and the link it came on (the MSP runtime's
 -- link object, which carries the board's id once it has answered). It is written just before the value, so a
--- call stopped in between leaves a proof that fits nothing, and a value that was only kept still counts as such
--- (`kept`). A value a page has put there has none.
+-- call stopped in between leaves a proof that fits nothing. A value a page has put there has none.
+--
+-- `kept` in the value's own table is that table itself where it was only kept: it goes with it once the answer has
+-- replaced it, and a copy that a page has made and saved does not say so.
 
 local M = {}
 
@@ -23,7 +25,7 @@ function M.note(session, key, value, link)
     from = {}
     session.readFrom = from
   end
-  from[key] = { table = value, link = link, kept = M.isUnconfirmed(session, key) and session[key] or nil }
+  from[key] = { table = value, link = link }
 end
 
 local function stamp(session, key)
@@ -46,19 +48,27 @@ end
 function M.unconfirm(session, key, link, log)
   local from = stamp(session, key)
   if not from then return end
-  from.table.readIdentity, from.table.kept = nil, true
-  from.unconfirmed = true
-  say(log, "%s kept while it is read again: %s", key, from.link == link and "read on this link" or "read on an earlier link, same id")
+  local value = from.table
+  value.readIdentity = nil -- first: no table that says `kept` has a write behind it
+  if value.kept == value then return end
+  value.kept = value
+  say(log, "%s kept while it is read again: %s", key, link == nil and "the read was let go"
+    or from.link == link and "read on this link" or "read on an earlier link, same id")
+end
+
+--- A connect task that has begun is let go before its request is out (its reset: the link went). A pass stopped by the
+--- instruction limit may not have come as far as `unconfirm`, so it is said here: what is proven counts as kept and goes
+--- with the session, what is not goes now. Answers whether the value stays.
+function M.letGo(session, key, log)
+  M.unconfirm(session, key, nil, log)
+  if not M.isUnconfirmed(session, key) then session[key] = nil end
+  return session[key] ~= nil
 end
 
 --- Whether the value is one that was kept and whose read has brought no answer.
 function M.isUnconfirmed(session, key)
-  local from = type(session.readFrom) == "table" and session.readFrom[key] or nil
   local value = session[key]
-  if from == nil or value == nil then return false end
-  if from.table ~= value then return from.kept == value end
-  from.kept = nil -- the note's own value has come: the one before it is let go
-  return from.unconfirmed == true
+  return type(value) == "table" and value.kept == value
 end
 
 --- The session ends: what was kept without an answer goes with it. The next flight controller can be another one,

@@ -5,6 +5,8 @@ local done = false
 -- True when the request ended without an answer it could use; see hasFailed().
 local failed = false
 local requestSent = false
+-- True once what stood in the session as this task began is marked as kept or gone; see reset().
+local settled = false
 local governorConfigApi = nil
 local Log = nil
 local MspRuntime = nil
@@ -67,6 +69,7 @@ function M.wakeup(args)
   end
   session.governor_config = kept
   if kept then Origin.unconfirm(session, "governor_config", link, Log) end
+  settled = true
   local function dropStood()
     if session.governor_config ~= kept then return end
     session.governor_config, session.governorMode, session.governorFeature = nil, nil, nil
@@ -105,8 +108,8 @@ function M.wakeup(args)
       local data = governorConfigApi.parse(buf)
       if data then
         if Origin then Origin.note(session, "governor_config", data, self and self.__for or link) end
+        session.governorMode = data.gov_mode -- first: no answered table stands beside the mode of before
         session.governor_config = data
-        session.governorMode = data.gov_mode
       else
         -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
         failed = true
@@ -168,9 +171,17 @@ function M.hasFailed()
 end
 
 function M.reset()
+  local session = _G.rfsuite and _G.rfsuite.session
+  if not settled and type(session) == "table" then
+    Origin = Origin or loadShared("lib/read_origin.lua")
+    if Origin and not Origin.letGo(session, "governor_config", Log) then
+      session.governorMode, session.governorFeature = nil, nil
+    end
+  end
   done = false
   failed = false
   requestSent = false
+  settled = false
 end
 
 return M

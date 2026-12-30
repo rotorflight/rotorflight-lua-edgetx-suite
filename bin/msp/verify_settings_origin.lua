@@ -194,6 +194,12 @@ do
   check(not packJudged(), "lost: no verdict on the pack by settings that were only kept")
   check(standing(old) == "battery_config smartfuel_config governor_config", "lost: the same one's settings stay", standing(old))
   local table0 = session().battery_config
+  -- A page that has saved puts a copy of its record there, and that is what the board has now.
+  local saved = {}
+  for k, v in pairs(table0 or {}) do saved[k] = v end
+  session().battery_config, session().batteryConfig = saved, saved
+  check(table0 ~= nil and packJudged(), "lost: a verdict by what a page has saved from them")
+  session().battery_config, session().batteryConfig = table0, nil
   w.mute = {}
   run(300)
   check(session().battery_config ~= table0 and session().battery_config ~= nil, "lost: the battery's are asked for again and read")

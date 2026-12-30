@@ -250,8 +250,8 @@ controller unless it says otherwise:
 because it can be the last flight controller's, unless it is proven to be this one's own: then it stays until
 the answer, and a model armed before that flies on it. The proof (`lib/read_origin.lua`, `session.readFrom`)
 is the table the reply set and the link it came on: the same link, or two links whose boards gave the same id.
-A read that brings no answer leaves the value until the session ends, and the battery settings are asked for
-again as if they were missing;
+A read that brings no answer, or that the end of the link cut off, leaves the value until the session ends, and
+the battery settings are asked for again as if they were missing;
 a refused or damaged answer drops it, at the second request as well. Until the answer no battery profile is
 written by the kept table, because the profiles may have other capacities by now, and the pack is not judged
 full or not by it, since that is done once per connection. A table a page has put there has no proof. `name` and
