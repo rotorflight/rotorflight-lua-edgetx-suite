@@ -4011,7 +4011,11 @@ local function detailPage(self, name, list)
   end
   local ok, page = pcall(module.page, self.state)
   if ok or not isCpuLimitError(page) then entry.again = held end
-  if not ok then error(page, 0) end
+  if not ok then
+    -- A theme can catch it and go on without the page.
+    _G.rfsuite.notePartFailed()
+    error(page, 0)
+  end
   return page
 end
 
