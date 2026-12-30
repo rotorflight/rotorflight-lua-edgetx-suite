@@ -10,7 +10,7 @@
 --    EVT_TOUCH_TAP carries its place on the screen (radio/src/lua/lua_widget.cpp, onClickedEvent; that of the other
 --    touch events is relative to the object hit). One that meets another button never gets here. The name is the
 --    one key EdgeTX takes on any object and does nothing with; another would raise "Invalid property". Such a button
---    stands in the root list of the tree, with its place and size as numbers and no `pos`, `size` or `visible`.
+--    stands in the root list of the tree, with its place and size as numbers and no `pos`, `size`, `visible` or `active`.
 local M = {}
 local Log = _G.rfsuite.require("lib/log.lua")
 local FIRST, TAP = _G.EVT_TOUCH_FIRST, _G.EVT_TOUCH_TAP
@@ -46,7 +46,7 @@ function M.ready(nodes, from)
       if press and kind == "button" then
         if own == nil or made[own] then node.longpress = held(press) end
         if node.name == "wide" and type(node.x) == "number" and type(node.y) == "number" and type(node.w) == "number"
-          and type(node.h) == "number" and node.pos == nil and node.size == nil and node.visible == nil then
+          and type(node.h) == "number" and node.pos == nil and node.size == nil and node.visible == nil and node.active == nil then
           -- As it stands in this build: a theme may change the same table for the next one.
           wide = wide or {}
           wide[#wide + 1] = { x = node.x, y = node.y, w = node.w, h = node.h, press = press }

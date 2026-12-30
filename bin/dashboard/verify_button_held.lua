@@ -410,20 +410,21 @@ do
   Stubs.releaseCard()
 end
 
--- A `wide` button without its place in numbers, or with one that moves, is only left out.
+-- A `wide` button without its place in numbers, with one that moves, or that a theme can switch off is only left out.
 do
   local w = connected("system/urban")
   local pressed = 0
   local nodes = { { type = "rectangle", x = 0, y = 0, w = W, h = H },
     { type = "button", name = "wide", size = function() return 30, 30 end, press = function() end },
     { type = "button", name = "wide", x = 110, y = 100, w = 14, h = 20, pos = function() return 300, 100 end, press = function() pressed = pressed + 10 end },
+    { type = "button", name = "wide", x = 112, y = 100, w = 12, h = 20, active = function() return false end, press = function() pressed = pressed + 100 end },
     { type = "button", name = "wide", x = 100, y = 100, w = 20, h = 20, press = function() pressed = pressed + 1 end } }
   w.theme = { build = function() return nodes end }
   w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
   run(w, 10)
   w.refresh(w, EVT_TOUCH_FIRST, { x = 125, y = 110 })
   w.refresh(w, EVT_TOUCH_TAP, { x = 125, y = 110, tapCount = 1 })
-  expect(pressed == 1, "one without its place does not stop the others", pressed)
+  expect(pressed == 1, "one without its place, or switched off, neither answers nor stops the others", pressed)
   Stubs.releaseCard()
 end
 

@@ -73,7 +73,7 @@ return {
     ["pass.standby.state"] = { target = 12000, measured = 10940 },
     -- The sweep calls every function of the tree, so also the `longpress` of the tool control, which a radio runs only for a
     -- finger that is held: about 140 of these.
-    ["sweep.standby"] = { target = 1250, measured = 1094 },
+    ["sweep.standby"] = { target = 1250, measured = 1094, proposed = 950 },
     ["pass.standby.intro"] = { target = 6000, measured = 4793 },
     ["pass.standby.intro_save"] = { target = 8750, measured = 6993 },
 
