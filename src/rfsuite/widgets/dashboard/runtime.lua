@@ -3734,7 +3734,7 @@ local function loadThemeModuleForState(themePath, flightMode)
   -- An installed theme that stands in the place of a shipped one gives it back.
   if base == USER_THEME_BASE and parseThemePath(themePath) == "system" then
     utils.themeApi.giveUp(folder)
-    utils.themeGaveBack = true
+    utils.placesGiven = (utils.placesGiven or 0) + 1
     if Log and type(Log.emitf) == "function" then
       Log.emitf("rfsuite.widget.theme", "warn", "the installed theme %s did not load, the shipped one stands in its place: %s", folder,
         tostring(loadError))
@@ -4318,13 +4318,14 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
     -- which is on the ground: none is left for the pass that begins the flight.
     if dashboard and dashboard.theme_per_phase == true
         and (themePathMemo.asked ~= dashboard or themePathMemo.askedModel ~= modelDashboard) then
-      themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard
       for _, from in ipairs({ dashboard, modelDashboard }) do
         for _, name in ipairs({ "theme_inflight", "theme_postflight", "model_theme_inflight", "model_theme_postflight" }) do
           local folder = string.match(tostring(from[name]), "^%a+/(.+)$")
           if folder then ThemeApi.stands(folder) end
         end
       end
+      -- Behind it: a call that is stopped on the way has the next one ask the rest.
+      themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard
     end
   end
   utils.themeReason = reason
@@ -5713,8 +5714,6 @@ function Runtime.new(zone, options)
       finishThemeLoad(self, nextConfig)
     end
     self._themeFolder, self._themeFolderPath = folder, selectedTheme
-    -- An installed theme has given its place back in this load: the next one is a change of folder, which lets go of its files.
-    if utils.themeGaveBack then self._themeFolder, self._themeFolderPath, utils.themeGaveBack = false, nil, nil end
     self._themeLoadTries = nil
   end
 
@@ -6166,6 +6165,19 @@ function Runtime.new(zone, options)
     -- it already has on screen, and a rebuild there would be a torn-down LVGL tree for no
     -- visible difference -- once per arm, and again on every link transition after a flight.
     local modeChanged = (nextMode ~= self.flightMode)
+    -- An installed theme has given its place back to the shipped one, on whichever dashboard (loadThemeModuleForState): each of
+    -- them takes it on a tick of its own. One that still shows the installed one loads the theme anew, as a change of folder;
+    -- the others let go of its files.
+    if utils.placesGiven ~= self._placesGiven then
+      if self._themeBase == USER_THEME_BASE and self.themePath and utils.themePlace(self.themePath) == SYSTEM_THEME_BASE then
+        self._themeFolder, self._themeFolderPath = false, nil
+        self._themeReloadPending = self._themeReloadPending or "preferences"
+      else
+        if self.themePath then self._themeFolder = themeFolderKey(self.themePath) end
+        releaseUnusedThemes(self)
+      end
+      self._placesGiven = utils.placesGiven
+    end
     local wantReload = self._themeReloadPending ~= nil
       or selectedTheme ~= self.themePath
       or modelPrefsChanged

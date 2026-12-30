@@ -187,6 +187,43 @@ local function dashboardChecks()
       #asked - before .. " " .. tostring(w._themeShown))
   end
 
+  -- Two dashboards: the one whose theme fails gives the place back for both.
+  newWorld(true, with({ ["urban/flight.lua"] = "local suite = ... suite.load('helper.lua') " .. 'if _G.broken then error("no such thing", 0) end ' .. string.format(SCENE, "flight"),
+    ["urban/helper.lua"] = "return { a = 1 }" }))
+  local first = newWidget(chosen())
+  settle(first, "preflight")
+  local second = newWidget(chosen())
+  settle(second, "preflight")
+  check(first._themeBase == USER and second._themeBase == USER, "control: both show the installed one")
+  _G.broken = true
+  fly()
+  settle(first, "inflight")
+  _G.broken = nil
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 0, 0, 0, 0
+  settle(second, "preflight")
+  pass(second, 60)
+  local kept = 0
+  for path in pairs(_G.rfsuite.modules) do if string.sub(path, 1, #USER) == USER then kept = kept + 1 end end
+  check(first._themeBase ~= USER and second._themeBase ~= USER and second.themePath == "system/urban" and kept == 0,
+    "one dashboard's theme that fails is given up on the other as well", tostring(second._themeBase) .. " " .. kept)
+
+  -- A stop while the card is asked for the flight's theme: the next call asks.
+  newWorld(true, INSTALLED)
+  _G.rfsuite.isCpuLimitError = function(err) return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil end
+  w = newWidget({ theme_preflight = "user/urban2", theme_per_phase = true, theme_inflight = "system/urban" })
+  local Api = _G.rfsuite.require("widgets/dashboard/theme_api.lua")
+  local stands, cut, again = Api.stands, 0, 0
+  Api.stands = function(name)
+    if name == "urban" and cut == 0 then cut = 1 error("CPU limit", 0) end
+    if name == "urban" then again = again + 1 end
+    return stands(name)
+  end
+  for _ = 1, 400 do pcall(pass, w) end
+  before = #asked
+  fly()
+  check(again > 0, "a stop while the card is asked: the next call asks again", again)
+  check(cut == 1 and settle(w, "inflight") and shows("INSTALLED flight") and #asked == before, "a stop while the card is asked leaves nothing for the flight", #asked - before)
+
   -- What came out of the user folder is run as such, whatever became of the theme's place since: a stop is not answered with
   -- a second run in the same call.
   newWorld(true, with({ ["urban/ground.lua"] = 'return { boxes = function() _G.ran = (_G.ran or 0) + 1 if _G.stopping then error("CPU limit", 0) end return {} end }' }))
@@ -231,8 +268,6 @@ local function dashboardChecks()
     fly()
     check(settle(w, "inflight") and not shows("INSTALLED") and w._themeShown == "system/urban", label .. ": in flight too", texts())
     local left = 0
-    w.theme, w.themePath = nil, nil
-    settle(w, "inflight")
     for path in pairs(_G.rfsuite.modules) do if string.sub(path, 1, #USER) == USER then left = left + 1 end end
     check(left == 0, label .. ": nothing of it is kept", left)
     -- Loaded well on the ground and failing with the flight.
@@ -242,11 +277,9 @@ local function dashboardChecks()
       check(settle(w, "preflight") and shows("INSTALLED ground"), "control: it stands on the ground")
       fly()
       check(settle(w, "inflight") and w._themeShown == "system/urban" and not shows("INSTALLED"), "one that fails in flight: the shipped one", w._themeShown)
-      w.theme, w.themePath = nil, nil
-      settle(w, "inflight")
       left = 0
       for path in pairs(_G.rfsuite.modules) do if string.sub(path, 1, #USER) == USER then left = left + 1 end end
-      check(left == 0, "and nothing of it is kept behind the next load", left)
+      check(left == 0, "and nothing of it is kept", left)
     end
     w = newWidget({ theme_preflight = "user/urban", cfg_system_urban_scheme = "mine" })
     settle(w, "inflight")
@@ -309,7 +342,9 @@ if selfTest then
     { "dashboard", "asked at each load", API, "if known[name] == nil then", "if true then" },
     { "dashboard", "the theme told the user path", API, '(user and not M.stands(name) and "user/" or "system/")', '(user and "user/" or "system/")' },
     { "dashboard", "a theme that does not load leaves Default", RUNTIME, 'if base == USER_THEME_BASE and parseThemePath(themePath) == "system" then', "if false then" },
-    { "dashboard", "its files kept behind that", RUNTIME, "if utils.themeGaveBack then", "if false then" },
+    { "dashboard", "its files kept behind that", RUNTIME, "if utils.placesGiven ~= self._placesGiven then", "if false then" },
+    { "dashboard", "the other dashboard left with it", RUNTIME, 'self._themeReloadPending = self._themeReloadPending or "preferences"\n      else', "else" },
+    { "dashboard", "noted as asked ahead of the asking", RUNTIME, "      for _, from in ipairs({ dashboard, modelDashboard }) do", "      themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard\n      for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "run by the theme's place and not by where it came from", RUNTIME, "local run = self._themeBase == SYSTEM_THEME_BASE", "local run = utils.themePlace(self._themeShown) == SYSTEM_THEME_BASE" },
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, "if folder then ThemeApi.stands(folder) end", "" },
     { "dashboard", "asked for once and not for new settings", RUNTIME, "(themePathMemo.asked ~= dashboard or themePathMemo.askedModel ~= modelDashboard)", "themePathMemo.asked == nil" },
