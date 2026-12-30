@@ -288,7 +288,10 @@ local function switchIndex(entry, widget)
     elseif POSITION_SUFFIX[spec.pos] ~= nil then
       lookup = name .. POSITION_SUFFIX[spec.pos]
     end
-    if lookup ~= nil then index = callGlobal("getSwitchIndex", lookup) end
+    if lookup ~= nil then
+      index = callGlobal("getSwitchIndex", lookup)
+      if index == nil and _G.rfsuite.notePartFailed then _G.rfsuite.notePartFailed() end
+    end
   end
   entry.switchIndex = index
   return index
@@ -541,8 +544,7 @@ function M.fail(widget, entry, why)
   viewLog("view '" .. tostring(entry.id) .. "' of the theme " .. why)
   entry.load = nil
   entry.loaded = nil
-  -- The start of a flight is another try, also for a theme whose screen stays (`themeStateKeys` in runtime.lua).
-  if widget.themeStateKeys then widget.themeStateKeys.inflight = "inflight" end
+  if _G.rfsuite.notePartFailed then _G.rfsuite.notePartFailed() end
   if entry.theme then
     entry.failed = true
     local stack = widget._viewStack

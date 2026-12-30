@@ -1730,6 +1730,7 @@ local function sceneJobStep(self)
       local entry = self._zoneView
       widgetLog(self, "zone view '" .. tostring(entry and entry.id) .. "' of the theme did not build: " .. tostring(err), "warn")
       if entry ~= nil then entry.failed = true end
+      _G.rfsuite.notePartFailed()
       self._zoneView = nil
     end
     -- A free-form theme builds in one step, exactly as before -- the engine cannot chunk
@@ -1887,6 +1888,7 @@ local function viewSnapshotSources(self, Views, viewId)
   local function add(module)
     if type(module.sources) ~= "function" then return end
     local ok, declared = pcall(module.sources, self.zone, self.state)
+    if not ok then _G.rfsuite.notePartFailed() end
     if not ok or type(declared) ~= "table" then return end
     for i = 1, #declared do
       local src = declared[i]
@@ -3549,6 +3551,7 @@ local function loadThemeInit(themePath)
     if Log and type(Log.emitf) == "function" then
       Log.emitf("rfsuite.widget.theme", "debug", "%s has no init.lua: %s", tostring(folder), tostring(initError))
     end
+    _G.rfsuite.notePartFailed()
     return nil, base, folder
   end
   local ok, initTable = (base == SYSTEM_THEME_BASE and runWhole or pcall)(initChunk)
@@ -3557,6 +3560,7 @@ local function loadThemeInit(themePath)
       Log.emitf("rfsuite.widget.theme", utils.themeFailRepeat and "debug" or "warn", "%s/init.lua did not load: %s",
         tostring(folder), tostring(initTable))
     end
+    _G.rfsuite.notePartFailed()
     return nil, base, folder
   end
   return initTable, base, folder
@@ -3677,6 +3681,7 @@ local function loadThemeModuleForState(themePath, flightMode)
     loadError = ok and "not a theme module" or theme
   end
   utils.themeFellBack = true
+  _G.rfsuite.notePartFailed()
   -- Default has a screen of its own for the flight, whatever the theme says of its one file.
   if flightMode == "inflight" then stateKey = "inflight" end
   if Log and type(Log.emitf) == "function" then
@@ -3797,8 +3802,7 @@ local function detailShared(self, registry)
     local ok, answer = false, reason
     if chunk then ok, answer = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/") end
     if ok and type(answer) == "function" then return answer end
-    -- Kept as missing until the registry is made anew, so the start of a flight is another try.
-    self.themeStateKeys.inflight = "inflight"
+    _G.rfsuite.notePartFailed()
     Log.emitf("rfsuite.widget.view", "warn", "the look %s%s/%s is not used: %s", base, folder, file,
       ok and "it answers no function" or type(answer) == "string" and answer or "it raises")
     return nil
@@ -3812,6 +3816,7 @@ local function detailShared(self, registry)
       ok, view = runWhole(chunk, set, name, set.look or nil, state)
     end
     if ok then return view end
+    _G.rfsuite.notePartFailed()
     Log.emitf("rfsuite.widget.view", "error", "detail_%s did not load: %s", name, tostring(view))
     return nil
   end }
@@ -5349,7 +5354,7 @@ function Runtime.new(zone, options)
         if type(boxes) == "function" then
           local ok, b = run(boxes, nil, self.state)
           if ok and type(b) == "table" then parsedBoxes = b end
-          if not ok then self.themeStateKeys.inflight = "inflight" end
+          if not ok then _G.rfsuite.notePartFailed() end
         elseif type(boxes) == "table" then
           parsedBoxes = boxes
         end
@@ -5376,8 +5381,7 @@ function Runtime.new(zone, options)
       local function collectDeclared(declared)
         if type(declared) == "function" then
           local ok, list = run(declared, nil, self.state)
-          -- The start of the flight asks for them again, also where the screen stays.
-          if not ok then self.themeStateKeys.inflight = "inflight" end
+          if not ok then _G.rfsuite.notePartFailed() end
           declared = (ok and type(list) == "table") and list or nil
         end
         if type(declared) ~= "table" then return end
@@ -5427,6 +5431,7 @@ function Runtime.new(zone, options)
     -- the second half of a staged load: this load replaces the module it was for.
     self._themeReloadPending = nil
     self._themeSourcesPending = nil
+    self._partsFailedAtLoad = _G.rfsuite.partsFailed
     -- Counted while the load runs and taken back where it ends. Left standing it says that this one was cut off on the way,
     -- and the next tick loads again: whatever the theme and its path say by then, they may belong to two different loads.
     -- Three times in a row at most, and only after a stop at the radio's instruction limit (performBackgroundWork).
@@ -5529,8 +5534,6 @@ function Runtime.new(zone, options)
       self._showsLostLink = module ~= nil and type(module.build) == "function" and not utils.themeFellBack
     end
     self.themeStateKeys = themeStateKeys(declares)
-    -- Default stands in for a theme that did not load: the start of the flight is another try.
-    if utils.themeFellBack then self.themeStateKeys.inflight = "inflight" end
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
     local failedBefore = utils.themeFailRepeat
     utils.themeFailRepeat = nil
@@ -6051,8 +6054,10 @@ function Runtime.new(zone, options)
       or not self.theme
       or (self._themeLoadTries or 3) < 3
       or (modeChanged and self.themeStateKeys[nextMode] ~= self.themeStateKey)
-      -- A scene or a view whose build has raised gets its tries back as the flight begins, also where the module stays.
-      or (modeChanged and nextMode == "inflight" and next(self._jobFaults) ~= nil)
+      -- A theme whose screen stays into the flight is loaded all the same where a part of it was not there or failed since its load
+      -- began, or a build has not come through: the start of the flight is another try for all of them.
+      or (modeChanged and nextMode == "inflight" and self.themeStateKeys.inflight == "preflight"
+        and (_G.rfsuite.partsFailed ~= self._partsFailedAtLoad or next(self._jobFaults) ~= nil))
 
     -- On a reconnect the edge above has dropped the model's preferences, and until this link's UID
     -- read has an outcome there is no board to load them by. A theme resolved in that window lands
@@ -6149,12 +6154,9 @@ function Runtime.new(zone, options)
           tostring(isFblConnected), tostring(self.connectionReady))
       end
       -- With no load at the start of the flight the levels are taken again here: the module's full power may have been read since.
-      -- And an open view is asked for its readings again: a list that was stopped on the way is kept without them.
-      if not wantReload and nextMode == "inflight" and nextMode ~= self.flightMode then
-        self._viewSourcesMemo = nil
-        if DashboardAudio and type(DashboardAudio.alertLevels) == "function" then
-          self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events, self.audioState)
-        end
+      if not wantReload and nextMode == "inflight" and nextMode ~= self.flightMode
+          and DashboardAudio and type(DashboardAudio.alertLevels) == "function" then
+        self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events, self.audioState)
       end
       self.flightMode = nextMode
       -- A switch of theme is staged over two logic ticks: the theme's module on this one, its field
@@ -6174,8 +6176,7 @@ function Runtime.new(zone, options)
         if self._themeSourcesTries >= 3 then self._themeSourcesPending = nil end
         ok, err = pcall(finishThemeLoad, self, config)
         if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil
-        -- Given up: the start of a flight is another try, also for a theme whose screen stays.
-        elseif not self._themeSourcesPending then self.themeStateKeys.inflight = "inflight" end
+        elseif not self._themeSourcesPending then _G.rfsuite.notePartFailed() end
       end
       if not ok then
         -- A fault is no stop: it lies in the theme and would only come again, so nothing is tried a second time for it.

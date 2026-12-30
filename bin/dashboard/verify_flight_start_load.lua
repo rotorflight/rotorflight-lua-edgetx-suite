@@ -84,7 +84,7 @@ local function fly(theme, files, before, ground)
   pass(50)
   r.mode, r.shown, r.built, r.files = w.flightMode, w._themeShown, w.built, table.concat(read, " ")
   r.loads, r.builds, r.other, r.newAlerts = (LOADS.one or 0) - loads, BUILDS - builds, LOADS.other or 0, w.state.alerts ~= alerts
-  r.faultsLeft, r.viewList = next(w._jobFaults) ~= nil, w._viewSourcesMemo
+  r.faultsLeft, r.settled = next(w._jobFaults) ~= nil, w._partsFailedAtLoad == _G.rfsuite.partsFailed
   r.sources, r.key = table.concat(w.boxSources or {}, ","), w.state.themePhase
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 0, 0, 0, 0
   pass(80)
@@ -162,8 +162,10 @@ check(refused.failed == true and r.files ~= "", "a view that did not load: the s
 -- So is the theme's look for the views in detail, for which the suite's own stands in.
 local tiles = files("one.lua", true)
 tiles["init.lua"] = string.gsub(tiles["init.lua"], "inflightStays = true", 'inflightStays = true, look = "look.lua", fullscreen = "theme"')
-for _, there in ipairs({ true, false }) do
-  tiles["look.lua"] = there and "return function() return {} end" or nil
+for _, case in ipairs({ { "a look that loads", "return function() return {} end", true }, { "a look that does not load", nil, false },
+    { "a look that raises", "return function() error('a fault', 0) end", false } }) do
+  local name, there = case[1], case[3]
+  tiles["look.lua"] = case[2]
   local seen
   r = fly("user/mine", tiles, nil, function(w)
     local Views = _G.rfsuite.require("widgets/dashboard/views.lua")
@@ -171,17 +173,28 @@ for _, there in ipairs({ true, false }) do
     local entry = w._viewOnDemand(w, "detail_telemetry", Views.registry(w))
     seen = entry ~= nil and entry.load() ~= nil
   end)
-  local name = there and "a look that loads" or "a look that does not load"
   control(r, name, "user/mine")
   check(seen == true and (r.loads == 0) == there, name .. ": the start of the flight " .. (there and "loads nothing" or "is another try"),
     tostring(seen) .. " " .. r.loads)
 end
 
--- An open view's list of readings can have been stopped on the way, and is kept as it is until it is asked for again.
-local kept = {}
-r = fly("system/deck", {}, nil, function(w) w._viewSourcesMemo = kept end)
+-- Any part that the suite's loader does not get: a helper of a view, the layout of a theme.
+r = fly("system/deck", {}, nil, function() _G.rfsuite.require("widgets/dashboard/not_there.lua") end)
+control(r, "a part that is not there", "system/deck")
+check(r.files ~= "" and r.settled, "a part that is not there: the start of the flight is another try, and one only", r.files .. " " .. tostring(r.settled))
+
+-- A view whose readings could not be asked for.
+r = fly("system/deck", {}, nil, function(w)
+  local Views = _G.rfsuite.require("widgets/dashboard/views.lua")
+  local view = { build = function(nodes) nodes[1] = { type = "label", x = 0, y = 0, text = "view" } end, sources = function() error("a fault", 0) end }
+  w.refresh(w, 0, nil)
+  Views.register(w, { { id = "deck_link", load = function() return view end } })
+  Views.navigate(w, "openView:deck_link")
+  for _ = 1, 6 do w.refresh(w, 0, nil) end
+  refused = w._viewSourcesMemo
+end)
 control(r, "a view's list of readings", "system/deck")
-check(r.files == "" and r.viewList ~= kept, "a view's list of readings: asked for again as the flight begins, without a load", r.files)
+check(refused ~= nil and r.files ~= "", "a view's list of readings that failed: the start of the flight is another try", tostring(refused) .. " " .. r.files)
 
 -- The second half of the load, which collects the readings, is tried three times where it is stopped.
 for _, case in ipairs({ { 2, "stopped twice, then collected", true }, { 3, "stopped three times", false } }) do
