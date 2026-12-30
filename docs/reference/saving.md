@@ -159,7 +159,8 @@ while a save of the page is still on its way: then Back leaves the page as befor
 when the page goes without a Back on it -- the link to the flight controller is lost, or the tool
 opened from the dashboard closes because full screen was left or the model armed; the changes are
 discarded then as before. On Trims, Tail, Swash Geometry and both Servos pages an override that is on stays on while
-the question stands and behind *Stay* and *Save*. *Discard* takes back what was sent live and then releases the
+the question stands and behind *Stay* and *Save*. A save that restarts the flight controller ends it: a changed *Rate* on
+*PWM Output*, for example. *Discard* takes back what was sent live and then releases the
 outputs (see *A change sent live under an override* below).
 
 The page decides what counts as a change through `hasUnsavedChanges()`, an optional hook the
