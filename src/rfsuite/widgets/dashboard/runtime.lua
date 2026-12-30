@@ -6147,9 +6147,12 @@ function Runtime.new(zone, options)
           tostring(isFblConnected), tostring(self.connectionReady))
       end
       -- With no load at the start of the flight the levels are taken again here: the module's full power may have been read since.
-      if not wantReload and nextMode == "inflight" and nextMode ~= self.flightMode
-          and DashboardAudio and type(DashboardAudio.alertLevels) == "function" then
-        self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events, self.audioState)
+      -- And an open view is asked for its readings again: a list that was stopped on the way is kept without them.
+      if not wantReload and nextMode == "inflight" and nextMode ~= self.flightMode then
+        self._viewSourcesMemo = nil
+        if DashboardAudio and type(DashboardAudio.alertLevels) == "function" then
+          self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events, self.audioState)
+        end
       end
       self.flightMode = nextMode
       -- A switch of theme is staged over two logic ticks: the theme's module on this one, its field

@@ -84,7 +84,7 @@ local function fly(theme, files, before, ground)
   pass(50)
   r.mode, r.shown, r.built, r.files = w.flightMode, w._themeShown, w.built, table.concat(read, " ")
   r.loads, r.builds, r.other, r.newAlerts = (LOADS.one or 0) - loads, BUILDS - builds, LOADS.other or 0, w.state.alerts ~= alerts
-  r.faultsLeft = next(w._jobFaults) ~= nil
+  r.faultsLeft, r.viewList = next(w._jobFaults) ~= nil, w._viewSourcesMemo
   r.sources, r.key = table.concat(w.boxSources or {}, ","), w.state.themePhase
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 0, 0, 0, 0
   pass(80)
@@ -147,6 +147,12 @@ check(r.faults and r.loads == 1 and r.builds >= 1, "a build that raised on the g
 r = fly("system/deck", {}, nil, function(w) w._jobFaults.deck_link = 3 end)
 control(r, "a view given up on the ground", "system/deck")
 check(r.faults and not r.faultsLeft, "a view given up on the ground: the start of the flight gives it its tries back")
+
+-- An open view's list of readings can have been stopped on the way, and is kept as it is until it is asked for again.
+local kept = {}
+r = fly("system/deck", {}, nil, function(w) w._viewSourcesMemo = kept end)
+control(r, "a view's list of readings", "system/deck")
+check(r.files == "" and r.viewList ~= kept, "a view's list of readings: asked for again as the flight begins, without a load", r.files)
 
 -- The second half of the load, which collects the readings, is tried three times where it is stopped.
 for _, case in ipairs({ { 2, "stopped twice, then collected", true }, { 3, "stopped three times", false } }) do
