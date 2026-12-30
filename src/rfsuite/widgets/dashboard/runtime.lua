@@ -6040,6 +6040,9 @@ function Runtime.new(zone, options)
       self.state.packNotFull = nil
       self.state.cellsUnclear = nil
       self.state.cellsCounted = nil
+      -- A save that arming has cut, once it has been told (cells_notice.lua). One lost in the flight still waits for the disarm.
+      local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+      if saves and saves.cutByArm and saves.cutByArm.told then saves.cutByArm = nil end
       self.state.previousSessionFuel = self.state.fuel
       self.state.fuel = 0.0
       -- "link_lost" keeps the model's slot walk: the sensor table has not changed, and a walk two
@@ -7027,16 +7030,18 @@ function Runtime.new(zone, options)
       if jobKind ~= "fs_theme" then self._fullscreenBarControls = nil end
     end
 
-    -- The cell count in use, the notice that it is unclear or the one for a theme of a newer suite, over the scene once that
-    -- is up.
+    -- A save that arming has cut, the cell count in use, the notice that it is unclear or the one for a theme of a newer suite,
+    -- over the scene once that is up.
+    local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
     if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil
-          or self._newerTheme ~= nil and self.state.armed ~= true)
+        or (saves and saves.cutByArm or self._newerTheme ~= nil) and self.state.armed ~= true)
         and self._job == nil and self.built and jobKind == "scene" then
       local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
       if CellsNotice then CellsNotice.step(self)
       else
         -- Its file did not load: not asked for on every pass, but over for this connection.
         self._newerTheme = nil
+        if saves then saves.cutByArm = nil end
         if self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
       end
     end
