@@ -4491,6 +4491,7 @@ function M.run(event, touchState)
         state.leavePromptVisible = false
         state.leavePromptAnswers = nil
         -- Clear MSP queue to abort any pending MSP operations immediately
+        if SavePipeline then SavePipeline.noteArmed() end
         ensureMspRuntime()
         if MspRuntime and type(MspRuntime.getState) == "function" then
           local mspState = MspRuntime.getState()
@@ -4593,7 +4594,7 @@ function M.run(event, touchState)
           end
           return 0
         end
-        SavePipeline.endUnsent(state.pendingSaveAction ~= nil)
+        SavePipeline.endUnsent(state.pendingSaveAction ~= nil, isModelArmed())
       end
 
       if state.closeTicks == 0 then
