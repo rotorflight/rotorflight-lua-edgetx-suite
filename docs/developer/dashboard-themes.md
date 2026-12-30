@@ -131,7 +131,7 @@ Something that is to go is announced here a release before it does.
 | Version | What a theme can rely on from it on |
 | --- | --- |
 | 1 | What this page says without naming a version. |
-| 2 | `suite.log`; `ctx.fuelLevels` and own actions in `ctx.phasePages` in the settings module; [tile pictures](#the-manifest-initlua) for the dark scheme; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
+| 2 | `suite.log`; `ctx.fuelLevels` and own actions in `ctx.phasePages` in the settings module; [tile pictures](#the-manifest-initlua) for the dark scheme; [`ctx.page`](#a-theme-that-draws-the-pages-itself) for a view in the widget; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
 
 An older suite, from before the contract, hands over nothing: `suite` is `nil` there. A phase module
 that uses it without asking raises, and the widget draws the Default theme in its place.
@@ -1786,6 +1786,10 @@ opened nothing of it is loaded.
 **The first time a page is asked for after the theme was loaded, its code is read and the build ends there; the next pass begins it
 again.** `ctx.page` raises for that, so a build must not count how often it runs, and need not catch anything: one that does is built
 again all the same. Reading the code and building in one pass is more than some views have room for.
+
+Since version 2 a view with `where = "zone"` or `"both"` can ask for a page in the widget as well: a theme that says
+`contract = 2` in its `init.lua` is handed a `ctx` there that has `page` and nothing else. So `ctx` alone does not say full
+screen there, `ctx.action` does. A theme that says less gets no `ctx` in the widget, as before.
 
 **`ctx.page` works only in the build of one of the theme's `views`, not in the scene under them, because the scene is built in the pass
 that begins a flight, which has no room for it.** There, and for another name, it answers `nil` with a line in the log.

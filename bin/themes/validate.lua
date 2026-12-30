@@ -28,7 +28,8 @@
 --
 -- The views a theme registers (`views` in init.lua) are checked whether it takes fullscreen or
 -- not. Each module is built -- a fullscreen view with the recording `ctx`, its presses fired and
--- held to the rules above; a zone view without one -- and a view is red where
+-- held to the rules above; a zone view without one, or with `ctx.page` alone where the theme declares version 2 of the
+-- contract or a later one -- and a view is red where
 --
 --   * an entry has no `id` or `module`, or a `where` that is not "fullscreen", "zone" or "both";
 --   * its module does not load or has no build(), or a build raises;
@@ -813,13 +814,17 @@ for _, view in ipairs(themeViews) do
       -- The widget asks a view for its `sources` in fullscreen only.
       local state = makeState("inflight")
       addFacts(state)
+      local function zoneCtx(plain)
+        if type(init.contract) ~= "number" or init.contract < 2 then return nil end
+        return { page = newCtx({ actions = {}, runs = {}, view = true }, plain).page }
+      end
       local okBuild, err = pcall(function()
         local place = { x = 0, y = 0, w = width, h = height }
         askKey(module, place, state)
-        module.build(children, place, state)
+        module.build(children, place, state, zoneCtx(state))
       end)
       if not okBuild then
-        red(label .. ": the zone build (no ctx) raised: " .. tostring(err))
+        red(label .. ": the zone build (" .. (zoneCtx(state) and "ctx.page alone" or "no ctx") .. ") raised: " .. tostring(err))
       else
         for _, item in ipairs(flatten(children, 0, 0, {})) do
           if item.node.press ~= nil then
@@ -832,7 +837,7 @@ for _, view in ipairs(themeViews) do
             addPhase(plain, phase, lacks)
             local place, again = { x = 0, y = 0, w = width, h = height }, {}
             askKey(own, place, plain)
-            own.build(again, place, plain)
+            own.build(again, place, plain, zoneCtx(plain))
             return again
           end)
         end

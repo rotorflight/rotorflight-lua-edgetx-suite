@@ -51,6 +51,16 @@ local function dropFolder()
   if themeFolder then os.execute("rm -r " .. themeFolder) end
 end
 
+-- The board's answers: the dashboard waits with a phase until the board has said which one it is.
+local API_DIR = SRC .. "tasks/msp/api"
+local apiFiles = {}
+do
+  local pipe = assert(io.popen("ls -1 " .. API_DIR))
+  for name in pipe:lines() do if string.match(name, "%.lua$") then apiFiles[#apiFiles + 1] = name end end
+  pipe:close()
+  table.sort(apiFiles)
+end
+
 -- The one change of a self-test run: { file, from, to, applied }, taken wherever that file is loaded.
 local mutation = nil
 
@@ -60,6 +70,7 @@ local function newWorld()
   FC.install(Stubs)
   Stubs.reset()
   FC.reset()
+  FC.loadReplies(API_DIR, apiFiles)
   Stubs.clearCard()
   local plainLoad = _G.loadScript
   _G.loadScript = function(path, mode)
@@ -72,6 +83,57 @@ local function newWorld()
     end
     return plainLoad(path, mode)
   end
+end
+
+-- ---------------------------------------------------------------------------
+-- A dashboard with a board, and what stands on its screen
+-- ---------------------------------------------------------------------------
+
+local GROUND = { ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6, ["Hspd"] = 0, ["RQly"] = 96,
+  ["1RSS"] = -42, ["PID#"] = 1, ["RTE#"] = 1, ["Tesc"] = 41, ["Vbec"] = 8.1, ["Thr%"] = 0, ["ARM"] = 0, ["ARMD"] = 0, ["Gov"] = 0,
+  ["RFMD"] = 7, ["RSNR"] = 9, ["TSNR"] = 7, ["TQly"] = 100, ["TRSS"] = -50, ["TPWR"] = 100 }
+
+-- Every text on the screen, its function asked as EdgeTX does, in drawing order.
+local function texts()
+  local out = {}
+  local function walk(nodes)
+    for _, node in ipairs(nodes) do
+      local visible = node.visible
+      if type(visible) == "function" then visible = visible() end
+      if visible ~= false then
+        if node.text ~= nil then out[#out + 1] = tostring(type(node.text) == "function" and node.text() or node.text) end
+        if type(node.children) == "table" then walk(node.children) end
+      end
+    end
+  end
+  for _, tree in ipairs(Stubs.lvgl.trees) do walk(tree) end
+  return table.concat(out, "\n")
+end
+local function shows(text) return string.find(texts(), text, 1, true) ~= nil end
+
+local function newWidget(theme, zone)
+  for k, v in pairs(GROUND) do Stubs.sensors[k] = v end
+  _G.rfsuite.require("tasks/msp/runtime.lua").isFblConnected = function() return true end
+  local w = _G.rfsuite.require("widgets/dashboard/runtime.lua").new(zone or { x = 0, y = 0, w = 800, h = 458 }, {})
+  w.preferences = w.preferences or {}
+  w.preferences.dashboard = { theme_preflight = theme, standby_intro_seen = true }
+  return w
+end
+local function pass(w, times)
+  for _ = 1, times or 1 do
+    Stubs.tick()
+    -- The dashboard works out the phase where a reading has moved: this one always does.
+    Stubs.sensors["Curr"] = 3 + _G.getTime() % 7 / 10
+    w.refresh(w, nil, nil)
+  end
+end
+-- Passes until the scene of `phase` stands.
+local function settle(w, phase)
+  for i = 1, 1200 do
+    pass(w)
+    if i > 50 and w.connectionReady == true and w._job == nil and w.built and w.flightMode == phase and w.theme then return true end
+  end
+  return false
 end
 
 -- ---------------------------------------------------------------------------
@@ -323,7 +385,96 @@ local function tileChecks()
   check(Palette.iconPath(USER .. "mine/icons/look.png") == USER .. "mine/icons/look.png", "back in the light scheme the first again")
 end
 
-local GROUPS = { tile = tileChecks, settings = settingsChecks, log = logChecks, look = lookChecks, picture = pictureChecks }
+-- ---------------------------------------------------------------------------
+-- `ctx.page` for a view in the widget
+-- ---------------------------------------------------------------------------
+
+-- A theme that shows a page of the suite's in the widget while `_G.viewOpen`. `head` stands ahead of the view's build.
+local function pageTheme(contract, head, rest)
+  _G.mkdir(USER .. "mine")
+  put(USER .. "mine/init.lua", 'return { name = "Mine", contract = ' .. contract .. ', preflight = "widget.lua", inflight = "widget.lua", '
+    .. 'views = { { id = "v", module = "view.lua", where = "zone", openWhen = function() return _G.viewOpen == true end } } }')
+  put(USER .. "mine/widget.lua", 'return { build = function() return { { type = "label", x = 0, y = 0, text = "the scene" } } end }')
+  put(USER .. "mine/view.lua", [[return { ]] .. (rest or "") .. [[ build = function(children, zone, state, ctx)
+    _G.built = (_G.built or 0) + 1
+    _G.given = ctx
+    ]] .. head .. [[
+    children[1] = { type = "label", x = 0, y = 0, text = "the view" }
+    for _, row in ipairs(page and page.rows or {}) do
+      children[#children + 1] = { type = "label", x = 0, y = 0, text = function() return row.id .. "=" .. row.value() .. row.unit end }
+    end
+    return children
+  end }]])
+  _G.viewOpen, _G.built, _G.given = false, 0, nil
+end
+
+local function zoneChecks()
+  newWorld()
+  pageTheme(2, 'local page = ctx.page("link")')
+  local w = newWidget("user/mine")
+  check(settle(w, "preflight") and shows("the scene"), "the theme's scene stands", w._themeShown)
+  check(w._snapshotSources == nil and w.state.derived.RSNR == nil, "before the view is shown nothing is read for it")
+  _G.viewOpen, w.state.linkGeneration = true, 4
+  pass(w, 60)
+  local fields = {}
+  for name in pairs(_G.given or {}) do fields[#fields + 1] = name end
+  check(#fields == 1 and fields[1] == "page", "the ctx has `page` and nothing else", table.concat(fields, ", "))
+  check(shows("the view") and shows("snr=9 / 7dB") and shows("tq=100%"), "the page's readings, those the scene does not name too", texts())
+  check(shows("(LORA)"), "the modulation", texts())
+  local built = _G.built
+  check(built == 2, "one build ends as the page's code is read, the next stands", built)
+  pass(w, 60)
+  check(_G.built == built and w.state.derived.RSNR == 9, "and it stands, its readings with it", _G.built)
+  Stubs.sensors["2RSS"] = -47
+  pass(w, 120)
+  check(_G.built == built + 1 and shows("rss2=-47"), "built again where the page has another row", texts())
+  -- A flight that begins under it.
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 1, 4, 40, 1800
+  check(settle(w, "inflight") and shows("snr=9"), "it goes on in flight", texts())
+  _G.viewOpen = false
+  pass(w, 60)
+  check(shows("the scene") and w._snapshotSources == nil and w.state.derived.RSNR == nil, "closed, nothing is read for it any more")
+
+  -- Whatever a view does with the ctx, the widget stands.
+  for head, right in pairs({
+    ['local page ctx = ctx or {} pcall(function() page = ctx.page("link") end)'] = "snr=9",   -- one that catches what ends its build
+    ['local page = ctx.page("nonsense")'] = "the view",
+    ['local page = ctx.page("link") error("stopped here", 0)'] = "the scene",
+  }) do
+    newWorld()
+    pageTheme(2, head)
+    w = newWidget("user/mine")
+    settle(w, "preflight")
+    _G.viewOpen = true
+    pass(w, 80)
+    check(shows(right), "a view with: " .. head, texts())
+  end
+
+  -- A theme written for version 1 takes a ctx for full screen, and gets none.
+  for _, contract in ipairs({ "1", "nil", "'2'" }) do
+    newWorld()
+    pageTheme(contract, "local page if ctx then ctx.keys.mdl = 'openView:menu' end")
+    w = newWidget("user/mine")
+    settle(w, "preflight")
+    _G.viewOpen = true
+    pass(w, 60)
+    check(shows("the view") and _G.given == nil, "contract = " .. contract .. ": no ctx", tostring(_G.given))
+  end
+  _G.viewOpen, _G.built, _G.given = nil, nil, nil
+
+  if selfTest then return end
+  local function checker(contract, body)
+    return (judge({ ["init.lua"] = 'return { name = "T", contract = ' .. contract .. ', preflight = "widget.lua", views = { { id = "v", module = "view.lua", '
+        .. 'where = "zone", openWhen = function() return true end } } }',
+      ["widget.lua"] = "return { build = function() return {} end }",
+      ["view.lua"] = 'return { build = function(children, _, _, ctx) ' .. body .. ' children[1] = { type = "label", x = 0, y = 0, text = "a" } end }' }))
+  end
+  check(checker(2, 'assert(ctx.page("link").by.snr)'), "checker: a view in the widget gets the page")
+  check(not checker(1, 'assert(ctx.page("link").by.snr)'), "checker: not in a theme for version 1")
+  check(not checker(2, 'ctx.keys.mdl = "openView:menu"'), "checker: nothing but the page")
+end
+
+local GROUPS = { zone = zoneChecks, tile = tileChecks, settings = settingsChecks, log = logChecks, look = lookChecks, picture = pictureChecks }
 
 if selfTest then
   local API = "widgets/dashboard/theme_api.lua"
@@ -338,7 +489,7 @@ if selfTest then
     { "log", "no question whether there is a log", API, "    if not Log then return end\n", "" },
   }
   local FORM, OPTIONS = "app/pages/settings/dashboard/fields_form.lua", "app/pages/settings/dashboard/theme_options.lua"
-  local PALETTE = "ui/palette.lua"
+  local PALETTE, RUNTIME = "ui/palette.lua", "widgets/dashboard/runtime.lua"
   local DERIVED = "widgets/dashboard/derived.lua"
   local DETAIL = "widgets/dashboard/theme_views/detail.lua"
   for _, m in ipairs({
@@ -354,6 +505,12 @@ if selfTest then
     { "tile", "drawn without looking", PALETTE, "png == 1 and fstat(dark) ~= nil", "png == 1" },
     { "tile", "any folder", PALETTE, "string.sub(file, 1, #own) == own", "true" },
     { "tile", "looked for each time", PALETTE, "  iconCache[file] = result\n", "" },
+    { "zone", "a ctx for every theme", RUNTIME, 'type(initTable.contract) == "number" and initTable.contract >= 2', "true" },
+    { "zone", "the ctx of the full screen", RUNTIME, "list.ctx, list.key = { page = function(name) return detailPage(self, name, list) end }", "list.ctx, list.key = viewsModule().bind(self)" },
+    { "zone", "the build that ends taken for a fault", RUNTIME, "if entry.again and (ok or not isCpuLimitError(err)) then return false end\n      if ok then", "if ok then" },
+    { "zone", "the page's readings not read", RUNTIME, "if zoneView ~= nil and zoneView.pages ~= nil then viewSources", "if false then viewSources" },
+    { "zone", "the page's key not asked", RUNTIME, "if entry.pages ~= nil then return viewsModule().viewKey(self, entry, entry.id) end", 'if entry.pages ~= nil then return "" end' },
+    { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
     { "picture", "read for every theme", DERIVED, "if sized then snap", "if true then snap" },
     { "picture", "read with every reading", DERIVED, "  if file == sizedFile then return size end\n", "" },
     { "picture", "one picture's size for all", DERIVED, "if file == sizedFile", "if sizedFile" },
@@ -379,7 +536,7 @@ if selfTest then
   os.exit(missed == 0 and 0 or 1)
 end
 
-for _, name in ipairs({ "log", "look", "picture", "settings", "tile" }) do GROUPS[name]() end
+for _, name in ipairs({ "log", "look", "picture", "settings", "tile", "zone" }) do GROUPS[name]() end
 dropFolder()
 Stubs.releaseCard()
 print(string.format("theme additions: %d checks, %d failures", checks, failures))

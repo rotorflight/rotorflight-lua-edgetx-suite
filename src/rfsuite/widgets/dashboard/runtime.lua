@@ -1717,19 +1717,25 @@ local function sceneJobStep(self)
       -- A zone view whose build raises is given up on, with one log line, and the theme's own
       -- zone picture is built instead, in this same step -- rather than the dispatcher clearing
       -- the job and the next pass queuing the same failing build again.
-      local nodes = {}
-      local ok, err = pcall(zoneView.build, nodes, self.zone, self.state)
+      local nodes, entry = {}, self._zoneView
+      -- With `ctx.page` alone, for a theme of version 2 on (zoneViewFor): the pages are named anew by each build.
+      entry.pages, entry.again, self._viewBuilding = nil, nil, entry
+      local ok, err = pcall(zoneView.build, nodes, self.zone, self.state, self._zoneViews.ctx)
+      self._viewBuilding = nil
+      -- It asked for a page whose code was read just now (detailPage).
+      if entry.again and (ok or not isCpuLimitError(err)) then return false end
       if ok then
         lvgl.clear()
         lvgl.build(nodes)
         self.built = true
         self._lastChildCount = #nodes
+        -- The key it was built for, with that of its pages, else the next tick builds it once more.
+        if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end
         return true
       end
       if isCpuLimitError(err) then error(err, 0) end
-      local entry = self._zoneView
       widgetLog(self, "zone view '" .. tostring(entry and entry.id) .. "' of the theme did not build: " .. tostring(err), "warn")
-      if entry ~= nil then entry.failed = true end
+      entry.failed = true
       self._zoneView = nil
     end
     -- A free-form theme builds in one step, exactly as before -- the engine cannot chunk
@@ -1860,7 +1866,7 @@ local function buildsThemeView(self)
 end
 
 -- What the derived snapshot resolves while a fullscreen view stands whose module names readings of
--- its own: the theme's sources (`self.boxSources`, collected at the theme load) followed by the
+-- its own, or a view in the widget that draws from a page: the theme's sources (`self.boxSources`, collected at the theme load) followed by the
 -- view's `sources(zone, state)` and those of the pages it draws from (`ctx.page`), without duplicates. Nil where no such view is on top, and the
 -- snapshot then resolves the theme's sources alone -- so a reading only a view shows is read only
 -- while that view is open.
@@ -1870,9 +1876,7 @@ end
 -- source list of the theme -- a theme reload replaces the latter -- so a standing view costs two
 -- comparisons a pass. A pair the host completes for the theme (PAIRED_SOURCES) is not completed
 -- for a view: it names both halves itself.
-local function viewSnapshotSources(self, Views, viewId)
-  if viewId == nil then return nil end
-  local entry = Views.find(self, viewId)
+local function viewSnapshotSources(self, entry)
   local view = entry and entry.loaded or nil
   local pages = entry and entry.pages or nil
   if view == nil or (pages == nil and type(view.sources) ~= "function") then return nil end
@@ -3837,12 +3841,13 @@ end
 --- `ctx.page(name)`: what one of the four views says, "battery", "link", "status" or "telemetry", as data for a theme that draws it
 --- itself (theme_views/detail.lua says what a page is), or nil with a line in the log.
 ---
+--- `list` is what the view belongs to: nil for the registry of the fullscreen views, else the views in the widget.
 --- Only for the build of a theme's own view. That view stands on the stack while it is shown and at no other time, so the
 --- readings the page needs beyond the theme's are read while it is (viewSnapshotSources), and it is built again when
 --- what the page took once has changed (views.lua `viewKey`); both ask the entry's `pages`. The scene under the views is
 --- also what a flight begins with, in a pass that has no room for this.
-local function detailPage(self, name)
-  local entry, registry = self._viewBuilding, self._viewRegistry
+local function detailPage(self, name, list)
+  local entry, registry = self._viewBuilding, list or self._viewRegistry
   local known = type(name) == "string" and DETAIL_VIEWS["detail_" .. name] ~= nil
   if entry == nil or registry == nil or not known then
     Log.emitf("rfsuite.widget.view", "warn", known and "ctx.page(%s) is for the build of a theme's own view" or "ctx.page(%s): no such page",
@@ -4003,7 +4008,9 @@ end
 -- A view a free-form theme registers with `where = "zone"` or `"both"` replaces the theme's zone
 -- picture while its `openWhen` holds -- a level, not an edge: it shows exactly as long as the
 -- condition does, armed or not. It is display only. It is not on the view stack, it answers no
--- key, and it is built without a `ctx`, so it binds no press; a zone receives no touch anyway.
+-- key, and it is built without a `ctx`, or with one that has `page` alone where the theme declares
+-- version 2 of the contract, so it binds no press; a zone receives no touch anyway. One written for
+-- version 1 may take any `ctx` for full screen.
 --
 -- None of this is reached by a declarative theme. The list is read by the scene build, in the
 -- branch only a free-form theme's module takes, and the condition is asked by a `refresh`
@@ -4023,6 +4030,12 @@ local function pickZoneView(self)
     if not entry.failed and entry.openWhen ~= nil and Views.opens(entry, self) then return entry end
   end
   return nil
+end
+
+-- The render key of a zone view that is loaded: its module's own, and with it that of the pages it draws from.
+local function zoneViewKey(self, entry)
+  if entry.pages ~= nil then return viewsModule().viewKey(self, entry, entry.id) end
+  return entry.loaded.renderKey(self.zone, self.state)
 end
 
 -- What the wrapper below does on a tick: take itself out once the theme that put it in place has
@@ -4046,8 +4059,8 @@ local function zoneViewTick(self)
     self._zoneView = view
     self._zoneViewKey = nil
     self.built = false
-  elseif view ~= nil and view.loaded ~= nil and type(view.loaded.renderKey) == "function" then
-    local key = view.loaded.renderKey(self.zone, self.state)
+  elseif view ~= nil and view.loaded ~= nil and (view.pages ~= nil or type(view.loaded.renderKey) == "function") then
+    local key = zoneViewKey(self, view)
     if key ~= self._zoneViewKey then
       self._zoneViewKey = key
       self.built = false
@@ -4097,6 +4110,9 @@ zoneViewFor = function(self)
     local initTable, base, folder = loadThemeInit(self.themePath)
     local list = themeViewList(initTable, base, folder, "zone")
     if list ~= nil and #list == 0 then list = nil end
+    if list ~= nil and type(initTable.contract) == "number" and initTable.contract >= 2 then
+      list.ctx, list.key = { page = function(name) return detailPage(self, name, list) end }, zoneViewKey
+    end
     self._zoneViews = list
     self._zoneView = nil
     self._zoneViewKey = nil
@@ -4106,6 +4122,9 @@ zoneViewFor = function(self)
   end
   local entry = self._zoneView
   if entry == nil then return nil end
+  -- What the pages read of the theme's look stands as long as the theme's module, as in full screen.
+  local list = self._zoneViews
+  if list.of ~= self.theme then list.of, list.details = self.theme, nil end
   local view = entry.loaded
   if view == nil then
     view = entry.load()
@@ -6821,7 +6840,7 @@ function Runtime.new(zone, options)
         if pick.openRequest ~= nil then takeBatteryPickOpen(self, Views, pick) end
         viewId, viewKey = Views.resolve(self)
         if self._viewBase ~= nil then viewId, viewKey = resolveThemeMode(self, viewId, viewKey) end
-        viewSources = viewSnapshotSources(self, Views, viewId)
+        viewSources = viewId ~= nil and viewSnapshotSources(self, Views.find(self, viewId)) or nil
       end
       self._viewId = viewId
       nextRenderKey = viewKey
@@ -6848,6 +6867,8 @@ function Runtime.new(zone, options)
         self._renderKeyCached = true
       end
       nextRenderKey = self._cachedRenderKey
+      local zoneView = self._zoneView
+      if zoneView ~= nil and zoneView.pages ~= nil then viewSources = viewSnapshotSources(self, zoneView) end
     end
 
     if viewSources ~= self._snapshotSources then
