@@ -382,7 +382,8 @@ same file.
 
 **The start of the flight still loads, as it does without the word, where anything of the theme failed on the ground:** a file, a view, a
 look or a helper that did not load, a build or a list of readings that raised, a switch that was not found, or the Default theme standing in.
-It is another try for all of them. It also loads where an `armed` module of its own stands. A theme that looks at the state for which
+It is another try for all of them, but not for a view in the widget that was given up: that one is asked for again once another theme
+was chosen in between. It also loads where an `armed` module of its own stands. A theme that looks at the state for which
 screen to draw does without the word. A suite that does not know it loads as ever. Deck, Grid and Urban say it.
 
 Two state fields carry this, and they are not the same question:
