@@ -1,1 +1,0 @@
-- **The setup wizard's swashplate pictures say which end is front and rear, or left and right (`setup/helicopter_setup`)**

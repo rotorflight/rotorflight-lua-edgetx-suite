@@ -1,0 +1,1 @@
+- **Leaving a page or switching `*` off lets the outputs go also when the link drops right after it (`app/pages/lib/live_override`)**

@@ -1,0 +1,7 @@
+{
+  "id": "tool-close-waits",
+  "name": "The tool closes once its last writes are out",
+  "commands": [
+    "lua5.3 bin/ui/verify_tool_close_waits.lua"
+  ]
+}

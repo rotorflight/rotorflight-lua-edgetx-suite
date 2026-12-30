@@ -60,7 +60,7 @@ note(w,prefs.dashboard,{dashboard=first.dashboard})
 w:reload(false)
 eq(w.state.themeConfig.scheme,"dark","same-theme customization also retained")
 -- These are the fields the production reconnect edge clears before it reads a new model.
-w.modelTheme,w._modelThemePrefs,w._modelThemeDashboard=nil,nil,nil
+w.modelTheme=nil
 _G.rfsuite.session.modelPreferences=nil
 w.flightMode="preflight"
 w:reload(false)

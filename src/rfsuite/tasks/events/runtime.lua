@@ -163,6 +163,14 @@ local function nowSeconds()
   return 0
 end
 
+--- Collects the whole memory. That costs no instructions, but on a radio it can take longer than the mark of a widget's pass
+--- counts, so the sensor search caps are told that the pass goes on (lib/sensors.lua).
+local function collectAll()
+  if type(collectgarbage) == "function" then collectgarbage("collect") end
+  local Sensors = loadModule("lib/sensors.lua")
+  if type(Sensors) == "table" and Sensors.passGoesOn then Sensors.passGoesOn() end
+end
+
 local function ensureSession()
   _G.rfsuite = _G.rfsuite or {}
   _G.rfsuite.session = _G.rfsuite.session or {}
@@ -423,9 +431,7 @@ local function publishConnected(val)
         end
       end
     end
-    if type(collectgarbage) == "function" then
-      collectgarbage("collect")
-    end
+    collectAll()
     if Log and type(Log.recording) == "function" and Log.recording() then
       pcall(Log.emit, "rfsuite.events", "link down, runners reset, after the GC: " .. Log.resources(), "info")
     end
@@ -857,6 +863,18 @@ function Events.passTaken()
   return state.passTaken == true
 end
 
+--- Takes the waiting telemetry frames and publishes the armed state alone: while the connect tasks run, and for a tool that
+--- closes, whose last writes still go out until MspRuntime.tick reads the craft as armed. Returns the source it published.
+function Events.readArming()
+  local telemetry_bg = ensureEventRunner("telemetry_bg")
+  if not telemetry_bg or type(telemetry_bg.wakeupConnecting) ~= "function" then return nil end
+  local ok, published = pcall(telemetry_bg.wakeupConnecting)
+  if ok then return published end
+  if Log and type(Log.emit) == "function" then
+    pcall(Log.emit, "rfsuite.events", "telemetry_bg.wakeupConnecting error: " .. tostring(published), "error")
+  end
+end
+
 function Events.wakeup(carry)
   state.passTaken = false
   ensureDeps()
@@ -957,9 +975,7 @@ function Events.wakeup(carry)
           if Log and type(Log.emit) == "function" then
             pcall(Log.emit, "rfsuite.events", "onconnect tasks finished, running GC", "info")
           end
-          if type(collectgarbage) == "function" then
-            collectgarbage("collect")
-          end
+          collectAll()
           if Log and type(Log.recording) == "function" and Log.recording() then
             pcall(Log.emit, "rfsuite.events", "after the GC: " .. Log.resources(), "info")
           end
@@ -1022,17 +1038,12 @@ function Events.wakeup(carry)
           pcall(Log.emit, "rfsuite.events", "custom telemetry: armed state only while the connect tasks run", "debug")
         end
       end
-      local telemetry_bg = ensureEventRunner("telemetry_bg")
-      if telemetry_bg and type(telemetry_bg.wakeupConnecting) == "function" then
-        local ok, published = pcall(telemetry_bg.wakeupConnecting)
-        if not ok and Log and type(Log.emit) == "function" then
-          pcall(Log.emit, "rfsuite.events", "telemetry_bg.wakeupConnecting error: " .. tostring(published), "error")
-        elseif published and not state.armedSourceSeen then
-          -- Once per connect: the moment the armed state first reached the radio from this pass.
-          state.armedSourceSeen = true
-          if Log and type(Log.emit) == "function" then
-            pcall(Log.emit, "rfsuite.events", "custom telemetry: armed state published from " .. tostring(published), "debug")
-          end
+      local published = Events.readArming()
+      if published and not state.armedSourceSeen then
+        -- Once per connect: the moment the armed state first reached the radio from this pass.
+        state.armedSourceSeen = true
+        if Log and type(Log.emit) == "function" then
+          pcall(Log.emit, "rfsuite.events", "custom telemetry: armed state published from " .. tostring(published), "debug")
         end
       end
     end

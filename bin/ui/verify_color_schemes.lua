@@ -1,6 +1,7 @@
 -- Run from the repository root: lua5.3 bin/ui/verify_color_schemes.lua
 -- Drive the real lib/color_schemes.lua: both schemes carry the same roles, a role reads on the
--- surfaces it is meant for as the panel draws it (RGB565), and colors() resolves through lcd.RGB.
+-- surfaces it is meant for as the panel draws it (RGB565), and colors() resolves through lcd.RGB, also
+-- after a call that the radio's instruction limit stopped on the way.
 local checks, failures = 0, 0
 local function check(ok, label)
   checks = checks + 1
@@ -151,8 +152,8 @@ check(Schemes.name(nil) == Schemes.DEFAULT, "name: nothing stored is the default
 check(Schemes.name("neon") == Schemes.DEFAULT, "name: an unknown scheme is the default")
 check(Schemes.name(1) == Schemes.DEFAULT, "name: a number is the default")
 
--- Resolving: every role to its own value, each scheme once. colors() converts in place, so the
--- expected values are copied first.
+-- Resolving: every role to its own value, each scheme once. The converted table takes the raw one's
+-- place, so the expected values are copied first.
 local function copy(scheme)
   local out = {}
   for role, value in pairs(scheme) do out[role] = value end
@@ -175,6 +176,7 @@ end
 check(Schemes.colors("dark") == dark and rgbCalls == 2 * roleCount, "colors: going back resolves nothing again")
 check(dark.page == rawDark.page + 0x1000000, "colors: going back keeps the values")
 check(Schemes.colors("neon") == light, "colors: an unknown scheme gives the default's colours")
+check(Schemes.SCHEMES.dark == dark and Schemes.SCHEMES.light == light, "colors: no scheme is held twice")
 
 -- With the logger of a running suite present, a resolve is logged once at debug.
 do
@@ -188,6 +190,35 @@ do
   fresh.colors("dark")
   check(#lines == 1 and lines[1] == "rfsuite.colors|scheme resolved: dark|debug", "colors: one debug line per resolve")
   _G.rfsuite = nil
+end
+
+-- The radio's instruction limit stops the first call at every instruction of the file; it is raised once. The next call gives
+-- every role its own colour all the same, and one table to everybody. lcd.RGB of a converted value is another colour here, as on
+-- the radio.
+for _, name in ipairs({ "light", "dark" }) do
+  local raw = name == "light" and rawLight or rawDark
+  local stops, wrong, first = 0, 0, nil
+  while true do
+    local fresh = assert(loadfile("src/rfsuite/lib/color_schemes.lua"))()
+    local at, spent, hit = stops + 1, 0, false
+    debug.sethook(function()
+      if hit or not string.find(debug.getinfo(2, "S").source, "lib/color_schemes.lua", 1, true) then return end
+      spent = spent + 1
+      if spent == at then hit = true; error("CPU limit", 0) end
+    end, "", 1)
+    pcall(fresh.colors, name)
+    debug.sethook()
+    if not hit then break end
+    stops = stops + 1
+    local colors = fresh.colors(name)
+    local right = fresh.colors(name) == colors and fresh.SCHEMES[name] == colors
+    for role, value in pairs(raw) do right = right and colors[role] == value + 0x1000000 end
+    for role in pairs(colors) do right = right and raw[role] ~= nil end
+    if not right then wrong = wrong + 1; first = first or at end
+  end
+  check(stops > 100, "stopped: " .. name .. " at many points (control): " .. stops)
+  check(wrong == 0, "stopped: " .. name .. " has its colours after the next call, wrong after " .. wrong .. " of " .. stops
+    .. " stops, first at " .. tostring(first))
 end
 
 print(string.format("verify_color_schemes: %d checks, %d failures", checks, failures))

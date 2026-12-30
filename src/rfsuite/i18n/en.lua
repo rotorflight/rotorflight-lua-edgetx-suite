@@ -55,6 +55,9 @@ return {
     live_override = {
       ended_title = "Live adjustment ended",
       ended_message = "The link was lost for a moment.",
+      lapsed_message = "The radio and the flight controller were out of touch for a few seconds. The flight controller moves the servos itself again.",
+      unconfirmed_title = "Live adjustment not started",
+      unconfirmed_message = "The flight controller did not confirm it. Check the connection and press * again.",
     },
     save = {
       rebooting = "Restarting the flight controller...",
@@ -125,6 +128,7 @@ return {
       write_not_sent = "The values could not be sent, so nothing was saved. Check the connection, then save again.",
     },
     closing_rfsuite = "Closing RFSuite...",
+    closing_not_sent = "Not everything reached the flight controller.\nSwitch it off and on before you fly.",
     model_armed_title = "Model Armed",
     model_armed_badge = "!",
     model_armed_banner = "Model is ARMED - settings locked",
@@ -4701,6 +4705,9 @@ return {
       api_unsupported = "MSP API %s not supported, needs Rotorflight 4.6+",
       waiting_for_receiver_telemetry = "Waiting for receiver telemetry (1RSS/2RSS)",
       waiting_for_battery_telemetry = "Waiting for battery telemetry",
+      save_cut = "Save cut short by arming. Please save again.",
+      save_unconfirmed = "Armed before the save was confirmed. Please check the settings.",
+      save_cut_running = "Some of the new values may already be in use.",
       cells_unclear = "Cell count unclear, please check the battery settings",
       cells_detected = "%dS detected",
       cells_estimated = "about %dS, estimated",

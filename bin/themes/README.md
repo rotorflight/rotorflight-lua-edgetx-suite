@@ -111,7 +111,8 @@ A theme that says `linkLost = true` in its `init.lua` promises that its inflight
 zone, and at the fullscreen size where the theme takes it, as in flight. Then the link goes in the fixture and comes back, and the
 functions of the standing page are asked again, with `state.linkLostSeconds` at 0, 1, 5 and 75 and without it, with a
 fuel level from before the loss and without one; the widget does not build a page again for a loss. The page is built anew in each
-of these states as well. A node that is not `visible` does not count, but whether a pilot can see the change is not judged: that
+of these states as well. All of it is done with the facts above there, with none, and with each one missing by itself, but for the
+link's time, which the check sets itself; a fact does not come or go while the page stands. A node that is not `visible` does not count, but whether a pilot can see the change is not judged: that
 takes a look at the picture. The theme is **red** where:
 
 | Finding | Why it matters |

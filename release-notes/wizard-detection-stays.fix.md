@@ -1,1 +1,0 @@
-- **Setup wizard: the mounting card is kept while the detection runs, so another movement is not taken for the lifted tail (`helicopter_setup`)**

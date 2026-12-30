@@ -1402,6 +1402,7 @@ function M.new(sectionKey)
       if ui.config ~= radioDraft then return false, "page_changed", "radio", modelDirty and modelOk and "model" or nil end
       if not ctx.preferences.audio_events then ctx.preferences.audio_events = {} end
 
+      local undo = Common.radioUndo(ctx.preferences, "audio_events")
       local modelScoped = false
       local radioLevels = {}
       local radioEvents = ctx.preferences.audio_events
@@ -1461,9 +1462,12 @@ function M.new(sectionKey)
         end
       end
 
-      local ok, err = nil, nil
+      local ok, err, disposition = nil, nil, nil
       if type(ctx.savePreferences) == "function" then
-        ok, err = ctx.savePreferences()
+        ok, err, disposition = ctx.savePreferences()
+        -- Not on the card, so not in the table either: the page keeps the values, and the next save of another page does not
+        -- write what is discarded here.
+        if not ok and disposition == "refused" then undo() end
         if ok and modelScoped then
           -- What is stored now is no edit any more (modelFieldsEdited), and is the radio's: both by one
           -- assignment, as in copyFromPrefs.

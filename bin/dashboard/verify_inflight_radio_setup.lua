@@ -640,17 +640,17 @@ do
   local Page = assert(loadfile(sourceRoot .. "/rfsuite/app/pages/settings/dashboard/inflight/page.lua"))()
   Page.getHeaderActions()
 
-  local prefs, saveFails, saveAnswer
+  local prefs, saveFails, saveAnswer, saveNothing
   local ctx
   local function fresh()
     world = freshWorld()
     for i = 1, 3 do world.mixes[10][i] = fullLine(i) end
     for i = 1, 4 do world.mixes[11][i] = fullLine(i + 3) end
     prefs, saveFails, armedNow, linkNow, armCount, saves = { general = {}, inflight = {} }, false, false, false, 0, 0
-    saveAnswer = nil
+    saveAnswer, saveNothing = nil, nil
     ctx = { preferences = prefs, children = {}, x = 0, y = 62, w = 800, h = 418, i18n = nil,
       requestRebuild = function() end,
-      savePreferences = function() saves = saves + 1; if saveFails then return false, saveAnswer end return true end }
+      savePreferences = function() saves = saves + 1; if saveFails then return false, saveAnswer, saveNothing end return true end }
     Backup.remove(world.file)
   end
   local function build()
@@ -775,6 +775,20 @@ do
   theSwitch().set(true)
   Page.onSave(ctx)
   check(prefs.inflight[key] == "Own name", "until the pilot switches it on again")
+  -- The card takes nothing of that save: the fault is settled for this verdict and not stored again, so the settings in use
+  -- have to keep the switch off, or tuning would run once the model is repaired.
+  prefs.inflight.enabled = true
+  saveFails, saveAnswer, saveNothing, savesBefore = true, "io", "refused", saves
+  world.mixes[10][2] = fullLine(9)
+  open()
+  pass(40)
+  check(saves > savesBefore, "a fault with a card that takes nothing: the save is tried (control)")
+  check(prefs.inflight[key] == nil and prefs.inflight.enabled == false, "and tuning stays off in the settings in use")
+  saveFails, saveAnswer, saveNothing = false, nil, nil
+  world.mixes[10][2] = nil
+  prefs.inflight[key] = "Own name"
+  open()
+  pass(40)
 
   -- The restore: marked partial before its first write, cut off, offered again, and it switches off.
   pass(40)

@@ -50,4 +50,4 @@ Saving a change to a Dynamic Filters field restarts the flight controller, becau
 - [Rotorflight documentation: Gyro tab](https://doc.rotorflight.org/configurator/tabs/gyro/)
 - [Rotorflight documentation: RPM filters](https://doc.rotorflight.org/setup/rpm-filters/)
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*

@@ -435,12 +435,16 @@ function M.load()
   --                 and no save writes them over the file (M.save below). A file that is there and
   --                 broken gets none: it will not read any better later, and a save repairs it.
   --   absentAtLoad  no file was found: a fresh card, or one that did not list the file just now. Such
-  --                 a table is saved as any other; the dashboard reads the file again once the card
-  --                 lists it with content (widgets/dashboard/runtime.lua).
+  --                 a table is saved as long as the card still has none; the dashboard reads the file again
+  --                 once the card lists it with content (widgets/dashboard/runtime.lua). A text instead of
+  --                 true: the unfinished file this table was read from, or that a save of it began
+  --                 to write (M.save below). A file that holds just that is no pilot's and is written over.
   if info.unread then
     prefs.loadError = "the file could not be read"
   elseif info.error and string.find(info.error, "CPU limit", 1, true) then
     prefs.loadError = info.error
+  elseif info.unsettled then
+    prefs.absentAtLoad = info.unsettled
   elseif not info.found and not info.legacy then
     prefs.absentAtLoad = true
   end
@@ -476,14 +480,23 @@ end
 
 -- Why `prefs` may not be written over the file at `path`, or nil where it may. The whole file is
 -- written, so settings that were not read from it would take the place of those it holds: M.load
--- marks them with `loadError`. Every other table is written as it always was.
+-- marks them with `loadError`. The same holds where none was found then and the card lists one now. Every other table is
+-- written as it always was.
 local function refusal(prefs, path)
-  if type(prefs) == "table" and prefs.loadError == nil then return nil end
+  if type(prefs) == "table" and prefs.loadError == nil then
+    if not prefs.absentAtLoad or not store:appeared(path, prefs.absentAtLoad) then return nil end
+    prefs.loadError = "listed by the card only after the settings were read"
+  end
   local L = _G.rfsuite and _G.rfsuite.Log
   if L and type(L.emitf) == "function" then
     L.emitf("rfsuite.preferences", "warn", "save refused for %s: its settings were not read", tostring(path))
   end
   return "unread"
+end
+
+--- Whether a save of `prefs` would be refused as "unread", for a caller that writes another file first.
+function M.unread(prefs)
+  return getStore() ~= nil and refusal(prefs, M.getPath()) ~= nil
 end
 
 --- Writes the radio-wide settings and tells the widgets that they changed. What is written is
@@ -499,13 +512,26 @@ function M.save(prefs)
   if why then return false, why, "refused" end
   ensureUserDir(path)
 
-  local ok, err, disposition = store:save(path, prefs)
+  -- The mark follows the card as the save goes, not behind it, since a pass can be stopped in between. Once the unfinished
+  -- file has taken its name, the settings read from it are the file's. From the opening of the temporary name on, what this
+  -- save writes there, whole, is its own.
+  local opts = nil
+  if prefs.absentAtLoad then
+    local body = store:serialize(prefs)
+    opts = { body = body, placed = function(name)
+      if name == "temporary" then
+        prefs.absentAtLoad = prefs.absentAtLoad and body
+      elseif prefs.absentAtLoad ~= true then
+        prefs.absentAtLoad = nil
+      end
+    end }
+  end
+  local ok, err, disposition = store:save(path, prefs, opts)
+  if ok then prefs.absentAtLoad = nil end
   if not ok then
     logD("Preferences.save: FAILED to write %s: %s", path, tostring(err))
     return false, err, disposition
   end
-  -- Written: the file is this table's now, and the dashboard has nothing to read again for it.
-  prefs.absentAtLoad = nil
 
   -- Signal the dashboard widget that preferences have changed via rotating
   -- sequence length in reload.req. Multi-reader safe, armed-safe, and independent

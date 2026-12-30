@@ -51,17 +51,18 @@ end
 --- `colors` are the color scheme's roles. The nodes go on the end of `children`.
 function M.append(children, x, y, w, h, title, lines, colors)
   local innerW, innerH = w - PADDING_X * 2, h - PADDING_Y * 2
-  local chosen, rows, rowH = nil, nil, 0
+  local chosen, rows, rowH, titleRows = nil, nil, 0, 0
   local list = fonts()
   for i = 1, #list do
     local font = list[i]
     local wrapped = {}
     local wide = wrap(title, innerW, font, wrapped)
+    local ofTitle = #wrapped
     for l = 1, #lines do wide = wrap(lines[l], innerW, font, wrapped) and wide end
     local _, fontH = lcd.sizeText("Ag", font)
     local height = fontH + ROW_GAP
     if wide and #wrapped * height <= innerH then
-      chosen, rows, rowH = font, wrapped, height
+      chosen, rows, rowH, titleRows = font, wrapped, height, ofTitle
       break
     end
   end
@@ -71,7 +72,7 @@ function M.append(children, x, y, w, h, title, lines, colors)
   for r = 1, #rows do
     children[#children + 1] = { type = "label", x = x + PADDING_X, y = y + PADDING_Y + (r - 1) * rowH,
       w = innerW, h = rowH, text = rows[r], font = chosen,
-      color = r == 1 and colors.accentInk or colors.text }
+      color = r <= titleRows and colors.accentInk or colors.text }
   end
   return #rows
 end
