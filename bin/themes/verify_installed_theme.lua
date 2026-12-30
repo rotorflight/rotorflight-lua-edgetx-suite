@@ -231,6 +231,20 @@ local function dashboardChecks()
   check(first._themeBase ~= USER and not string.find(firstText, "INSTALLED", 1, true) and id(first) == "urban_link", "its view in the widget goes with it", firstText)
   check(second._themeBase ~= USER and not shows("INSTALLED") and id(second) == "urban_link", "and on the other dashboard", texts())
 
+  -- The same where the shipped theme has no views in the widget and is one of boxes.
+  local views = with({
+    ["default/init.lua"] = 'return { name = "Default", preflight = "ground.lua", inflight = "flight.lua", views = { { id = "v", module = "view.lua", where = "zone", openWhen = function() return true end } } }',
+    ["default/view.lua"] = 'return { build = function(children) children[#children + 1] = { type = "label", x = 0, y = 0, text = "INSTALLED view" } end }',
+    ["default/ground.lua"] = string.format(SCENE, "ground"), ["default/flight.lua"] = 'error("no such thing", 0)', ["default/installed.json"] = "{}" })
+  newWorld(true, views)
+  w = newWidget({ theme_preflight = "system/default" })
+  viewed = settle(w, "preflight") and shows("INSTALLED view") and w._zoneViews ~= nil
+  fly()
+  settle(w, "inflight")
+  pass(w, 60)
+  check(viewed and w._themeBase ~= USER and w._zoneViews == nil and w._zoneView == nil and not shows("INSTALLED"), "a view in the widget goes also where the shipped theme has none",
+    tostring(viewed) .. " " .. tostring(w._zoneViews))
+
   -- An init.lua that fails or is stopped: no other file of the theme is run.
   for label, raised in pairs({ ["fails"] = "no such thing", ["is stopped"] = "CPU limit" }) do
     newWorld(true, with({ ["urban/init.lua"] = 'error("' .. raised .. '", 0)', ["urban/widget.lua"] = "_G.ranWidget = true\n" .. string.format(SCENE, "widget") }))
@@ -242,8 +256,9 @@ local function dashboardChecks()
   end
 
   -- A file that is stopped is asked for again, three times in all and each time in a call of its own, before the place goes back.
-  for _, file in ipairs({ "ground.lua", "init.lua" }) do
-    for stops, stays in pairs({ [2] = true, [3] = false }) do
+  -- Its init.lua is not, as full screen reads that as well.
+  for file, tries in pairs({ ["ground.lua"] = { [2] = true, [3] = false }, ["init.lua"] = { [1] = false } }) do
+    for stops, stays in pairs(tries) do
       newWorld(true, with({ ["urban/" .. file] = "_G.ran = _G.ran + 1 if _G.ran <= " .. stops .. ' then error("CPU limit", 0) end ' .. INSTALLED["urban/" .. file] }))
       _G.rfsuite.isCpuLimitError = function(err) return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil end
       _G.ran = 0
@@ -252,10 +267,10 @@ local function dashboardChecks()
       for _ = 1, 400 do
         local before = _G.ran
         pass(w)
-        most = math.max(most, _G.ran <= 3 and _G.ran - before or 0)
+        most = math.max(most, _G.ran <= stops and _G.ran - before or 0)
       end
       settle(w, "preflight")
-      check(shows("INSTALLED ground") == stays and w._themeShown == "system/urban" and most == 1 and (stays or _G.ran == 3),
+      check(shows("INSTALLED ground") == stays and w._themeShown == "system/urban" and most == 1 and (stays or _G.ran == stops),
         file .. " stopped " .. stops .. " times: " .. (stays and "the installed one stands" or "the shipped one"), most .. " " .. _G.ran .. " " .. tostring(w._themeShown))
     end
   end
@@ -420,10 +435,10 @@ if selfTest then
     { "dashboard", "the theme told the user path", API, '(user and not M.stands(name) and "user/" or "system/")', '(user and "user/" or "system/")' },
     { "dashboard", "a theme that does not load leaves Default", RUNTIME, "  if inPlace and not (again and utils.themeStopped) then\n", "  if false then\n" },
     { "dashboard", "the place given back at the first stop", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace then" },
-    { "dashboard", "a stopped init.lua taken for a broken one", RUNTIME, "if inPlace and initStopped then", "if false then" },
+    { "dashboard", "an init.lua asked for again", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace and not (again and (utils.themeStopped or not initTable)) then" },
     { "dashboard", "its files kept behind that", RUNTIME, "if _G.rfsuite.placesGiven ~= self._placesGiven then", "if false then" },
     { "dashboard", "the other dashboard left with it", RUNTIME, 'self._themeReloadPending = self._themeReloadPending or "preferences"\n      else', "else" },
-    { "dashboard", "the view in the widget kept", RUNTIME, " or self._zoneViewsGiven ~= _G.rfsuite.placesGiven then", " then" },
+    { "dashboard", "the view in the widget kept", RUNTIME, "if self._zoneViewsGiven ~= _G.rfsuite.placesGiven then", "if false then" },
     { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not inPlace then", "if true then" },
     { "dashboard", "noted as asked ahead of the asking", RUNTIME, "      for _, from in ipairs({ dashboard, modelDashboard }) do", "      themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard\n      for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "run by the theme's place and not by where it came from", RUNTIME, "local run = self._themeBase == SYSTEM_THEME_BASE", "local run = utils.themePlace(self._themeShown) == SYSTEM_THEME_BASE" },
