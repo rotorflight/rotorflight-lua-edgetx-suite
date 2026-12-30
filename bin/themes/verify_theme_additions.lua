@@ -450,7 +450,6 @@ local function zoneChecks()
   Stubs.sensors["2RSS"] = -47
   pass(w, 120)
   check(_G.built == built + 1 and shows("rss2=-47"), "built again where the page has another row", texts())
-  check(getmetatable(w._zoneViews.of).__mode == "v" and w._zoneViews.of[1] == w.theme, "the views hold their theme weakly")
   -- A flight that begins under it.
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 1, 4, 40, 1800
   check(settle(w, "inflight") and shows("snr=9"), "it goes on in flight", texts())
@@ -602,6 +601,20 @@ local function zoneChecks()
   pass(w, 40)
   check(held and w._themeShown == "system/default" and w._zoneViews.details == nil and w._zoneViews[1].pages == nil and w._snapshotSources == nil,
     "Default in a phase's place lets the page go", w._themeShown)
+  -- Another theme loaded while the widget is off the screen: neither the page nor its readings wait for the way back.
+  newWorld()
+  pageTheme(2, 'local page = ctx.page("link")')
+  w = newWidget("user/mine")
+  settle(w, "preflight")
+  _G.viewOpen = true
+  pass(w, 60)
+  held = w._zoneViews.details ~= nil and w._snapshotSources ~= nil
+  local views = w._zoneViews
+  w.preferences.dashboard = { theme_preflight = "system/default", standby_intro_seen = true }
+  w.theme, w.themePath = nil, nil
+  for _ = 1, 60 do Stubs.tick() w.background(w) end
+  check(held and w._themeShown == "system/default" and views.details == nil and views[1].pages == nil and w._snapshotSources == nil
+    and w._viewSourcesMemo == nil, "a theme loaded in the background lets them go", w._themeShown)
   -- A build that fails with the page in hand.
   _G.tile, _G.asked = nil, nil
   newWorld()
@@ -958,7 +971,7 @@ if selfTest then
     { "zone", "tries without an end", RUNTIME, "if job.pageTries < utils.PAGE_TRIES then return nil end", "if true then return nil end" },
     { "zone", "a fourth argument for every theme", RUNTIME, "  if ctx ~= nil then\n    ok, err", "  if true then\n    ok, err" },
     { "zone", "the page kept over a lost link", RUNTIME, "      utils.closeZoneView(self)\n      self._treeKind", "      self._zoneView = nil\n      self._treeKind" },
-    { "zone", "an old look kept", RUNTIME, "WEAK_VALUES), nil end\n  local view = entry.loaded", "WEAK_VALUES), list.details end\n  local view = entry.loaded" },
+    { "zone", "the page kept over a load of a theme", RUNTIME, "if self._zoneViews ~= nil then utils.dropZonePages(self) end", "" },
     { "zone", "the page kept in full screen", RUNTIME, "if self._zoneViews ~= nil and self._zoneViews.details ~= nil then utils.dropZonePages(self) end", "" },
     { "zone", "the page kept behind a build that fails", RUNTIME, "      entry.failed = true\n      utils.closeZoneView(self)", "      entry.failed = true\n      self._zoneView = nil" },
     { "zone", "the view's own sources read in the widget", RUNTIME, "if not inWidget then add(view) end", "add(view)" },
@@ -966,12 +979,11 @@ if selfTest then
     { "newer", "kept over another theme", RUNTIME, "    local newer = self._newerTheme\n    self._newerTheme = nil\n", "    local newer = self._newerTheme\n" },
     { "newer", "its file kept behind a flight", NOTICE, "elseif tile == nil and widget._newerTheme == nil and _G.rfsuite.clearModule then", "elseif false then" },
     { "newer", "its file read in each pass while it waits", NOTICE, "tile == nil and widget._newerTheme == nil and", "tile == nil and" },
-    { "zone", "the page kept under the waiting screen", RUNTIME, "          utils.dropZonePages(self)\n          self._viewSourcesMemo, self._snapshotSources = nil, nil\n", "" },
-    { "zone", "its readings read under the waiting screen", RUNTIME, "self._viewSourcesMemo, self._snapshotSources = nil, nil", "self._viewSourcesMemo = nil" },
+    { "zone", "the page kept under the waiting screen", RUNTIME, "          utils.dropZonePages(self)\n", "" },
+    { "zone", "its readings read on", RUNTIME, "if memo ~= nil and memo.inWidget then", "if false then" },
     { "newer", "its file read at each load", RUNTIME, "elseif told == nil or told[selectedTheme] ~= true then", "else" },
     { "settings", "a word of the suite's that it does not offer here", FORM, "for i = 1, #GlobalKeys.OPTIONS do taken[GlobalKeys.OPTIONS[i].value] = true end", "for i = 1, #GlobalKeys.THEME_OPTIONS do taken[GlobalKeys.THEME_OPTIONS[i].value] = true end" },
     { "zone", "every page kept that was asked for once", RUNTIME, "if entry.pages == nil or entry.pages[name] == nil then details.pages[name] = nil end", "" },
-    { "zone", "the page kept behind Default", RUNTIME, "if self._zoneView ~= nil then utils.closeZoneView(self) end", "" },
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
     { "held", "the menu's key without the held writes", "widgets/dashboard/fullscreen_menu.lua", '(state.writesHeld == true and "h" or "")', '""' },
     { "newer", "every theme taken for a newer one", API, "contract > CONTRACT", "contract > 0" },

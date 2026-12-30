@@ -1695,11 +1695,14 @@ function utils.buildThemeView(self, view, entry, nodes, ctx)
   return ok, err
 end
 
---- Lets go of what the view in the widget has of the suite's pages, their code as well: it is over, or full screen stands
---- in its place. A build of the view reads them again.
+--- Lets go of what the view in the widget has of the suite's pages: their code, and the readings that are taken for them.
+--- Called where the view is over, where another surface stands in its place, and with every load of a theme, on whatever pass
+--- that comes: the pages are the theme module's, whose look they were made with. A build of the view reads them again.
 function utils.dropZonePages(self)
   if self._zoneView ~= nil then self._zoneView.pages = nil end
   if self._zoneViews ~= nil then self._zoneViews.details = nil end
+  local memo = self._viewSourcesMemo
+  if memo ~= nil and memo.inWidget then self._viewSourcesMemo, self._snapshotSources = nil, nil end
 end
 
 function utils.closeZoneView(self)
@@ -1947,7 +1950,7 @@ local function viewSnapshotSources(self, entry, inWidget)
   end
   if not inWidget then add(view) end
   for i = 1, count do add(pages[i]) end
-  self._viewSourcesMemo = { view = view, base = base, pages = pages, list = list, txBattery = txBattery }
+  self._viewSourcesMemo = { view = view, base = base, pages = pages, list = list, txBattery = txBattery, inWidget = inWidget }
   return list
 end
 
@@ -4110,12 +4113,7 @@ local function zoneViewTick(self)
     end
     return
   end
-  if self.theme == nil then return end
-  if type(self.theme.build) ~= "function" then
-    -- Default in the place of a phase that did not load: its boxes show no view of the theme's.
-    if self._zoneView ~= nil then utils.closeZoneView(self) end
-    return
-  end
+  if self.theme == nil or type(self.theme.build) ~= "function" then return end
   local view = pickZoneView(self)
   if view ~= self._zoneView then
     if self._traceOn then
@@ -4190,9 +4188,6 @@ zoneViewFor = function(self)
   end
   local entry = self._zoneView
   if entry == nil then return nil end
-  -- What the pages read of the theme's look stands as long as the theme's module, as in full screen.
-  local list = self._zoneViews
-  if list.of == nil or list.of[1] ~= self.theme then list.of, list.details = setmetatable({ self.theme }, WEAK_VALUES), nil end
   local view = entry.loaded
   if view == nil then
     view = entry.load()
@@ -5597,6 +5592,7 @@ function Runtime.new(zone, options)
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
     self.theme, self.themeStateKey = module, stateKey
+    if self._zoneViews ~= nil then utils.dropZonePages(self) end
     if module ~= nil then self._startLoad = nil end
     -- A theme that says it shows a link lost in flight itself, with a module of its own that can: boxes cannot, and
     -- Default standing in for the theme has promised nothing.
@@ -6825,7 +6821,6 @@ function Runtime.new(zone, options)
         self._fullscreenBarControls = nil
         if self._zoneViews ~= nil and self._zoneViews.details ~= nil then
           utils.dropZonePages(self)
-          self._viewSourcesMemo, self._snapshotSources = nil, nil
         end
         if useStandby and not jobCapped(self, "standby") then
           self._job = { kind = "standby", step = standbyJobStep, fullscreen = fullscreenSplash, intro = intro }
