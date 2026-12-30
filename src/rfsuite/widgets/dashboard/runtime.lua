@@ -4056,6 +4056,9 @@ local function zoneViewTick(self)
   if self.theme == nil or type(self.theme.build) ~= "function" then return end
   local view = pickZoneView(self)
   if view ~= self._zoneView then
+    -- What it had of the suite's pages (`ctx.page`) goes with it, their code as well.
+    if self._zoneView ~= nil then self._zoneView.pages = nil end
+    self._zoneViews.details = nil
     self._zoneView = view
     self._zoneViewKey = nil
     self.built = false
@@ -6881,6 +6884,7 @@ function Runtime.new(zone, options)
       -- Ahead of the list: a pass stopped behind it has the next tick look.
       self._txBatteryOn = true
       self._snapshotSources = viewSources
+      if viewSources == nil then self._viewSourcesMemo = nil end
       utils.readTxBattery(self, nowSeconds())
     end
 

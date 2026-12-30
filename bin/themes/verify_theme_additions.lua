@@ -434,6 +434,10 @@ local function zoneChecks()
   _G.viewOpen = false
   pass(w, 60)
   check(shows("the scene") and w._snapshotSources == nil and w.state.derived.RSNR == nil, "closed, nothing is read for it any more")
+  check(w._zoneViews.details == nil and w._zoneViews[1].pages == nil and w._viewSourcesMemo == nil, "and nothing of the page is kept")
+  _G.viewOpen = true
+  pass(w, 60)
+  check(shows("snr=9"), "opened again, it is there again", texts())
 
   -- Whatever a view does with the ctx, the widget stands.
   for head, right in pairs({
@@ -703,6 +707,7 @@ if selfTest then
     { "zone", "the build that ends taken for a fault", RUNTIME, "if entry.again and (ok or not isCpuLimitError(err)) then return false end\n      if ok then", "if ok then" },
     { "zone", "the page's readings not read", RUNTIME, "if zoneView ~= nil and zoneView.pages ~= nil then viewSources", "if false then viewSources" },
     { "zone", "the page's key not asked", RUNTIME, "if entry.pages ~= nil then return viewsModule().viewKey(self, entry, entry.id) end", 'if entry.pages ~= nil then return "" end' },
+    { "zone", "the page kept behind the view", RUNTIME, "    self._zoneViews.details = nil\n", "" },
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
     { "held", "the menu's key without the held writes", "widgets/dashboard/fullscreen_menu.lua", '(state.writesHeld == true and "h" or "")', '""' },
     { "newer", "every theme taken for a newer one", API, "contract > CONTRACT", "contract > 0" },
