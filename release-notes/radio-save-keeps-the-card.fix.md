@@ -1,0 +1,1 @@
+- **A moment's SD card fault no longer puts the defaults, or values the pilot has discarded, into the radio's settings file (`lib/preferences`, `settings`)**
