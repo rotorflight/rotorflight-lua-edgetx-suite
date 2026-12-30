@@ -53,9 +53,12 @@ function M.new(bus, family, status)
   local s = { family = family, bus = bus }
   function s:observe(signature)
     local verdict = status.decode(signature)
-    if verdict and verdict.transient and (self.changes or self.lastChanges) and not self.restart then
-      self.changes, self.restart = self.changes or self.lastChanges, true
-      return true
+    if verdict and verdict.transient and (self.changes or self.lastChanges) then
+      local new = not self.restart
+      -- Counted, also while one stands: a verdict closes only what was asked for before it.
+      self.asked = (self.asked or 0) + 1
+      self.changes, self.restart = self.changes or self.lastChanges, self.asked
+      return new or nil
     end
   end
   local function reading(after)
@@ -73,20 +76,20 @@ function M.new(bus, family, status)
   local function verifying(after, restarted)
     -- Judged once, and by what was written when it was asked for, or was found to be still open since: that goes with the
     -- verdict, and the caller may hand the same answer in again.
-    local verdict, changes = nil, s.changes
+    local verdict, changes, asked = nil, s.changes, nil
     return reading(function(block, err)
       if verdict == nil then
-        changes = changes or s.changes or {}
+        changes, asked = changes or s.changes or {}, s.restart
         local judged = s.restart and not restarted and "restart" or err
           or not M.matches(block, changes) and (restarted and "not_written" or "mismatch") or false
-        -- Behind the battery cycle the ESC would hold it: waiting on would never end. What was sent stays noted (lastChanges),
-        -- because the ESC may still ask for its restart.
-        if judged == "not_written" or not judged then s.changes, s.restart = nil, nil end
         verdict = judged
       end
-      -- Closed above, so a restart that is noted here was asked for since.
-      local again = s.restart and (not verdict or verdict == "not_written")
-      after(block, again and "restart" or verdict or nil)
+      -- Behind the battery cycle the ESC would hold it: waiting on would never end. What was sent stays noted (lastChanges),
+      -- because the ESC may still ask for its restart. Closed behind the verdict, however often: a request that came since is
+      -- another one and stays.
+      local closed = not verdict or verdict == "not_written"
+      if closed and (not s.restart or s.restart == asked) then s.changes, s.restart = nil, nil end
+      after(block, closed and s.restart and "restart" or verdict or nil)
     end)
   end
   function s:verify(after, restarted)

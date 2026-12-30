@@ -278,6 +278,25 @@ local function readTelemetryValue(name, now)
   return nil, now
 end
 
+--- Whether the radio's telemetry stream has ended since the MSP runtime looked at the link in this pass.
+--
+-- From that moment on EdgeTX answers getValue() with 0 for every sensor, and getRSSI() on the same condition
+-- (radio/src/lua/api_general.cpp, TELEMETRY_STREAMING). A reader that keeps its last figure would keep that 0, and the
+-- dashboard reads nothing more in flight once a pass has found the link down. So such a 0 is no answer (readValue).
+-- A pass that starts without a link reads its zeros as ever.
+--
+-- `rfsuite.streamGone` says for the rest of the pass that a reading was refused for this. A reader that keeps something
+-- worked out from its readings asks it where one of them gave no answer, which costs a sensor the radio does not have
+-- no look at the link.
+function Sensors.streamEnded()
+  local root = _G.rfsuite
+  if root.linkInPass ~= true or getRSSI == nil or getRSSI() ~= 0 then return false end
+  root.streamGone = true
+  return true
+end
+
+local streamEnded = Sensors.streamEnded
+
 -- Whether the radio is still receiving this sensor -- asked before a path is adopted, whatever
 -- the value. getValue() cannot answer it: it hands back the last value of a sensor that has
 -- stopped arriving, and 0 for one never received since the model was loaded or while the link
@@ -306,7 +325,8 @@ end
 --
 -- A name with a trailing "+" or "-" is the session maximum or minimum the radio keeps for that
 -- sensor. The radio reports the base sensor's state for it, but an extreme stays a valid figure
--- after the sensor has stopped, so for those only "has it arrived" is asked.
+-- after the sensor has stopped, so for those only "has it arrived" is asked, and that the stream has
+-- not ended in this pass, since the value beside it may be the 0 from behind that.
 --
 -- The second result says that the radio HAS the row and it is not current -- it arrived once and
 -- has stopped, or the link is down -- as opposed to a row never received. The search uses it to
@@ -330,7 +350,7 @@ local function telemetryValueIsLive(name)
   if value == nil then return false end
   if current ~= false then return true end
   local last = string.sub(name, -1)
-  if last == "+" or last == "-" then return true end
+  if last == "+" or last == "-" then return not streamEnded(), true end
   return false, true
 end
 
@@ -759,6 +779,13 @@ function Sensors.passBegins()
   if clock then passMarkUntil = clock() / 100 + PASS_MARK_SECONDS end
 end
 
+--- The marked pass goes on: its mark counts for PASS_MARK_SECONDS from here again, and nothing is granted anew. For work of
+-- unknown length inside a pass, said right behind it and before the next read: a full memory collection costs no
+-- instructions, but on a radio it can take longer than a mark counts, and the reads behind it would be back on the clock key.
+function Sensors.passGoesOn()
+  if passMarkUntil >= 0 and getTime then passMarkUntil = getTime() / 100 + PASS_MARK_SECONDS end
+end
+
 local readValue
 -- The one source whose next first search is exempt from FIRST_SEARCHES_PER_PASS: set by
 -- Sensors.getValue for the arming state's fallback word right before that read, taken by the
@@ -1040,6 +1067,7 @@ readValue = function(source)
     end
 
     local val, readAt = readTelemetryValue(activePath, now)
+    if val == 0 and streamEnded() then return nil end
     if type(val) == "number" then
       -- The steady read path: every source on every read. The line is said once per source, so
       -- the key is checked before the text is built -- building it only to have debugLog drop it

@@ -284,6 +284,9 @@ function Queue.new(common, opts)
   self.currentMessageStartTime = nil
   self.lastTimeCommandSent = nil
 
+  -- Writes dropped or given up so far: they are out of the queue and did not arrive, as far as it knows.
+  self.writesLost = 0
+
   self.retryCount = 0
   -- Replies handed to a processReply so far, from the board, the cache or the simulator alike. A host that keeps
   -- other heavy work out of the call that takes one compares it before and after its turns (Runtime.passNews).
@@ -429,9 +432,18 @@ local function drop(self, keep, reason, whole)
     local msg = self.queue.data[i]
     if msg and keep(msg) then qpush(kept, msg) elseif msg then dropped[#dropped + 1] = msg end
   end
-  for i = 1, #dropped do owed[#owed + 1] = { msg = dropped[i], reason = reason } end
+  local lost, now = 0, self.linkNow and self.linkNow() or nil
+  for i = 1, #dropped do
+    owed[#owed + 1] = { msg = dropped[i], reason = reason }
+    -- One meant for another flight controller than the one that answers now is nothing its pilot has to mend. Where either
+    -- of the two gave no id, it can be the very same.
+    local meant = dropped[i].__for
+    local other = reason == "withheld" and meant and meant.id ~= nil and now and now.id ~= nil
+    if isWriteMessage(dropped[i]) and not other then lost = lost + 1 end
+  end
   -- One assignment, with the old queue untouched until then.
   self.queue = kept
+  self.writesLost = self.writesLost + lost
   finishDrop(self)
   if whole then self._nextMessageAt = 0 end
   -- The chunks of an abandoned message go with it, or the next message would send what is left of them.
@@ -524,6 +536,16 @@ function Queue:holds(msg)
   end
   for _, entry in ipairs(q.owed or EMPTY_PAYLOAD) do
     if entry.msg == msg then return true end
+  end
+  return false
+end
+
+--- Is there a write that is still to be sent or answered?
+function Queue:holdsWrite()
+  if isWriteMessage(self.currentMessage) then return true end
+  local q = self.queue
+  for i = q.first, q.last do
+    if isWriteMessage(q.data[i]) then return true end
   end
   return false
 end
@@ -801,6 +823,7 @@ function Queue:processQueue(now)
       self.lastTimeCommandSent = now
       self.retryCount = self.retryCount + 1
       msg.__retryCount = self.retryCount
+      msg.__sentAt = now -- answered at once: a save goes by how old an answer is
       msg.buf = simBuf
       -- The third source, and it is tagged for the same reason `cache` is. This buffer is the
       -- api module's own simulatorResponse constant, or the empty reply of a write that has none:
@@ -920,9 +943,10 @@ function Queue:processQueue(now)
     -- its sends, not on what the transport took); the next message's flush sends them, as it always
     -- has -- a repeat of a frame that already went out. A message that asks for it
     -- (`dropLeftoverOnComplete`: a send that must not go out later than its own sendIf check) has
-    -- them dropped here instead.
+    -- them dropped here instead, and `__dropped` tells its handler: the answer may be that to an older request.
     if msg.dropLeftoverOnComplete == true and self.common and type(self.common.txPending) == "function"
       and self.common.txPending() and self.common.clearTxBuf then
+      msg.__dropped = true
       self.common.clearTxBuf()
     end
     msg.buf = buf
@@ -1103,6 +1127,8 @@ function Queue:processQueue(now)
     -- has just been called above -- so a single unanswered command took down work belonging to
     -- callers that had nothing to do with it. The transmit buffer is still cleared, because the
     -- chunks of a message being abandoned must not be left for the next.
+    -- Not where its answer had come and only the handling was stopped, nor where its owner reads the value back.
+    if isWriteMessage(msg) and msg.buf == nil and not msg.readBack then self.writesLost = self.writesLost + 1 end
     self.currentMessage = nil
     self.currentMessageStartTime = nil
     self.lastTimeCommandSent = nil

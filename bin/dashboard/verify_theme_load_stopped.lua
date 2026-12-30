@@ -181,7 +181,7 @@ do
       local chunk = type(file) == "string" and loadScript("/SCRIPTS/RFSUITE/core/widgets/dashboard/themes/" .. name .. "/" .. file, "t")
       local module = chunk and chunk()
       local boxes = type(module) == "table" and module.boxes
-      if type(boxes) == "function" then boxes = boxes({ w = 800, h = 458 }, {}) end
+      if type(boxes) == "function" then boxes = boxes({ w = 800, h = 458 }, { fuelLevels = { low = 30, critical = 15 } }) end
       for _, box in ipairs(type(boxes) == "table" and boxes or {}) do
         local id = Fields.boxId(box)
         for _, kind in ipairs(id and Fields.catalogue(box) or {}) do

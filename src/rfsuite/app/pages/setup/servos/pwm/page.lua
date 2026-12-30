@@ -141,7 +141,7 @@ function M.build(ctx)
   -- first control does after every rebuild, and the rotary reaches the others), and one holding
   -- the focus keeps EXIT from the tool, so the page could not be left until the rotary was turned.
   local locked = overrideActive()
-  if locked then
+  if locked and ui.override:confirmed() then
     title = title .. " *"
   end
 
@@ -512,6 +512,11 @@ function M.onClose()
   Servos = nil
   Common = nil
   t = nil
+end
+
+-- Asked before the page is left (ui/home.lua): true while an edit here is not saved.
+function M.hasUnsavedChanges()
+  return ui.dirty == true
 end
 
 return M

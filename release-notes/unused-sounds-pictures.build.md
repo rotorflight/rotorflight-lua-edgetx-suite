@@ -1,1 +1,0 @@
-- **The packages are smaller: sounds and pictures that the suite does not use are gone (`bin/package`)**

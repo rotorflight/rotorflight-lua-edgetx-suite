@@ -483,7 +483,7 @@ end
 
 --- Ask for the tool to be opened. The work is done by the next pass of the widget, not by the
 --- press: a press arrives in the middle of a pass whose budget is already partly spent. Refused
---- while the model is armed.
+--- while the model is armed, or was when the dashboard last had a reading.
 --
 -- `landing`, where given, is the menuId of the page the tool opens on instead of its menu
 -- (`init({ hosted = true, landing = ... })` in ui/home.lua); the back key there closes the tool.
@@ -492,7 +492,10 @@ end
 function M.request(widget, landing, visit)
   if widget._toolHost ~= nil then return false end
   if _G.rfsuite.logSteps then hostStep("tool asked for, landing " .. tostring(landing)) end
-  if modelArmed() then
+  -- Armed by the reading of this moment, or by what the dashboard shows: a reading that is missing -- the
+  -- link gone, the arm sensors silent -- is no disarm, and the dashboard keeps its last one meanwhile.
+  local state = widget.state
+  if state and state.armed == true or modelArmed() then
     hostLog("tool not opened: the model is armed", "warn")
     return false
   end

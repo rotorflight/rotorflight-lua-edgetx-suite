@@ -32,6 +32,8 @@
 --             widget's own decoder publishes in the middle of the call, behind the MSP runtime's look at it, also
 --             where that call has taken in an MSP answer;
 --   flight    armed, a read that is due is never put off;
+--   landing   behind a flight that went on over a lost link the disarm has the board asked anew who it is: that call takes the
+--             disarm with the landing voltage and does not read. The read comes behind the call of the disarm's flight log, which is the next one;
 --   record    the flight record takes a sample every half second, or one per call where calls are further apart;
 --   smart     SmartFuel goes on being woken.
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
@@ -78,12 +80,12 @@ local function check(ok, label, detail)
 end
 
 local function apiFiles()
-  local pipe = assert(io.popen("ls -1 " .. API_DIR .. " 2>/dev/null"))
+  local pipe = assert(io.popen('ls -1 "' .. API_DIR .. '"'))
   local names = {}
   for name in pipe:lines() do
     if string.match(name, "%.lua$") then names[#names + 1] = name end
   end
-  pipe:close()
+  assert(pipe:close(), "the folder of the MSP readers could not be listed: " .. API_DIR)
   table.sort(names)
   return names
 end
@@ -378,6 +380,57 @@ for _, gap in ipairs(GAPS) do
   check(samples > 0 and missed == 0, "record -- the flight record misses no sample: " .. tag,
     string.format("%d samples, %d calls too late", samples, missed))
   check(smarts >= reads // 4, "smart -- SmartFuel goes on being woken: " .. tag, string.format("%d wakes, %d reads", smarts, reads))
+end
+
+-- The disarm behind a flight that went on over a lost link, at each place of the read's clock.
+for _, gap in ipairs(GAPS) do
+  local ends, reads, late, taken, behind, volts, told = 0, 0, 0, 0, 0, 0, 0
+  for place = 0, 5 do
+    local world = newWorld(gap)
+    local value = _G.getValue
+    _G.getValue = function(name) if Stubs.sensors[name] ~= nil and not world.up then return 0 end return value(name) end
+    _G.getSourceValue = function(name) if Stubs.sensors[name] ~= nil then return Stubs.sensors[name], world.up, world.up end end
+    world.up = true
+    for _ = 1, 9000 // gap do step(world); if stands(world) then break end end
+    for _ = 1, 300 // gap do step(world) end
+    Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 1, 4, 40
+    for _ = 1, 300 // gap + 2 do step(world) end
+    world.up = false
+    for _ = 1, 100 // gap + 2 do step(world) end
+    world.up = true
+    for _ = 1, 2000 // gap + place do step(world) end
+    local state = world.Msp.getState()
+    if state.identityRestored == true then
+      Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 0, 0, 0
+      Stubs.sensors["Vbat"] = 21.3
+      local at = world.call
+      for _ = 1, 600 // gap + 2 do
+        local r = step(world)
+        if state.identityRestored ~= true then
+          ends = ends + 1
+          if r.read then reads = reads + 1 end
+          if world.widget.state.armed == false then taken = taken + 1 end
+          if r.due then
+            behind = behind + 1
+            if world.widget.state.lastFlightEndingVoltage == 21.3 then volts = volts + 1 end
+            local flightLog, read = step(world), step(world).read
+            if flightLog.read or not read then late = late + 1 end
+          end
+          break
+        end
+      end
+      for _ = 1, 600 // gap + 6 do if world.disarmHeard then break end step(world) end
+      told = math.max(told, world.disarmHeard and world.disarmHeard - at or 999)
+    end
+    world.restore()
+  end
+  local tag = string.format("%.2f s apart", gap / 100)
+  check(ends == 6 and behind >= 1, "landing -- the identity kept through the flight ends, also where the read is due (control): " .. tag, ends .. ", " .. behind)
+  check(reads == 0, "landing -- the call that ends it does not read: " .. tag, reads .. " calls")
+  check(taken == ends, "landing -- and takes the disarm: " .. tag, taken .. " of " .. ends)
+  check(volts == behind, "landing -- with the voltage of that moment: " .. tag, volts .. " of " .. behind)
+  check(told <= (gap >= 50 and 1 or math.ceil(50 / gap) + 1), "landing -- the announcements see it in time: " .. tag, told .. " calls")
+  check(late == 0, "landing -- the read comes behind the call of the flight log: " .. tag, late .. " later")
 end
 
 Stubs.releaseCard()

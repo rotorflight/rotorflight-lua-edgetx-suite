@@ -1,5 +1,6 @@
 -- The real Modes and Adjustments pages with scripted MSP replies and channels the test moves: `channels` is
 -- the mixer's value in the radio, `h.received` what the flight controller gets, in microseconds. Used by the tests of both pages; run from the repository root.
+local MARKERS = { [61] = true, [50] = true, [40] = true, [96] = true, [109] = true }
 local SET_MODE, SET_ADJUSTMENT, EEPROM, BOXIDS, RC = 35, 53, 250, 119, 105
 local readerWorld = dofile("bin/settings_core/reader_world.lua")
 local channels, ticks
@@ -85,7 +86,7 @@ local function open(pagePath, apiVersion, replies)
   local lastResult
 
   local function ctx()
-    return { children = {}, x = 0, y = 0, w = 780, h = 400, armed = mspState.lastArmed, requestRebuild = function() h.wanted = true end,
+    return { children = {}, x = 0, y = 0, w = h.width or 780, h = 400, i18n = h.i18n, armed = mspState.lastArmed, requestRebuild = function() h.wanted = true end,
       reportSave = function(report) h.reports[#h.reports + 1] = report end }
   end
   -- The instruction limit stops a pass anywhere; the host goes on with the next one.
@@ -129,9 +130,19 @@ local function open(pagePath, apiVersion, replies)
       queue.at = queue.at + 1
       return true
     end
+    entry.__sentAt = ticks / 100 -- as the queue notes it
     local bytes = {}
-    h.order[#h.order + 1] = entry.command
-    if entry.command == RC then
+    -- The block around a save and the looks at it are bin/msp/verify_arming_block.lua's; the order here is of the values.
+    -- So is the save's own marker question in front of the first look (Runtime.nextMarker).
+    local marker = MARKERS[entry.command] and string.find(tostring(entry.client), "^save:") ~= nil
+    if entry.command ~= 99 and entry.command ~= 101 and not marker then h.order[#h.order + 1] = entry.command end
+    if entry.command == 99 then h.blocked = entry.payload[1] == 1 end -- the block against arming, told by MSP_STATUS
+    if entry.command == 101 then
+      for i = 1, 30 do bytes[i] = 0 end
+      bytes[20] = h.blocked and 1 or 0
+    elseif entry.command == 99 then
+      bytes = {}
+    elseif entry.command == RC then
       h.asked = (h.asked or 0) + 1
       for i = 1, #h.received do bytes[i * 2 - 1], bytes[i * 2] = h.received[i] & 255, h.received[i] >> 8 end
     elseif entry.command == EEPROM then
@@ -156,6 +167,12 @@ local function open(pagePath, apiVersion, replies)
     queue.at = queue.at + 1
     dispatch()
     return true
+  end
+  -- The next message goes out now, and is answered later.
+  function h.send()
+    local entry = queue.entries[queue.at]
+    assert(entry.sendIf(entry), "the message in front may not go out")
+    entry.sendIf = nil
   end
   -- An answer that was under way when the save was given up: the message itself is out already.
   function h.lateAnswer()
@@ -182,7 +199,7 @@ local function open(pagePath, apiVersion, replies)
   end
   function h.run()
     for _ = 1, 6 do
-      while queue.entries[queue.at] and not (h.held and queue.entries[queue.at].isWrite) do
+      while queue.entries[queue.at] and not (h.held and queue.entries[queue.at].isWrite and queue.entries[queue.at].command ~= 99) do
         if not h.answer() then break end
       end
       ticks = ticks + 20
@@ -324,6 +341,6 @@ local function openAdjustments(slots, apiVersion)
   return h
 end
 
-return { MODES = MODES, openModes = openModes, openAdjustments = openAdjustments, STOP = STOP,
+return { MODES = MODES, Controls = Controls, openModes = openModes, openAdjustments = openAdjustments, STOP = STOP,
   SET_MODE = SET_MODE, SET_ADJUSTMENT = SET_ADJUSTMENT, EEPROM = EEPROM, BOXIDS = BOXIDS, RC = RC,
   setTicks = function(value) ticks = value end }

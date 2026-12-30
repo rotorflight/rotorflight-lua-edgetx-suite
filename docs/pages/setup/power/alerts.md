@@ -67,4 +67,4 @@ controller answers. While the tool reads the model as armed, *Setup* is locked a
   settings these alerts use
 - [Power preferences](preferences.md) — the other per-machine power settings kept in the same file
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*

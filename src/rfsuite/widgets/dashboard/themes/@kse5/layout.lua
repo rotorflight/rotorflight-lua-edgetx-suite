@@ -125,8 +125,8 @@ local function boxesFor(phase, state)
       source = "smartfuel", unit = "%", transform = "floor", min = 0, max = 100,
       title = "@i18n(widgets.dashboard.battery):upper()@",
       thresholds = {
-        { value = 25, fillcolor = C.CRIT, textcolor = C.TEXT },
-        { value = 45, fillcolor = C.WARN, textcolor = C.TEXT },
+        { value = state.fuelLevels.critical, fillcolor = C.CRIT, textcolor = C.TEXT },
+        { value = state.fuelLevels.low, fillcolor = C.WARN, textcolor = C.TEXT },
         { value = 100000, fillcolor = C.OK, textcolor = C.TEXT },
       },
     }
@@ -168,7 +168,7 @@ local function boxesFor(phase, state)
     return readout(col, row, colspan, rowspan, {
       type = "text", subtype = "governor",
       title = "@i18n(widgets.dashboard.governor):upper()@",
-      valuealign = valuealign, warningcolor = C.CRIT, activecolor = C.OK,
+      valuealign = valuealign, warningcolor = C.CRIT, activecolor = C.OK, lostsignalcolor = C.CRIT,
     }, 9, 3)
   end
 

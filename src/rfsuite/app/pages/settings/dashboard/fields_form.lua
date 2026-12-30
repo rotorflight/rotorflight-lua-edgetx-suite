@@ -92,8 +92,8 @@ local function phaseBoxes(folder, file, config)
   local boxes = module.boxes
   if type(boxes) == "function" then
     local built
-    local scheme, units = ThemeApi.choices(_G.rfsuite.preferences)
-    ok, built = pcall(boxes, nil, { themeConfig = config or {}, scheme = scheme, units = units })
+    local scheme, units, fuelLevels = ThemeApi.choices(_G.rfsuite.preferences)
+    ok, built = pcall(boxes, nil, { themeConfig = config or {}, scheme = scheme, units = units, fuelLevels = fuelLevels })
     if not ok then raiseLimitStop(built) end
     boxes = ok and built or nil
   end

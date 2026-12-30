@@ -1,1 +1,0 @@
-- **The dashboard no longer stays empty after switching on when many theme settings are stored (`widgets/dashboard`)**

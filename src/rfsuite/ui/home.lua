@@ -318,6 +318,7 @@ local SAVE_TEXT = {
   reading_back = "@i18n(app.save.reading_back)@",
   saved_title  = "@i18n(app.save.saved_title)@",
   dismiss      = "@i18n(app.save.dismiss)@",
+  still_blocked = "@i18n(app.save.still_blocked)@",
   done_message = "@i18n(app.save.done_message)@",
   applied_title = "@i18n(app.save.applied_title)@",
   applied_message = "@i18n(app.save.applied_message)@",
@@ -551,26 +552,6 @@ local function roundInt(value, fallback)
     return fallback
   end
   return math.floor(value + 0.5)
-end
-
-local function normalizeCellVoltage(value, fallback)
-  local v = tonumber(value)
-  if type(v) ~= "number" or v <= 0 then
-    return fallback
-  end
-  -- Accept the encodings the battery config is stored in:
-  -- volts (4.2), decivolts (42), centivolts (420), millivolts (4200).
-  if v >= 1000 then
-    v = v / 1000
-  elseif v >= 100 then
-    v = v / 100
-  elseif v > 10 then
-    v = v / 10
-  end
-  if v <= 0 then
-    return fallback
-  end
-  return v
 end
 
 local function readFirstSensorNumber(names, fallback)
@@ -1049,7 +1030,8 @@ local function releasePages()
   end
   if PageRegistry and type(PageRegistry.releaseAll) == "function" then
     logToFile("Releasing all pages in registry.")
-    pcall(PageRegistry.releaseAll, buildPageContext())
+    -- Stopped beside a page's close hook (the instruction limit, raised once in a pass): called again for what is left.
+    if not pcall(PageRegistry.releaseAll, buildPageContext()) then pcall(PageRegistry.releaseAll, buildPageContext()) end
   elseif state.activePageMenuId and PageRegistry and type(PageRegistry.release) == "function" then
     logToFile("Releasing active page: " .. tostring(state.activePageMenuId))
     pcall(PageRegistry.release, state.activePageMenuId, buildPageContext())
@@ -1190,6 +1172,8 @@ local function syncActivePageModule()
     -- page's own release code, and a raise in it would take the menu transition down with it --
     -- leaving the tool gone on the way to a page that had nothing wrong with it.
     local okRelease, errRelease = pcall(PageRegistry.release, state.activePageMenuId, buildPageContext())
+    -- Stopped beside the page's close hook, as in releasePages.
+    if not okRelease then okRelease = pcall(PageRegistry.release, state.activePageMenuId, buildPageContext()) end
     if not okRelease then
       reportHookCrash("PageRegistry.release", state.activePageMenuId, errRelease)
     end
@@ -3446,6 +3430,10 @@ local function buildScene()
             message = radio .. " " .. message
           end
         end
+        -- In front of a failure's own text: a narrow screen shows three lines of the two (ui/loading_overlay.lua).
+        if result.stillBlocked then
+          message = result.saved and message .. "\n" .. SAVE_TEXT.still_blocked or SAVE_TEXT.still_blocked .. "\n" .. message
+        end
       end
       if not actions and saveProgress.dismissible then
         action = {
@@ -4256,6 +4244,8 @@ function M.init(opts)
   state.pendingPageOpen = nil
   state.isClosing = false
   state.closeTicks = nil
+  state.closeSendSince, state.closeSaidAt, state.closeLost, state.closeSave = nil, nil, nil, nil
+  state.closeReleaseSince, state.closeReleaseCut = nil, nil
   state.closeMemStart = nil
   state.mspLastTick = 0
   state.fblConnected = false
@@ -4466,6 +4456,63 @@ local function isBackEvent(ev)
   return isGeneratedBackEvent(ev)
 end
 
+-- The screen the tool closes behind: one text on an empty panel. No page is left to show anything on.
+function M.drawClosing(text)
+  if not (lvgl and lvgl.clear) then return end
+  lvgl.clear()
+  state.rootDrawn = nil
+  lvgl.build({
+    {
+      type = "rectangle",
+      x = 0, y = 0, w = LCD_W or 320, h = LCD_H or 240,
+      color = Palette.panel,
+      filled = true
+    },
+    {
+      type = "label",
+      x = 0, y = (LCD_H or 240) / 2 - 10, w = LCD_W or 320,
+      text = text,
+      color = Palette.panelText,
+      align = CENTER,
+      font = MIDSIZE
+    }
+  })
+end
+
+function M.sayNotSent(now)
+  state.closeSaidAt = now
+  logf("warn", "closing: not everything arrived, the pilot is told")
+  M.drawClosing(state.i18n and state.i18n.t and state.i18n.t("app.closing_not_sent")
+    or "Not everything reached the flight controller.\nSwitch it off and on before you fly.")
+end
+
+-- Is the tool to stay behind its closing screen for one more pass? What the pages put in as they were let go -- an override's
+-- release, a value taken back -- is sent by nobody once the tool is gone: its queue ends with it. So it waits for the writes and a running save, not
+-- for other reads, five seconds at most, and says for three more when they did not all arrive: those still waiting then, and those the
+-- queue threw away meanwhile, with a lost link or without an answer. Opened from the dashboard the queue goes on without the tool.
+-- Armed, the queue is emptied and nothing is said: the pilot is flying.
+function M.closeHeld(event)
+  local queue = not state.hosted and MspRuntime and MspRuntime.getState().queue
+  if not queue or isModelArmed() then return false end
+  local now = getTime and getTime() or 0
+  if state.closeSaidAt then
+    -- A key ends it, but not in the first second: that one was pressed or let go before there was anything to read.
+    local stood = now - state.closeSaidAt
+    return stood <= 300 and (stood < 100 or event == nil or event == 0)
+  end
+  -- A save sends its next write when the one before it is answered or read back, so between two of them the queue holds none.
+  local save = state.closeSave
+  local waiting = queue:holdsWrite() or save and SavePipeline.stillSending() == save
+  local failed = save and SavePipeline.leftUndone(save)
+  if not waiting and not failed and queue.writesLost <= (state.closeLost or 0) then return false end
+  if not state.closeSendSince then
+    state.closeSendSince = now
+    logf("info", "closing: waiting for writes that are not out yet")
+  end
+  if not waiting or now - state.closeSendSince > 500 then M.sayNotSent(now) end
+  return true
+end
+
 function M.run(event, touchState)
   if lvgl == nil then
     lcd.drawText(10, 10, "LVGL support required (EdgeTX 2.11+)", WHITE)
@@ -4509,6 +4556,7 @@ function M.run(event, touchState)
         state.leavePromptVisible = false
         state.leavePromptAnswers = nil
         -- Clear MSP queue to abort any pending MSP operations immediately
+        if SavePipeline then SavePipeline.noteArmed() end
         ensureMspRuntime()
         if MspRuntime and type(MspRuntime.getState) == "function" then
           local mspState = MspRuntime.getState()
@@ -4567,32 +4615,16 @@ function M.run(event, touchState)
         state.pendingLayoutMenuId = nil
         -- Tick 0: ONLY build the UI overlay. Do NOT do any cleanup or GC yet.
         -- This ensures the Lua VM yields immediately and EdgeTX can draw the screen.
-        if lvgl and lvgl.clear then
-          lvgl.clear()
-          state.rootDrawn = nil
-          local tr = state.i18n and state.i18n.t and state.i18n.t("app.closing_rfsuite") or "Closing RFSuite..."
-          lvgl.build({
-            {
-              type = "rectangle",
-              x = 0, y = 0, w = LCD_W or 320, h = LCD_H or 240,
-              color = Palette.panel,
-              filled = true
-            },
-            {
-              type = "label",
-              x = 0, y = (LCD_H or 240) / 2 - 10, w = LCD_W or 320,
-              text = tr,
-              color = Palette.panelText,
-              align = CENTER,
-              font = MIDSIZE
-            }
-          })
-        end
+        M.drawClosing(state.i18n and state.i18n.t and state.i18n.t("app.closing_rfsuite") or "Closing RFSuite...")
         -- Only once the page's controls are gone: the next tick releases the page, and a pass stopped
         -- before the clear would leave them on the screen over it. It is made again instead.
         state.closeTicks = 0
         return 0 -- Yield to OS immediately
       end
+
+      -- The event runtime is not woken any more, and with it goes the decoder of the arming flags. Without them a craft
+      -- armed from here on still reads as disarmed, and what is left in the queue goes out to it.
+      if Events and type(Events.readArming) == "function" then Events.readArming() end
       
       -- Closed from outside right behind the press of Save: the page is still there, so the save is brought on its way first.
       -- Its question has bounds of its own; past this one, or armed, it ends and the notice says so at the next opening.
@@ -4609,7 +4641,7 @@ function M.run(event, touchState)
           end
           return 0
         end
-        SavePipeline.endUnsent(state.pendingSaveAction ~= nil)
+        SavePipeline.endUnsent(state.pendingSaveAction ~= nil, isModelArmed())
       end
 
       if state.closeTicks == 0 then
@@ -4630,6 +4662,10 @@ function M.run(event, touchState)
         -- Release all pages in the registry (queues override/rollback resets). Its writes stay --
         -- the shutdown ticks below are there to get exactly those out.
         releasePages()
+        -- What a page threw away itself as it closed is not lost.
+        local queue = MspRuntime and MspRuntime.getState().queue
+        state.closeLost = queue and queue.writesLost or 0
+        state.closeSave = SavePipeline and SavePipeline.stillSending()
 
         -- Hosted, the event runner is the host's and stays running.
         if not state.hosted and Events and type(Events.reset) == "function" then
@@ -4643,6 +4679,33 @@ function M.run(event, touchState)
         if MspRuntime and type(MspRuntime.tick) == "function" then
           pcall(MspRuntime.tick)
         end
+      elseif not state.hosted and SavePipeline and SavePipeline.owesRelease() and state.closeReleaseCut ~= "over" then
+        -- What a save has to take back, the block against arming, nobody takes back once the tool's queue is gone. A save that
+        -- is not through after CLOSE_HOLD_TICKS is ended first, and the release then gets CLOSE_HOLD_TICKS too. That is less than
+        -- the save pipeline goes on trying for (RELEASE_TIMEOUT_SECONDS): on a lost link the tool closes and the block can stay,
+        -- until the flight controller restarts.
+        local now = getTime and getTime() or 0
+        if not state.closeReleaseSince then
+          state.closeReleaseSince = now
+          logToFile("Closing waits for a save to take back what it has set.")
+        end
+        if now - state.closeReleaseSince > CLOSE_HOLD_TICKS then
+          state.closeReleaseSince = now
+          state.closeReleaseCut = state.closeReleaseCut and "over" or "cut"
+          if state.closeReleaseCut == "over" then logToFile("Closing waits no longer for it.") end
+          local _, cut = pcall(SavePipeline.cutShort)
+          -- Cut short, it is said at once, while the release is still being tried. One that was through already is told only
+          -- where the block may stay. Nothing is put up over an armed model.
+          if (cut or state.closeReleaseCut == "over") and not state.closeSaidAt and not isModelArmed() then M.sayNotSent(now) end
+        end
+        pcall(MspRuntime.tick)
+        pcall(SavePipeline.wakeup)
+        return 0
+      elseif M.closeHeld(event) then
+        pcall(MspRuntime.tick)
+        -- What a save does behind a pause, and not on an answer, it does in there.
+        if state.closeSave then pcall(SavePipeline.wakeup) end
+        return 0
       elseif not state.shouldExit then
         -- Tick 16: Finalize library cleanup and detach MSP
         logToFile("Closing sequence finalizing. Detaching MSP.")
@@ -5238,35 +5301,21 @@ function M.run(event, touchState)
             ts.consumedMah = (smart and smart.consumption) or Sensors.getValue("smartconsumption") or ts.consumedMah
           end
 
-          local cellCountValue = Sensors.getValue("battery_cell_count")
-          if type(cellCountValue) == "number" and cellCountValue > 0 then
-            ts.batteryCellCount = roundInt(cellCountValue, ts.batteryCellCount or 0)
-          elseif vbat > 0 then
-            -- No cell-count sensor: infer it from the pack voltage and the battery config's
-            -- maximum cell voltage, the default being a 4.2 V chemistry.
-            local session = _G.rfsuite and _G.rfsuite.session or nil
-            local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
-            local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
-            local inferredCells = math.max(1, math.floor((vbat / maxCellVoltage) + 0.5))
-            local existingCells = tonumber(ts.batteryCellCount)
-            if not existingCells or existingCells <= 0 then
-              ts.batteryCellCount = inferredCells
-            else
-              local perCell = vbat / existingCells
-              -- Reconnect-safe: a cell count carried over from another pack shows up as an
-              -- implausible per-cell voltage, and is replaced rather than kept.
-              if perCell < 2.5 or perCell > 4.5 then
-                ts.batteryCellCount = inferredCells
-              end
-            end
-          end
-
           if type(armFlagsValue) == "number" then
             if type(bit32) == "table" and type(bit32.btest) == "function" then
               ts.armed = bit32.btest(armFlagsValue, 1)
             else
               ts.armed = armFlagsValue ~= 0
             end
+          end
+
+          -- The dashboard widget's rule, from the same file: the sensor, the count set on the flight
+          -- controller, the one it detected, and a guess from the pack voltage last. After
+          -- the arm state of this pass, since a count is only given up on the ground.
+          local packCells = loadModule("lib/pack_cells.lua")
+          if packCells then
+            ts.batteryCellCount, ts.batteryCellSource = packCells.resolve(Sensors.getValue("battery_cell_count"),
+              vbatReading, ts.batteryCellCount, ts.batteryCellSource, ts.armed == true)
           end
 
           ts.rss1 = readFirstSensorNumber(RSS1_SOURCES, ts.rss1)
@@ -5361,6 +5410,7 @@ function M.run(event, touchState)
         state.telemetryState.lqSource = nil
         state.telemetryState.armFlags = nil
         state.telemetryState.armDisableFlags = nil
+        local wasArmed = state.telemetryState.armed == true
         state.telemetryState.armed = nil
         state.telemetryState.governor = nil
         state.telemetryState.rescue = nil
@@ -5373,6 +5423,12 @@ function M.run(event, touchState)
         state.telemetryState.altitude = nil
         state.telemetryState.consumedMah = nil
         state.telemetryState.batteryCellCount = nil
+        state.telemetryState.batteryCellSource = nil
+        -- The flight controller's count goes with it: this is also a pack taken off with the link up, and
+        -- no reading of its voltage is taken from here on. Not in flight, where a short dropout ends here
+        -- and the count could not be asked for again.
+        local session = _G.rfsuite and _G.rfsuite.session
+        if session and not wasArmed then session.boardCells, session.boardCellsWanted = nil, nil end
         state.telemetryState.rss1 = nil
         state.telemetryState.rss2 = nil
         state.telemetryState.tpwr = nil

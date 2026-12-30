@@ -1,1 +1,0 @@
-- **The dashboard shows altitude in feet when Altitude Unit is set to Feet (`widgets/dashboard`)** (#596)

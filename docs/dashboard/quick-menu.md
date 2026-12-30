@@ -18,6 +18,10 @@ global shortcuts) to open the quick menu. Default binds no keys: a key put on **
 nothing while the dashboard itself is showing.
 Closing the menu returns to the dashboard.
 
+The buttons of the full screen also answer when they are held, and the menu and tool controls a tap just beside them. On
+Urban, Deck and Grid a finger held just below or beside one opens it in most places too, as it is lifted.
+In-flight tuning has rules of its own.
+
 Other themes can also take full screen for themselves (a theme author's choice, see
 [dashboard themes](../developer/dashboard-themes.md#a-theme-that-takes-fullscreen)); their
 menu control or page-key bindings open the quick menu over the theme. A theme that does not
@@ -208,7 +212,9 @@ EdgeTX gives a widget no way to start a tool script, so the dashboard opens the 
 runs the same tool inside the widget, at full screen, until it is closed, and then shows the
 theme again — or, over a theme that does not take full screen, this menu. A view of the theme's
 that was showing, or that the pilot had closed, does not come back on its own when the tool is
-closed. It is reached three ways, all of them only while the model is disarmed:
+closed. It is reached three ways, all of them only while the model is disarmed. While the arming
+state cannot be read, as with the link lost in flight, the last one the dashboard has read counts,
+until there is a new reading or a new connection:
 
 - **MAIN MENU** in the quick menu, and **FLIGHT LOG**, which opens it on its *Flight Log* page;
 - the tool control — three slider lines — beside the menu control, over a theme that takes full

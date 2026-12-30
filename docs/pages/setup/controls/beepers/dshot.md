@@ -38,4 +38,4 @@ Every row has a `?` beside its control with the same explanation.
 
 - [Rotorflight documentation](https://doc.rotorflight.org/)
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*

@@ -97,6 +97,25 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    with the craft disarmed that meets the conditions of this step. The re-ask is open again from then until the next arm, in case the connect read
    that follows is lost too, and its first request goes without the first pause. A pause in which the event runtime is
    not called ends no link: the configuration stays, as one the connect read does.
+
+   In the same place, and under the same conditions, `pack_cells_read.lua` reads the cell count the
+   flight controller detected (`MSP_BATTERY_STATE`), but only while `lib/pack_cells.lua` had to guess
+   one from the pack voltage (`session.boardCellsWanted`): *Cell count* is 0 and no cell count sensor has
+   answered, or not for two seconds. Its code is loaded only then; a failed load is tried again 10 s later. One request at a time with a single 2 s attempt. An answer without a usable count -- the
+   flight controller has not detected the pack yet, or its count is too low for the voltage -- is asked
+   again like no answer, after 1 s and then after a pause that doubles, up to 60 s. An answer that comes after the
+   pack was seen to be taken off, or for the battery profile before, is ignored, and the count is asked for anew at
+   once. The answer does not say which pack it is for: where no reading showed the change, it is taken if it fits the
+   voltage it came with. An arm does not end
+   it: it goes on after the disarm. Where the answer is one cell for a pack of more,
+   `session.boardCellsWanted` holds the pack voltage of that answer: the estimate stays until a usable
+   count comes, the read goes on, and the dashboard may show the estimate. The count, `session.boardCells`, stays through a link loss in flight.
+   It is dropped while disarmed when the voltage is none of a pack or, while the sensor gives no count, does not fit this one, as a new
+   session begins, when the connect tasks are run again after a restart, when another battery profile is
+   active, and by the tool where its telemetry stops being ready on the ground.
+
+   The event runtime also notes on the session that the craft has been armed since the link came up
+   (`session.armedOnLink`), on a reading received since then. *Pack Not Full* judges no pack after that.
 4. **`telemetry_bg`.** This runs while the link is held up. In the widget context the full pass
    waits until `onconnect` has finished, and until the armed state is known, unless the craft is
    armed. The wait exists because of the
@@ -122,6 +141,10 @@ telemetry read, when logic ticks come closer together than the read interval, so
 free. Work that does not need that pass waits one logic tick: the SmartFuel wake and the Tune
 Advisor capture. Every other host passes nothing.
 
+The two full collections above run inside the widget's pass, and on a radio one can take longer than a second. Right behind
+each, the runtime says that the pass goes on (`Sensors.passGoesOn()`), so that the caps on sensor searches per pass
+(`lib/sensors.lua`) still hold for what is read behind it in the same pass.
+
 `Events.passTaken()` answers the other way round: it is true after a wakeup that made the first
 call of an `onarm` or `ondisarm` task marked `ownPass` (see below). The dashboard then leaves its
 telemetry read for the next logic tick, which finds it due, so that call and the read never share a
@@ -131,7 +154,9 @@ While the craft is disarmed the read leaves other calls to the next tick as well
 functions of the standing scene behind `refresh()` on the same instruction limit, and a stop there disables
 the widget instead of being caught: a call that has taken in an MSP answer (`Runtime.passNews()` of
 `tasks/msp/runtime.lua` tells it), one that a theme load was carried to and one that has to run the
-announcements. It is never put off twice in a row, except around two calls that are always kept free of
+announcements. So does the call of a disarm that ends a flight which went on over a lost link: the flight controller is asked
+anew who it is there. The disarm itself is taken in that call all the same, with the landing voltage (`utils.takeDisarm` in
+`widgets/dashboard/runtime.lua`), and the announcements run in it. The read is never put off twice in a row, except around two calls that are always kept free of
 it: the event task's, and the one that takes in the flight controller's id and has the model's settings
 read. A read made up for within half a second counts for the tick it was due in, so the reads behind it
 keep their times. The flight record's sampling and `carry` are decided ahead of this: the record keeps its

@@ -1,0 +1,7 @@
+{
+  "id": "msp-armed-while-closing",
+  "name": "Nothing is sent to a model armed while the tool closes",
+  "commands": [
+    "lua5.3 bin/msp/verify_armed_while_closing.lua"
+  ]
+}

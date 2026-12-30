@@ -14,7 +14,7 @@ Both folders are listed, so a theme in the user folder is an additional choice i
 
 A theme is a folder containing an `init.lua` manifest and one module per flight phase:
 
-- `init.lua`: the theme's name, the phase module file names, optional settings and views, and optionally `fullscreen = "theme"`, which makes full screen show the theme itself with the quick menu opening over it. An optional `keys` table declares fullscreen shortcuts for the keys the pilot has on **Theme** on the global Keys page (as the radio comes, only MDL: the page keys, SYS and TELE start on a radio-wide action); the theme's build bindings take precedence. See the [full manifest field table](../developer/dashboard-themes.md#the-manifest-initlua) and [fullscreen details](../developer/dashboard-themes.md#a-theme-that-takes-fullscreen).
+- `init.lua`: the theme's name, the phase module file names, optional settings and views, and optionally `fullscreen = "theme"`, which makes full screen show the theme itself with the quick menu opening over it. An optional `keys` table declares fullscreen shortcuts for the keys the pilot has on **Theme** on the global Keys page (as the radio comes, only MDL: the page keys, SYS and TELE start on a radio-wide action); the theme's build bindings take precedence. A theme can also open the suite's battery, link, status and telemetry pages, by a key or by a button of its own, and give them its colours ([the views in detail](../developer/dashboard-themes.md#the-views-in-detail)). See the [full manifest field table](../developer/dashboard-themes.md#the-manifest-initlua) and [fullscreen details](../developer/dashboard-themes.md#a-theme-that-takes-fullscreen).
 - `preflight.lua`: layout and boxes shown on the ground, before arming.
 - `inflight.lua`: layout and boxes shown once the model is flying.
 - `postflight.lua`: summary boxes shown after a flight, from the disarm onwards.
@@ -116,7 +116,8 @@ For temperature sources (`esc_temp`, `temp_esc`, `mcu_temp`, `temp_mcu`), thresh
 #### The colour of a percentage arc
 
 An arc gauge with `unit = "%"` is graded like a fuel gauge: red at 15 % and below, orange at
-30 % and below, green above. The arc takes that colour unless the box gives a `fillcolor` or
+30 % and below, green above. On the battery (`smartfuel`, `fuel`) the two steps are the ones set under
+*Settings* → *Dashboard* → *Theme* → *Battery*, 15 % and 30 % unless they are changed. The arc takes that colour unless the box gives a `fillcolor` or
 `thresholds`. The number in the arc takes it unless a threshold gives the number a `textcolor` --
 so a fixed `fillcolor`, or thresholds that set only the fill, still leave the number graded.
 `alertpct` and `warnpct` on the box move the two steps.
@@ -177,9 +178,14 @@ Use the internal state names in thresholds: `OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`
 matches whenever the model is not armed. The widget first tries these names and then the
 displayed label, so the internal form keeps a user theme independent of the radio language.
 While the box lists the reasons arming is blocked, the order is the other way round: that text
-first, then the internal name (`DISARMED` while the model is not armed). A
+first, then the internal name (`DISARMED` while the model is not armed). All displayed texts are in
+the language of the installed package, *Gas* instead of *Throttle* in a German one. A
 theme that lists the displayed words still matches them where they are displayed, as long as no
 word is also the internal name of another state, which none is in the shipped languages.
+
+For the lost head speed signal alone (`LOSTHS`) no list is needed: `lostsignalcolor = "red"` on the
+box colours that state. A threshold on it goes before the key. Without either the state takes the
+box's `activecolor`.
 
 Write box and page titles in the plain text you want displayed. The installed archive contains
 the i18n runtime (`i18n/init.lua`) but no locale bundles; `@i18n(...)@` markers in a user theme are
@@ -187,6 +193,8 @@ therefore not translated at runtime. The markers in the themes shipped with RFSu
 the package builder replaces them before the archive is created.
 
 In governor modes OFF and LIMIT the flight controller keeps no governor state, so while the model is armed the box shows the mode instead, and its internal names are `MODE_OFF` and `MODE_LIMIT`. A threshold on a state name such as `OFF` does not match there.
+
+A governor text that is too wide for its box is drawn on two lines or in a smaller font, so set the font for the short states.
 
 ## Notes
 

@@ -44,7 +44,8 @@
       "msp-write-descriptor": 1
     },
     "src/rfsuite/app/pages/lib/live_override.lua": {
-      "msp-write-descriptor": 1
+      "msp-queue-argument-review": 3,
+      "msp-write-descriptor": 3
     },
     "src/rfsuite/app/pages/settings/audio/events/category_page.lua": {
       "radio-settings-call": 1,
@@ -76,8 +77,7 @@
       "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/alignment/page.lua": {
-      "msp-command-review": 1,
-      "msp-queue-argument-review": 1,
+      "msp-queue-argument-review": 2,
       "save-method-review": 1
     },
     "src/rfsuite/app/pages/setup/configuration/page.lua": {

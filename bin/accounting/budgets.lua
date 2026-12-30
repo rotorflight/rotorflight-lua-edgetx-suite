@@ -14,6 +14,12 @@
 --
 -- Adding a box type, a theme or a tool page means adding its row here, measured rather than
 -- estimated: `lua5.3 bin/accounting/measure.lua --emit` prints the table body of a run.
+--
+-- Seven rows were lowered when the count stopped billing the lvgl stub's own walk over a new tree,
+-- which a radio does in C (README.md, *The stubs*): `pass.swap`, `pass.splash`, `pass.job.tuning`,
+-- `pass.job.tuning_setup`, `theme.urban`, `theme.grid` and `theme.deck`. Each target fell by what its
+-- row fell and on to the next 50 below, so no row has more room between the two than it had. No
+-- other row moved.
 
 return {
   -- The cost of one call through the empty-closure loop the sweep is replayed in,
@@ -51,7 +57,7 @@ return {
     -- eight boxes per pass and the sweep that follows the swap is not, so this is the cheaper of
     -- the two passes to carry it. The margin is held at the ~10% the row already had.
     ["pass.job.build"] = { target = 6200, measured = 5538, proposed = 5700 },
-    ["pass.swap"] = { target = 3400, measured = 2759, proposed = 6000 },
+    ["pass.swap"] = { target = 1000, measured = 486, proposed = 6000 },
 
     -- The splash pass is the one JOB pass that runs while the connect chain still has
     -- MSP traffic in flight, so its pump quantum does real poll work. Until the pump
@@ -60,12 +66,14 @@ return {
     -- first read, so the loop barely ran and the row was first calibrated on that
     -- under-measurement (1 826). Counts-only, the loop runs to its poll caps, which
     -- is what a pass on the radio could always cost.
-    ["pass.splash"] = { target = 7100, measured = 2439 },
+    ["pass.splash"] = { target = 6550, measured = 2636 },
     ["pass.standby.build"] = { target = 14000, measured = 12004 },
     -- The dearest is a dashboard's first pass, which loads the modules behind the link. A shipped theme, which create() leaves to
     -- the first ticks, comes in on passes behind it.
     ["pass.standby.state"] = { target = 12000, measured = 10940 },
-    ["sweep.standby"] = { target = 950, measured = 935 },
+    -- The sweep calls every function of the tree, so also the `longpress` of the tool control, which a radio runs only for a
+    -- finger that is held: about 140 of these.
+    ["sweep.standby"] = { target = 1250, measured = 1094, proposed = 950 },
     ["pass.standby.intro"] = { target = 6000, measured = 4793 },
     ["pass.standby.intro_save"] = { target = 8750, measured = 6993 },
 
@@ -165,10 +173,10 @@ return {
     -- sends (measure.lua, WIRE_WIDTH), which put the pass inside the last tenth of its target. The
     -- new target is the measurement with the 10 % floor named above, rounded up to the next hundred.
     ["pass.tuning.prime"] = { target = 16900, measured = 15139, proposed = 16700 },
-    ["pass.job.tuning"] = { target = 15700, measured = 13155, proposed = 10600 },
+    ["pass.job.tuning"] = { target = 11100, measured = 10622, proposed = 10600 },
     -- New setup rows use the measured pass.job.build margin (6200 / 5574), rounded up
-    -- to the next hundred. Existing tuning targets remain unchanged.
-    ["pass.job.tuning_setup"] = { target = 10300, measured = 9178 },
+    -- to the next hundred. This one was set so at 9 178, before the walk left the count.
+    ["pass.job.tuning_setup"] = { target = 8250, measured = 6114 },
     ["pass.tuning.setup"] = { target = 19200, measured = 17251 },
 
     ----------------------------------------------------------------------------
@@ -201,31 +209,23 @@ return {
     ["theme.default"] = { target = 16200, measured = 10095, proposed = 14000 },
     ["theme.rfstatus"] = { target = 16200, measured = 10217, proposed = 14000 },
     -- A free-form theme builds its whole tree in the one pass that prepares the scene, where a
-    -- theme of boxes spreads its build over passes of eight boxes each, so its worst pass is the
-    -- build and this row sits above the ceiling the shipped themes share; the 14 000 that ceiling
-    -- was when this row was written stays its `proposed`. What the build leaves standing is cheap: the sweep is below that of four of the
-    -- seven themes above, and a render happens once per scene where a sweep happens on every
-    -- foreground pass. The target is the measurement with the margin `pass.job.build` carries
-    -- over its own (6200 over 5557, 11.6 %), rounded up to the next hundred. The tree holds 50
-    -- references, more than any theme above, and that is what would move this row first.
+    -- theme of boxes spreads its build over passes of eight boxes each. That pass used to be the
+    -- worst one of the three themes below and put Urban's and Deck's targets above the ceiling the
+    -- shipped themes share, because the count billed the stub's walk over the tree with it. Without
+    -- the walk their worst pass is the STATE pass, as for every theme above, and all three stay
+    -- under the ceiling with targets of their own. A build that grows past the STATE pass
+    -- comes back into the row. When this was written that pass stood at 10 641, and the builds at
+    -- 6 507 for Urban, 5 717 for Grid and 7 535 for Deck.
     --
-    -- Raised from 17 400 when the gauge's colour came to depend on the not-full verdict as well as
-    -- on two steps the pilot sets, which put the row inside the last tenth of its target (15 690).
-    -- The new target keeps the 10 % the report prints a warning under, rounded up to the next
-    -- hundred; `proposed` stays the shared ceiling this row was first written against.
-    ["theme.urban"] = { target = 17500, measured = 15690, proposed = 14000 },
-    -- Grid is a free-form theme built from Urban's, so its worst pass is its build as well. Its
-    -- tree is smaller -- 31 references against Urban's 50, at its default 3 x 2 grid -- and the
-    -- row sits below the shared ceiling. The target is what --emit printed for it.
-    ["theme.grid"] = { target = 15200, measured = 12180 },
-    -- Deck is a free-form theme built from Urban's, so its worst pass is its build as well. It
-    -- draws more figures than Urban at its defaults -- four value cards and the big card each with
-    -- the least and the most of the flight under them, the big card's side column, the battery
-    -- strip -- in a smaller tree (38 references against Urban's 50). The target is set the way
-    -- Urban's was: it keeps the 10 % the report prints a warning under, rounded up to the next
-    -- hundred. Not the 25 % --emit gives a new row, which would put the target above the 20 000
-    -- the theme rows keep their distance to.
-    ["theme.deck"] = { target = 18600, measured = 16721 },
+    -- Urban's tree holds 50 references, more than any theme above, and that is what would move this
+    -- row first. `proposed` stays the shared ceiling this row was first written against.
+    ["theme.urban"] = { target = 13700, measured = 12145, proposed = 14000 },
+    -- Grid is built from Urban's. Its tree is smaller -- 31 references, at its default 3 x 2 grid.
+    ["theme.grid"] = { target = 14400, measured = 11629 },
+    -- Deck is built from Urban's. It draws more figures than Urban at its defaults -- four value
+    -- cards and the big card each with the least and the most of the flight under them, the big
+    -- card's side column, the battery strip -- in a smaller tree (38 references).
+    ["theme.deck"] = { target = 13800, measured = 12298 },
 
     ----------------------------------------------------------------------------
     -- Per box type: one render into the node table, and one sweep of the reactive

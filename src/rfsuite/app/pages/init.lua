@@ -236,15 +236,25 @@ local openMenuId, openLink = nil, nil
 
 -- Calls a module's close hook. A closed module stays in the cache and is closed once more when it leaves it,
 -- which can be after another flight controller has connected: what the hook queues is for the one of its visit
--- all the same. The mark stays on a module whose hook did not come through -- opened from the dashboard,
--- the instruction limit can stop it anywhere -- and may still hold what its page had read.
+-- all the same. Opened from the dashboard, the instruction limit can stop the hook anywhere, and what a page
+-- lets go of there -- an override, a value tried live -- would stay on the flight controller. So it is called
+-- once more at once: the radio raises the limit only once in a pass. The mark stays on a module whose hook
+-- did not come through then either, and may still hold what its page had read.
 local function closeHook(module, ctx)
   local hook = module.onClose or module.close or module.closePage or module.destroy
   if type(hook) ~= "function" then return end
   local MspRuntime = module.visitLink and _G.rfsuite.require("tasks/msp/runtime.lua")
   if MspRuntime then MspRuntime.closing(module.visitLink) end
   module.closeUnfinished = true
-  if pcall(hook, ctx or {}) then module.closeUnfinished = nil end
+  local ok, err = pcall(hook, ctx or {})
+  if not ok then
+    ok = pcall(hook, ctx or {})
+    local Log = _G.rfsuite.Log
+    if type(Log) == "table" and type(Log.emitf) == "function" then
+      pcall(Log.emitf, "rfsuite.pages", "warn", "close stopped (%s), called again: %s", tostring(err), ok and "done" or "stopped again")
+    end
+  end
+  if ok then module.closeUnfinished = nil end
   if MspRuntime then MspRuntime.closing(nil) end
 end
 
@@ -286,9 +296,9 @@ local function loadPageModule(menuId)
   return module
 end
 
--- The reader the pages share stays for the page that uses it. One still open holds its own reference;
+-- What the pages share stays until a page module is let go. One still open, or a save under way, holds its own reference;
 -- the next page loads it again from the chunk the tool keeps.
-local SHARED_RECORDS = { "record_reader" }
+local SHARED_RECORDS = { "record_reader", "arming_block" }
 local function releaseSharedRecords()
   local modules = _G.rfsuite and _G.rfsuite.modules
   if type(modules) ~= "table" then return end

@@ -1,0 +1,1 @@
+- **"SNR" and "Downlink SNR" have entries of their own again in the English and the German word list, so a language translated from it gets both; CI now compares the lists with the recordings (`bin/sound-generator`)**

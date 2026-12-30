@@ -14,8 +14,8 @@
 --
 -- Extending the theme -- where a change goes, and what it costs:
 --
---   a new value a tile can show            one entry in L.SOURCES; the configure page and the
---                                          grid both read that list, nothing else changes.
+--   a new value a tile can show            one entry in theme_views/readings.lua: the configure page
+--                                          and the drawing of all three themes read that list.
 --   a new panel or a new box in a panel    a build-time function here appending nodes; every
 --                                          moving field a Common.getter over `state`; every
 --                                          firmware probe at build time, never in a closure.
@@ -71,10 +71,10 @@ L.DEFAULT_SCHEME = Common.DEFAULT_SCHEME
 -- Values are STRINGS, the numbers included. common.lua says why; the two numeric rows are read
 -- back through tonumber() at build time.
 --
--- A row with `min` and `max` in place of `values` is a whole number the pilot sets freely in that
--- range rather than one picked from a list; it is stored as text like the rest. `notAbove` names
--- the row whose value it may not exceed: the settings page holds it there, and the theme's own
--- read does too (Common.fuelSteps).
+-- A row with `min` and `max` in place of `values` is a battery step. This theme's own settings page
+-- leaves them out of the list and shows the suite's rows for them (settings/dashboard/battery_levels.lua),
+-- and Common.fuelSteps reads them. They stand here for the settings page of an earlier version, which a
+-- pilot's copy of this theme may still carry: it shows and saves a plain number.
 --
 -- `lead` puts a row ahead of the slot choices on its page rather than after them: the grid size
 -- decides how many of the slots below it are drawn at all, so it is read first.
@@ -89,11 +89,6 @@ L.SETTINGS = {
   -- menu and tool buttons, the link bars, the battery panel, the tiles, the status bar, the buttons of the views. Off covers
   -- it (Common.button); the outlines this theme draws itself stay.
   { page = "look",   key = "tap_frames", values = ON_OFF,                      default = "on" },
-  -- The battery gauge's yellow and red steps, in percent of the fuel reading. The defaults are
-  -- the steps the gauge draws with when nobody has set them.
-  { page = "look",   key = "fuel_low",   min = 0, max = 100, default = tostring(Common.FUEL_LOW_DEFAULT) },
-  { page = "look",   key = "fuel_crit",  min = 0, max = 100, default = tostring(Common.FUEL_CRIT_DEFAULT),
-    notAbove = "fuel_low" },
   -- The battery panel down the left: the card (the percentage large, the cell voltage and the
   -- capacity used, a fill bar at the foot), the segmented gauge, or nothing -- the tiles then take
   -- the whole width. Its width is a share of the content width.
@@ -111,6 +106,8 @@ L.SETTINGS = {
   -- What the first cell the slots leave free shows: the model's picture, or the PID, rate and
   -- battery profile numbers. Off leaves the cell empty.
   { page = "tiles",  key = "extra",      values = { "model", "profiles", "off" }, default = "model" },
+  { page = "look",   key = "fuel_low",   min = 0, max = 100, default = "30" },
+  { page = "look",   key = "fuel_crit",  min = 0, max = 100, default = "15", notAbove = "fuel_low" },
   { page = "topbar", key = "clock",      values = { "date_time", "time" },     default = Common.CLOCK_MODE_DEFAULT },
   -- The link bars, one row each: the receiver's link quality, the transmitter's, and the signal
   -- strength as headroom above the air rate's sensitivity floor.
@@ -193,12 +190,47 @@ end
 -- What the pilot chose for one key, or the theme's own default where he has chosen nothing.
 local function setting(state, key)
   local entry = SETTINGS_BY_KEY[key]
-  if entry.values == nil then
-    return tostring(Common.percent(state, key, tonumber(entry.default)))
-  end
   return Common.option(state, key, entry.values, entry.default)
 end
 L.setting = setting
+
+-- The readings a position or a tile can show, and the telemetry view's tiles: the list all three themes and that view share.
+local Readings = assert(loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/theme_views/readings.lua",
+  _G.rfsuite.loadMode or "bt"))(Common, setting)
+L.SOURCES, L.TILE_COUNT, L.DEFAULT_TILES = Readings.SOURCES, Readings.TILE_COUNT, Readings.DEFAULT_TILES
+L.tileRows, L.tileSources = Readings.tileRows, Readings.tileSources
+local rssiPercent, alertSteps = Common.link.rssiPercent, Common.link.alertSteps
+L.rssiPercent, L.alertSteps, L.diversity = rssiPercent, alertSteps, Common.link.diversity
+local SOURCES_BY_ID, CELSIUS, conversion, unitOf = Readings.BY_ID, Readings.CELSIUS, Readings.conversion, Readings.unitOf
+
+-- What Grid can show beside that list, before the entry that switches a tile off: the board's state and the
+-- flight's own figures, that is the governor, the three profiles, the flight time and the flight controller's
+-- totals. None of them is in the flight record, so a tile of the telemetry view showing one has no range line.
+do
+  local function whole(field)
+    return function(state) return Common.getter(Common.field(state, field), Common.integer) end
+  end
+  local own = {
+    { id = "governor", label = "@i18n(app.pages.logs.tpl_governor)@", unit = "", sample = Common.governorSample(),
+      make = function(state) return Common.governorText(state) end },
+    { id = "profile", label = "@i18n(widgets.dashboard.urban_profile)@", unit = "", sample = "8",
+      make = whole("profile") },
+    { id = "rate_profile", label = "@i18n(widgets.dashboard.urban_rate)@", unit = "", sample = "8",
+      make = whole("rateProfile") },
+    { id = "battery_profile", label = "@i18n(widgets.dashboard.urban_battery_profile)@", unit = "", sample = "8",
+      make = whole("batteryProfile") },
+    { id = "flight_time", label = "@i18n(app.pages.logs.flight_duration)@", unit = "", sample = "88:88",
+      make = function(state) return Common.getter(Common.field(state, "flightSeconds"), Common.duration) end },
+    { id = "total_time", label = "@i18n(widgets.dashboard.urban_total_time)@", unit = "", sample = "999:59:59",
+      make = function(state) return Common.getter(Common.field(state, "totalFlightSeconds"), Common.longDuration) end },
+    { id = "flights", label = "@i18n(widgets.dashboard.urban_flights)@", unit = "", sample = "8888",
+      make = whole("flights") },
+  }
+  for i = 1, #own do
+    table.insert(L.SOURCES, #L.SOURCES, own[i])
+    SOURCES_BY_ID[own[i].id] = own[i]
+  end
+end
 
 local OUTER_PAD = 2
 local CARD_GAP = 4
@@ -246,7 +278,7 @@ function L.menuControl(nodes, ctx, x, y, h)
   local boxH = math.max(8, h - 2)
   local boxW = boxH
   local bx, by = x, y + 1
-  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openView:menu") end)
+  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openView:menu") end).name = "wide"
   local x1, y1 = bx + boxW - 1, by + boxH - 1
   local edges = {
     { { bx, by }, { x1, by } }, { { bx, y1 }, { x1, y1 } },
@@ -309,7 +341,7 @@ function L.toolControl(nodes, state, ctx, x, y, h)
   local boxH = math.max(8, h - 2)
   local boxW = boxH
   local bx, by = x, y + 1
-  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openTool") end)
+  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openTool") end).name = "wide"
   local x1, y1 = bx + boxW - 1, by + boxH - 1
   local edges = {
     { { bx, by }, { x1, by } }, { { bx, y1 }, { x1, y1 } },
@@ -465,32 +497,8 @@ function L.txBattery()
   return volts, pct, low
 end
 
--- The signal strength as the bar shows it: the headroom of a reading in dBm above the
--- sensitivity floor of the air rate the link runs, as a percentage of the window up to -40 dBm.
--- Nil without a reading or without a known floor, which the bar draws as an empty track.
-local RSSI_TOP = -40
-local function rssiPercent(dbm, floor)
-  if type(dbm) ~= "number" or dbm == 0 then return nil end
-  if type(floor) ~= "number" or floor >= RSSI_TOP then return nil end
-  local r = math.min(dbm, RSSI_TOP)
-  local p = 100 * (r - floor) / (RSSI_TOP - floor)
-  if p < 0 then p = 0 elseif p > 100 then p = 100 end
-  return math.floor(p)
-end
 L.rssiPercent = rssiPercent
 
--- The warning and critical steps of one announcement's levels (`state.alerts`, which the host
--- resolves when it builds the theme), or nil where it publishes none for that announcement -- a
--- bar then draws without steps rather than at a guessed one. The steps hold whether or not the
--- announcement itself is switched on: the bar colours the reading either way.
-local function alertSteps(state, key)
-  local alerts = state and state.alerts
-  local levels = type(alerts) == "table" and alerts[key] or nil
-  if type(levels) ~= "table" then return nil end
-  local warn, crit = tonumber(levels.warn), tonumber(levels.critical)
-  if warn == nil or crit == nil then return nil end
-  return warn, crit
-end
 L.alertSteps = alertSteps
 
 -- A link bar's fill as a reactive `size`: `full` pixels at 100, clamped to 0..100, worked out
@@ -724,358 +732,15 @@ function L.barLines(nodes, inner, ox, oy, barX, by, barW, barH, outlined, warn, 
   end
 end
 
--- Whether the host has seen a second receiver antenna: its `link_diversity` reading, which it
--- latches for the link. A build-time reading, and a term of the render key, so the fourth bar
--- appears with a rebuild once the host has seen the second antenna.
-function L.diversity(state)
-  local d = state and state.derived
-  local v = d and d.link_diversity
-  return v == true or (type(v) == "number" and v ~= 0)
-end
-
 -- ---------------------------------------------------------------------------
 -- the value catalogue the six slots choose from
 -- ---------------------------------------------------------------------------
-
-local function intGetter(field)
-  return function(state)
-    return Common.getter(Common.field(state, field), Common.integer)
-  end
-end
-
-local function decimalGetter(field, places)
-  return function(state)
-    return Common.scaledGetter(Common.field(state, field), places)
-  end
-end
-
--- A reading that is not a fixed field of the host's state but a DERIVED one: the host resolves
--- it into `state.derived` under its own name, and only for a theme that has declared it. The
--- table is indexed per call and never captured, because the host replaces the snapshot rather
--- than filling the one a build happened to see.
-local function derivedGetter(source, format)
-  return function(state)
-    return Common.getter(function()
-      local d = state.derived
-      return d and d[source] or nil
-    end, format)
-  end
-end
-
--- Settings > Localization, *Altitude Unit* and *Temperature Unit*, 1 being feet and Fahrenheit. The
--- altitude readings (`altitude = true` below) come in metres and the temperatures (unit "C") in
--- Celsius; with the other unit chosen their figure, their range and their unit are drawn in it, the
--- figures whole but for the statistics, which keep their decimal. A row's colour goes on judging the reading itself. Read when the page is built: a
--- change of the setting reloads the preferences and rebuilds the page.
---
--- The factor, the offset and the unit to draw a reading in, or nil to draw it as it comes.
-local function conversion(def)
-  local altitude = def.altitude
-  if not altitude and def.unit ~= "C" then return nil end
-  local prefs = _G.rfsuite and _G.rfsuite.preferences
-  local loc = type(prefs) == "table" and prefs.localizations or nil
-  if type(loc) ~= "table" then return nil end
-  if altitude then
-    if tonumber(loc.altitude_unit) == 1 then return 3.28084, 0, "ft" end
-  elseif tonumber(loc.temperature_unit) == 1 then
-    return 1.8, 32, "F"
-  end
-  return nil
-end
-
--- What the statistics convert by, whose temperatures are no reading of the list below.
-local CELSIUS = { unit = "C" }
-
-local function unitOf(def)
-  local _, _, unit = conversion(def)
-  return unit or def.unit
-end
-
--- The `make` of a reading that can be drawn in another unit: `plain` -- the getter in the reading's
--- own unit and decimals -- or, with the other unit chosen, the reader `read(state)` returns, whole.
-local function convertedMake(def, plain, read)
-  def.make = function(state)
-    local k, offset = conversion(def)
-    if not k then return plain(state) end
-    return Common.getter(read(state), function(v)
-      local n = tonumber(v)
-      return Common.integer(n and n * k + offset)
-    end)
-  end
-  return def
-end
-
--- A temperature of the host's state, in Celsius there.
-local function temperature(def, field)
-  def.unit = "C"
-  return convertedMake(def, intGetter(field), function(state) return Common.field(state, field) end)
-end
-
--- A reading straight off one of the radio's telemetry sensors, by the name EdgeTX gives it. The
--- host has no field for these: naming the sensor as a source makes it resolve the name with
--- `getValue` on its own pass (objects/common.lua, Utils.mapTelemetrySource, which falls through to
--- the sensor module's direct lookup), and the closure reads the snapshot. `places` is the number
--- of decimals drawn. The telemetry view's range for such a reading is the radio's own least and
--- most of the sensor since its last telemetry reset -- the `-` and `+` forms of the same name --
--- because the flight record keeps none of them. `altitude` marks a sensor in metres.
-local function rawSource(id, label, sensor, unit, sample, places, altitude)
-  local format
-  if places == 0 then
-    format = Common.integer
-  else
-    format = function(v) return Common.decimals(v, places) end
-  end
-  local def = { id = id, label = label, unit = unit, sample = sample, source = sensor, rawRange = true,
-    places = places, make = derivedGetter(sensor, format) }
-  if altitude or unit == "C" then
-    def.altitude = altitude
-    convertedMake(def, def.make, function(state)
-      return function()
-        local d = state.derived
-        return d and d[sensor] or nil
-      end
-    end)
-  end
-  return def
-end
-
--- Every source reads a state field the runtime's telemetry pass fills; nothing here probes.
--- `list` is the configure page's order, `id` the cfg value it stores, `label` the tile's caption
--- as a translation marker -- the configure page lists it as the option and the tile draws it, so
--- the two cannot name a reading differently. This list is the one
--- extension point a new value needs: `make` returns the tile's reactive getter over `state`,
--- `color` (optional) its reactive colour, `sample` the widest string the font is picked against.
---
--- `source` (optional) is the name the HOST knows the reading by, and it is what L.sources below
--- adds for a tile a pilot chose. An entry without one reads a fixed field of the state and costs
--- the host nothing to supply; an entry with one is a reading the host resolves only because this
--- theme asked for it, so the slot half of the list is built from the slots a pilot actually chose
--- that get a cell. None of the default slots carries a `source`; the readings the theme declares whatever
--- the slots say are listed in L.sources, with the reason for each.
---
--- `minKey` / `maxKey` (optional) name the flight record's extremes of the reading
--- (tasks/events/telemetry/flight_record.lua, FLIGHT_STATS), which the telemetry view prints under
--- the figure at `places` decimals. A side the record does not keep is absent and prints `-`; a
--- reading with neither is not in the record at all and its tile has no range line.
-L.SOURCES = {
-  { id = "cell_voltage", label = "@i18n(widgets.dashboard.urban_cell_voltage)@", unit = "V", sample = "4.20",
-    minKey = "minVoltage", maxKey = "maxVoltage", places = 2, perCell = true,
-    make = function(state)
-      -- The cell count is a render key term, so it is a constant of this build. Common.cells
-      -- answers a count even when the host has none (from the configured full-pack voltage), so
-      -- whether the count is KNOWN is read live: a pack voltage divided by a guessed count is not a
-      -- cell voltage, and the row shows "-" until the host has a count.
-      local cells = Common.cells(state)
-      return Common.scaledGetter(function()
-        local v = num(state.voltage)
-        if v == nil or v <= 0 then return nil end
-        local known = num(state.batteryCellCount)
-        if known == nil or known <= 0 then return nil end
-        return v / cells
-      end, 2)
-    end,
-    -- The one coloured row: below the theme's own minimum the figure turns, the same
-    -- bounds the gauge is scaled by.
-    color = function(state)
-      return function()
-        -- The pack being gone outranks the pack being low: the figure beside this colour is
-        -- no longer a measurement of the main pack at all.
-        if state.mainPowerLost == true then return C.crit end
-        -- No cell count, no cell voltage to judge: the row shows "-" and is not coloured.
-        local known = num(state.batteryCellCount)
-        if known == nil or known <= 0 then return C.text end
-        local v = num(state.voltage)
-        local cfg = state.themeConfig
-        local vMin = cfg and num(cfg.v_min) or nil
-        if v ~= nil and v > 0 and vMin ~= nil and v < vMin then return C.crit end
-        return C.text
-      end
-    end },
-  { id = "voltage", label = "@i18n(app.pages.logs.voltage_title)@", unit = "V", sample = "99.9", make = decimalGetter("voltage", 1),
-    minKey = "minVoltage", maxKey = "maxVoltage", places = 1,
-    -- The pack voltage turns with the battery panel and the status bar when the main pack is
-    -- gone. This reading has no minimum of its own -- the cell figure is the one the theme's configured
-    -- bounds apply to -- so this is its only colour.
-    color = function(state) return Common.packColor(state, C.text) end },
-  { id = "rpm", label = "@i18n(app.pages.logs.rpm_title)@", unit = "rpm", sample = "9999", make = intGetter("rpm"),
-    minKey = "minRpm", maxKey = "maxRpm", places = 0 },
-  { id = "current", label = "@i18n(app.pages.logs.current_title)@", unit = "A", sample = "999.9", make = decimalGetter("current", 1),
-    minKey = "minCurrent", maxKey = "maxCurrent", places = 1 },
-  -- The two temperature rows are the only ones with a ladder a pilot sets: the colour comes from
-  -- the `temp_colors` row of the settings page, which answers nil while it is off -- so the row
-  -- then carries no colour closure at all and the setting costs nothing per frame. common.lua
-  -- holds the ladders and the reasoning for their being one row rather than four.
-  temperature({ id = "esc_temp", label = "@i18n(app.pages.logs.temp_title)@", sample = "9999",
-    minKey = "minEscTemp", maxKey = "maxEscTemp", places = 0,
-    color = function(state) return Common.tempColor(setting(state, "temp_colors"), state, "esc", "escTemp") end }, "escTemp"),
-  temperature({ id = "mcu_temp", label = "@i18n(widgets.dashboard.urban_mcu_temp)@", sample = "9999",
-    maxKey = "maxMcuTemp", places = 0,
-    color = function(state) return Common.tempColor(setting(state, "temp_colors"), state, "mcu", "mcuTemp") end }, "mcuTemp"),
-  { id = "bec_voltage", label = "@i18n(widgets.dashboard.urban_bec_voltage)@", unit = "V", sample = "99.99",
-    make = decimalGetter("bec_voltage", 2), minKey = "minBecVoltage", maxKey = "maxBecVoltage", places = 2 },
-  { id = "watts", label = "@i18n(app.pages.logs.tpl_power)@", unit = "W", sample = "8888", make = intGetter("watts"),
-    maxKey = "maxWatts", places = 0 },
-  { id = "throttle", label = "@i18n(app.pages.logs.throttle_title)@", unit = "%", sample = "888", make = intGetter("throttlePercent"),
-    maxKey = "maxThrottlePercent", places = 0 },
-  -- The fuel row reads what the gauge reads: nothing until the host has seen a fuel reading.
-  { id = "fuel", label = "@i18n(app.pages.settings_audio_events.section_fuel)@", unit = "%", sample = "888",
-    minKey = "minFuel", places = 0,
-    make = function(state)
-      return Common.getter(function() return Common.fuel(state) end, Common.integer)
-    end },
-  { id = "consumed", label = "@i18n(widgets.dashboard.urban_used)@", unit = "mAh", sample = "8888", make = intGetter("consumedMah"),
-    maxKey = "maxConsumedMah", places = 0 },
-  convertedMake({ id = "altitude", label = "@i18n(widgets.dashboard.urban_altitude)@", unit = "m", sample = "888.8", altitude = true,
-    maxKey = "maxAltitude", places = 1 }, decimalGetter("altitude", 1),
-    function(state) return Common.field(state, "altitude") end),
-  { id = "link", label = "@i18n(app.pages.logs.tpl_link)@", unit = "%", sample = "888", make = intGetter("lq"),
-    minKey = "minLq", maxKey = "maxLq", places = 0 },
-
-  -- The readings below are the host's DERIVED ones. Each names the source it needs, and
-  -- L.sources declares exactly those of them a pilot has put in a row.
-
-  -- The current as a percentage of the limit the speed controller is set to allow: a figure a
-  -- pilot can judge without knowing the controller. Where no limit is on file the host resolves
-  -- it to nil and the row reads "-", which is the state every model is in until the limit has
-  -- been typed in or read off the controller -- which is why this is an option and not a
-  -- default. The interesting part is above 100, so the row is not clamped to it.
-  { id = "esc_load", label = "@i18n(widgets.dashboard.urban_esc_load)@", unit = "%", sample = "888", source = "esc_load",
-    make = derivedGetter("esc_load", Common.integer) },
-
-  -- The speed controller's health in words. Two properties decide how it is drawn: the reading
-  -- is the WORST the controller has reported since the flight controller connected rather than
-  -- what it is reporting this second -- a fault the controller has since cleared is still why a
-  -- flight ended early -- and it is a translated string, which is why the colour comes from a
-  -- second reading rather than from a threshold on the text.
-  --
-  -- THIS TILE KEEPS THE RECORD, AND THE STATUS BAR DELIBERATELY DOES NOT. The host publishes
-  -- both readings; the bar takes `esc_status_live` and this tile takes `esc_status`, so on a
-  -- controller that faulted and recovered the two say different things at the same time.
-  -- That is the design and not a bug to tidy away: the bar answers "what is wrong now" and would
-  -- be lying if it held a withdrawn alarm, while this tile answers "what has this flight seen" and
-  -- would be useless if it forgot the fault that ended the flight. Changing either one to match
-  -- the other destroys a reading nothing else on the screen provides.
-  --
-  -- Truncated at build-time-fixed length rather than sized against the longest status there is:
-  -- the longest of them is three times the width of this column, and a font picked against it
-  -- would make the row unreadable for the ninety-nine passes out of a hundred that say nothing
-  -- is wrong. One cut per value change, in the format path, never per frame.
-  -- The sample is not a word, and that is deliberate: the row cuts its string at twelve
-  -- characters and every string it can be handed is capitals, so a sample spelled as a word
-  -- would measure a mixed-case string of that length and the row would clip after its own
-  -- truncation. Twelve of the widest capital is the bound the cut actually guarantees. It costs
-  -- this row a font class -- the sample is wider than any real status of that length -- and a
-  -- row of words reads perfectly well one class down, where a clipped one does not read at all.
-  { id = "esc_status", label = "@i18n(widgets.dashboard.urban_esc_status)@", unit = "", sample = "WWWWWWWWWWW.",
-    source = "esc_status",
-    make = derivedGetter("esc_status", function(v)
-      if type(v) ~= "string" or v == "" then return "-" end
-      if #v > 12 then return string.sub(v, 1, 11) .. "." end
-      return v
-    end),
-    -- 1 nothing wrong, 2 a warning, 3 a fault, nil where nothing answered. Naming either of the
-    -- pair declares both on the host's side, so this closure costs no second sensor read.
-    color = function(state)
-      return function()
-        local d = state.derived
-        local level = d and d.esc_status_level
-        if level == 3 then return C.crit end
-        if level == 2 then return C.warn end
-        return C.text
-      end
-    end },
-
-  -- The air rate the link is running, spelled as ExpressLRS spells it. It is the transmitter
-  -- module's own enumeration and the frame does not say whose: on a link that is not
-  -- ExpressLRS, or on a receiver older than the 4.x numbering, the row names a rate that is not
-  -- being run. That is why it is an option a pilot turns on rather than a default.
-  { id = "link_rate", label = "@i18n(widgets.dashboard.urban_air_rate)@", unit = "", sample = "100Hz Full",
-    source = "link_packet_rate",
-    make = derivedGetter("link_packet_rate", function(v)
-      if type(v) ~= "string" or v == "" then return "-" end
-      return v
-    end) },
-
-  -- The receiver sensitivity that rate is specified down to, in dBm and negative. It is the
-  -- floor as ExpressLRS states it. The row shows the floor itself; the RSSI bars in the top bar
-  -- draw the headroom above it.
-  { id = "link_floor", label = "@i18n(widgets.dashboard.urban_rate_floor)@", unit = "dBm", sample = "-888",
-    source = "link_floor",
-    make = derivedGetter("link_floor", Common.integer) },
-
-  -- Readings the host has no field for, straight off the radio's telemetry sensors (rawSource
-  -- above). Each costs the host a sensor read per telemetry pass only while a row or a tile shows
-  -- it, and a tile showing it two more for its range. The names are the ones the suite's own
-  -- decoder creates (lib/rf2tlm_sensors.lua); TQly, TPWR and RSNR are the link's own.
-  rawSource("bec_temp", "@i18n(widgets.dashboard.urban_bec_temp)@", "Tbec", "C", "999", 0),
-  rawSource("tail_speed", "@i18n(widgets.dashboard.urban_tail_speed)@", "Tspd", "rpm", "9999", 0),
-  rawSource("vario", "@i18n(widgets.dashboard.urban_vario)@", "Var", "m/s", "-99.9", 1),
-  rawSource("tq", "@i18n(widgets.dashboard.urban_tq)@", "TQly", "%", "888", 0),
-  rawSource("tx_power", "@i18n(widgets.dashboard.urban_tx_power)@", "TPWR", "mW", "8888", 0),
-  rawSource("esc_bec_temp", "@i18n(widgets.dashboard.urban_esc_bec_temp)@", "BecT", "C", "999", 0),
-  rawSource("bec_current", "@i18n(widgets.dashboard.urban_bec_current)@", "Ibec", "A", "99.9", 1),
-  rawSource("esc_voltage", "@i18n(widgets.dashboard.urban_esc_voltage)@", "EscV", "V", "99.99", 2),
-  rawSource("esc_current", "@i18n(widgets.dashboard.urban_esc_current)@", "EscI", "A", "999.9", 1),
-  rawSource("esc_used", "@i18n(widgets.dashboard.urban_esc_used)@", "EscC", "mAh", "8888", 0),
-  rawSource("esc_rpm", "@i18n(widgets.dashboard.urban_esc_rpm)@", "EscR", "rpm", "99999", 0),
-  rawSource("esc_pwm", "@i18n(widgets.dashboard.urban_esc_pwm)@", "EscP", "%", "100.0", 1),
-  rawSource("esc_telem_load", "@i18n(widgets.dashboard.urban_esc_telem_load)@", "Esc%", "%", "100.0", 1),
-  rawSource("gps_sats", "@i18n(widgets.dashboard.urban_gps_sats)@", "Sats", "", "88", 0),
-  rawSource("gps_speed", "@i18n(widgets.dashboard.urban_gps_speed)@", "GSpd", "m/s", "99.9", 1),
-  rawSource("gps_alt", "@i18n(widgets.dashboard.urban_gps_alt)@", "GAlt", "m", "888.8", 1, true),
-  rawSource("gps_dist", "@i18n(widgets.dashboard.urban_gps_dist)@", "GDis", "m", "8888", 0),
-  rawSource("pitch", "@i18n(widgets.dashboard.urban_pitch)@", "Ptch", "deg", "-180", 0),
-  rawSource("roll", "@i18n(widgets.dashboard.urban_roll)@", "Roll", "deg", "-180", 0),
-  rawSource("yaw", "@i18n(widgets.dashboard.urban_yaw)@", "Yaw", "deg", "-180", 0),
-  rawSource("cpu_load", "@i18n(widgets.dashboard.urban_cpu_load)@", "CPU%", "%", "888", 0),
-  rawSource("sys_load", "@i18n(widgets.dashboard.urban_sys_load)@", "SYS%", "%", "888", 0),
-  rawSource("rt_load", "@i18n(widgets.dashboard.urban_rt_load)@", "RT%", "%", "888", 0),
-  rawSource("bus_voltage", "@i18n(widgets.dashboard.urban_bus_voltage)@", "Vbus", "V", "99.99", 2),
-  rawSource("mcu_voltage", "@i18n(widgets.dashboard.urban_mcu_voltage)@", "Vmcu", "V", "9.99", 2),
-  rawSource("rsnr", "@i18n(widgets.dashboard.urban_rsnr)@", "RSNR", "dB", "-88", 0),
-
-  -- The board's state and the flight's own figures: the governor, the three profiles, the
-  -- flight time and the flight controller's totals. None of them is in the flight record, so a
-  -- tile of the telemetry view showing one has no range line.
-  { id = "governor", label = "@i18n(app.pages.logs.tpl_governor)@", unit = "", sample = Common.governorSample(),
-    make = function(state) return Common.governorText(state) end },
-  { id = "profile", label = "@i18n(widgets.dashboard.urban_profile)@", unit = "", sample = "8",
-    make = intGetter("profile") },
-  { id = "rate_profile", label = "@i18n(widgets.dashboard.urban_rate)@", unit = "", sample = "8",
-    make = intGetter("rateProfile") },
-  { id = "battery_profile", label = "@i18n(widgets.dashboard.urban_battery_profile)@", unit = "", sample = "8",
-    make = intGetter("batteryProfile") },
-  { id = "flight_time", label = "@i18n(app.pages.logs.flight_duration)@", unit = "", sample = "88:88",
-    make = function(state) return Common.getter(Common.field(state, "flightSeconds"), Common.duration) end },
-  { id = "total_time", label = "@i18n(widgets.dashboard.urban_total_time)@", unit = "", sample = "999:59:59",
-    make = function(state) return Common.getter(Common.field(state, "totalFlightSeconds"), Common.longDuration) end },
-  { id = "flights", label = "@i18n(widgets.dashboard.urban_flights)@", unit = "", sample = "8888",
-    make = intGetter("flights") },
-
-  { id = "none", label = "@i18n(widgets.dashboard.urban_off)@", unit = "", sample = "8888",
-    make = function() return function() return "" end end },
-}
-
-local SOURCES_BY_ID = {}
-for i = 1, #L.SOURCES do SOURCES_BY_ID[L.SOURCES[i].id] = L.SOURCES[i] end
 
 -- The defaults: headspeed, current, ESC temperature, BEC and power in the first five cells of the
 -- default 3 x 2 grid, the sixth slot off so the extra tile takes the last cell. The battery panel
 -- beside the grid already carries the pack. ESC load is offered and not a default: it reads "-"
 -- on every model whose controller limit is not on file.
 L.DEFAULT_SLOTS = { "rpm", "current", "esc_temp", "bec_voltage", "watts", "none" }
-
--- The telemetry view's tiles (telemview.lua), chosen on the Telemetry settings page from the same
--- catalogue as the six slots. Up to twelve, three to a row; a tile set to `none` is left out and
--- the others close up. Nine are on by default, the pack, the drive and the electronics, so a
--- page nobody has configured is already worth opening.
-L.TILE_COUNT = 12
-L.DEFAULT_TILES = {
-  "voltage", "cell_voltage", "current",
-  "consumed", "fuel", "rpm",
-  "esc_temp", "mcu_temp", "bec_voltage",
-  "none", "none", "none",
-}
 
 -- What this theme asks the host to resolve for it.
 --
@@ -1150,129 +815,6 @@ function L.sources(state)
     end
   end
   return list
-end
-
--- What the telemetry view's tiles read beyond the fixed state fields: the `source` of each tile,
--- and for a raw sensor the `-` and `+` forms of its name, the radio's own least and most of it,
--- which only a tile draws. telemview.lua hands this to the host as the view's own `sources`, so
--- they are read while the view is open and at no other time; the flight view's list above names
--- only what the flight view draws. None of the default tiles carries a `source`.
-function L.tileSources(state)
-  local cfg = (state and state.themeConfig) or {}
-  local list, seen = {}, {}
-  local function add(name)
-    if not seen[name] then
-      seen[name] = true
-      list[#list + 1] = name
-    end
-  end
-  for i = 1, L.TILE_COUNT do
-    local def = SOURCES_BY_ID[cfg["tile" .. i]] or SOURCES_BY_ID[L.DEFAULT_TILES[i]]
-    local src = def and def.source
-    if src then
-      add(src)
-      if def.rawRange then
-        add(src .. "-")
-        add(src .. "+")
-      end
-    end
-  end
-  return list
-end
-
--- One extreme of the flight record as a reader for the per-frame sweep: the flight in progress
--- where it has taken a value for the key, the flight that ended otherwise -- the rule the host's
--- own boxes read the record by (objects/common.lua, Utils.statFromRecord). `cells` divides a pack
--- reading down to a cell: the live count for the flight in progress, and for the flight that ended
--- the count of the pack it was flown on where the host took one (Common.flownCells), since a pack
--- plugged in after the landing changes the live count.
-local function extremeReader(state, key, cells)
-  return function()
-    local flight = state.flight
-    if type(flight) ~= "table" then return nil end
-    local rec = flight.current
-    local v = type(rec) == "table" and rec[key] or nil
-    local div = cells
-    if v == nil then
-      rec = flight.last
-      v = type(rec) == "table" and rec[key] or nil
-      if cells then div = Common.flownCells(state) or cells end
-    end
-    if type(v) ~= "number" then return nil end
-    if div then return v / div end
-    return v
-  end
-end
-
--- "<least> .. <most>" of the flight record, a side the record does not keep as `-`, formatted once
--- per change of either side.
-local function rangeGetter(state, def, cells)
-  local readMin = def.minKey and extremeReader(state, def.minKey, cells) or nil
-  local readMax = def.maxKey and extremeReader(state, def.maxKey, cells) or nil
-  local k, offset = conversion(def)
-  local fmt = "%." .. tostring(k and 0 or def.places or 0) .. "f"
-  local lastMin, lastMax, text = Common.UNSET, Common.UNSET, nil
-  return function()
-    local lo = readMin and readMin() or nil
-    local hi = readMax and readMax() or nil
-    if lo == lastMin and hi == lastMax then return text end
-    lastMin, lastMax = lo, hi
-    if k then lo, hi = lo and lo * k + offset, hi and hi * k + offset end
-    text = (lo and string.format(fmt, lo) or "-") .. " .. " .. (hi and string.format(fmt, hi) or "-")
-    return text
-  end
-end
-
--- "<least> .. <most>" of a raw sensor, from the radio's `-` and `+` forms of its name as the host
--- resolved them into the snapshot (L.sources declares both for a tile).
-local function rawRangeGetter(state, def)
-  local lowName, highName = def.source .. "-", def.source .. "+"
-  local k, offset = conversion(def)
-  local fmt = "%." .. tostring(k and 0 or def.places or 0) .. "f"
-  local lastMin, lastMax, text = Common.UNSET, Common.UNSET, nil
-  return function()
-    local d = state.derived
-    local lo = d and d[lowName]
-    local hi = d and d[highName]
-    if type(lo) ~= "number" then lo = nil end
-    if type(hi) ~= "number" then hi = nil end
-    if lo == lastMin and hi == lastMax then return text end
-    lastMin, lastMax = lo, hi
-    if k then lo, hi = lo and lo * k + offset, hi and hi * k + offset end
-    text = (lo and string.format(fmt, lo) or "-") .. " .. " .. (hi and string.format(fmt, hi) or "-")
-    return text
-  end
-end
-
--- The telemetry view's tiles, in the order the settings page lists them, without the ones set to
--- `none`. Each is a tile of the flight view's grid -- the same label, unit, figure and colour -- plus
--- `range`, the record's extremes as one string, nil for a reading the record does not keep.
-function L.tileRows(state)
-  local cfg = state.themeConfig or {}
-  local tiles = {}
-  local cells = nil
-  for i = 1, L.TILE_COUNT do
-    local def = SOURCES_BY_ID[cfg["tile" .. i]] or SOURCES_BY_ID[L.DEFAULT_TILES[i]]
-    if def and def.id ~= "none" then
-      local range = nil
-      if def.rawRange then
-        range = rawRangeGetter(state, def)
-      elseif def.minKey or def.maxKey then
-        if def.perCell and cells == nil then cells = Common.cells(state) end
-        range = rangeGetter(state, def, def.perCell and cells or nil)
-      end
-      tiles[#tiles + 1] = {
-        label = def.label,
-        unit = unitOf(def),
-        sample = def.sample,
-        value = def.make(state),
-        color = def.color and def.color(state) or nil,
-        range = range,
-        rangeSample = def.perCell and "4.20 .. 4.20" or (def.sample .. " .. " .. def.sample),
-      }
-    end
-  end
-  return tiles
 end
 
 -- ---------------------------------------------------------------------------

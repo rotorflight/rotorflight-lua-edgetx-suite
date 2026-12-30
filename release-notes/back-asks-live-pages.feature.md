@@ -1,0 +1,1 @@
+- **Back asks about unsaved changes on *Trims*, *Swash Geometry* and both *Servos* pages (`setup/mixer`, `setup/servos`)**

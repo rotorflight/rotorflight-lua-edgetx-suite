@@ -31,7 +31,8 @@ M.ICON_FADE = { light = 0, dark = 102 }
 
 -- 0xRRGGBB per role: one number per role keeps less resident than a table of three, and lcd.RGB
 -- takes it as it is from EdgeTX 2.11, the oldest version the suite runs on. colors() converts a
--- scheme in place the first time it is asked for, so read a scheme through colors() only.
+-- scheme the first time it is asked for and puts the converted table here, so read a scheme through
+-- colors() only.
 M.SCHEMES = {
   light = {
     page       = 0xEFF3F7, -- behind everything
@@ -95,22 +96,27 @@ function M.logo(value)
   return _G.rfsuite.paths.core .. "/widgets/dashboard/gfx/" .. M.LOGOS[M.name(value)]
 end
 
--- Which schemes colors() has converted. In place, so no state holds a role twice.
+-- scheme -> its converted colours. They take the raw table's place in SCHEMES, so no state holds a role twice.
 local resolved = {}
 
 --- The scheme's colours as lcd and lvgl take them, by role. Read it, never write to it: the table
---- is shared by every caller in this Lua state.
+--- is shared by everybody in this Lua state who takes this file through rfsuite.require.
 function M.colors(value)
   local name = M.name(value)
-  local colors = M.SCHEMES[name]
-  if not resolved[name] then
-    for role, rgb in pairs(colors) do
+  local colors = resolved[name]
+  if not colors then
+    -- Into a table of its own, noted when it is whole: the radio's instruction limit can stop this loop in a widget call, and
+    -- lcd.RGB of a value that is converted already is another colour.
+    colors = {}
+    for role, rgb in pairs(M.SCHEMES[name]) do
       colors[role] = lcd.RGB(rgb)
     end
-    resolved[name] = true
+    resolved[name] = colors
     local Log = _G.rfsuite and _G.rfsuite.require and _G.rfsuite.require("lib/log.lua") or nil
     if Log and type(Log.emit) == "function" then Log.emit("rfsuite.colors", "scheme resolved: " .. name, "debug") end
   end
+  -- Out here, so that a call stopped in front of it leaves it to the next one.
+  M.SCHEMES[name] = colors
   return colors
 end
 

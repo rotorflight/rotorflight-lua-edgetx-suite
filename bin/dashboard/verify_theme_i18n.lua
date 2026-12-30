@@ -155,7 +155,7 @@ for _, themeName in ipairs({ "@rt-rc", "@rt-rc-n" }) do
       local lowres = zoneW <= 480
       local widths = {}
       for _, world in ipairs(WORLDS) do
-        local state = { derived = {}, flight = { current = {}, last = {} }, themeConfig = {}, i18n = world.ctx }
+        local state = { derived = {}, flight = { current = {}, last = {} }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 }, i18n = world.ctx }
         local nodes = build(themeName .. "/preflight.lua", zoneW, zoneH, state)
         local where = string.format("%s %dx%d zone %d %s", themeName, screen[1], screen[2], zoneW, world.name)
         -- A key the bundle does not carry is expected as the word "nil", which no label shows.
@@ -219,7 +219,7 @@ do
   end
   LCD_W, LCD_H = 480, 272
   local function lowState()
-    return { derived = {}, flight = { current = {}, last = {} }, themeConfig = {}, i18n = WORLDS[2].ctx,
+    return { derived = {}, flight = { current = {}, last = {} }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 }, i18n = WORLDS[2].ctx,
       zoneW = 480, zoneH = 227 }
   end
   local function drawnTexts(theme)
@@ -283,7 +283,7 @@ for _, arcTheme in ipairs(ARC_THEMES) do
     LCD_W, LCD_H = screen[1], screen[2]
     local zoneW, zoneH = screen[1], screen[2] - screen[4]
     for _, world in ipairs(WORLDS) do
-      local state = { derived = {}, flight = { armed = false, current = maxRecord(), last = {} }, themeConfig = {}, i18n = world.ctx }
+      local state = { derived = {}, flight = { armed = false, current = maxRecord(), last = {} }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 }, i18n = world.ctx }
       local nodes = build(arcTheme[1], zoneW, zoneH, state)
       local where = string.format("%s %dx%d %s", arcTheme[1], screen[1], screen[2], world.name)
       local pattern = world.marked and MARK.max_value or world.bundle.widgets.dashboard.max_value or "(no pattern)"
@@ -306,7 +306,7 @@ end
 do
   LCD_W, LCD_H = 800, 480
   local function throttleMax(world)
-    local state = { derived = {}, flight = { armed = false, current = maxRecord(), last = {} }, themeConfig = {}, i18n = world.ctx }
+    local state = { derived = {}, flight = { armed = false, current = maxRecord(), last = {} }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 }, i18n = world.ctx }
     local nodes = build("@aerc/inflight.lua", 800, 418, state)
     local seen = {}
     for _, l in ipairs(labels(nodes)) do seen[l.text] = true end
@@ -322,7 +322,7 @@ do
     { col = 1, row = 1, type = "gauge", subtype = "arc", source = "throttle_percent", unit = "%", min = 0, max = 100,
       transform = "floor", arcmax = true, maxprefix = "Peak ", title = "T" } } }
   for _, world in ipairs(WORLDS) do
-    local state = { derived = {}, flight = { armed = false, current = maxRecord(), last = {} }, themeConfig = {}, i18n = world.ctx,
+    local state = { derived = {}, flight = { armed = false, current = maxRecord(), last = {} }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 }, i18n = world.ctx,
       zoneW = 400, zoneH = 300 }
     local nodes = Engine.build({ x = 0, y = 0, w = 400, h = 300 }, state, theme)
     local seen = {}
@@ -334,7 +334,7 @@ do
   for _, falsePrefix in ipairs({ { "false", false }, { "a function returning false", function() return false end } }) do
     box.maxprefix = falsePrefix[2]
     local world = WORLDS[3]
-    local state = { derived = {}, flight = { armed = false, current = maxRecord(), last = {} }, themeConfig = {}, i18n = world.ctx,
+    local state = { derived = {}, flight = { armed = false, current = maxRecord(), last = {} }, themeConfig = {}, fuelLevels = { low = 30, critical = 15 }, i18n = world.ctx,
       zoneW = 400, zoneH = 300 }
     local ok, nodes = pcall(Engine.build, { x = 0, y = 0, w = 400, h = 300 }, state, theme)
     local seen = {}

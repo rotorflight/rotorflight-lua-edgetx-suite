@@ -37,10 +37,26 @@ A tree that binds no press at all is green, because the widget then draws its ow
 and X over it, and so is a declarative theme, which cannot bind one. A theme without the
 `fullscreen` key is not checked for these.
 
+## Facts that can be missing
+
+A theme that builds its own node list is also built for each of the five flight phases, whether it takes
+fullscreen or not, in the zone and, where it takes it, at full screen. Four facts can be missing on a radio:
+`state.linkSeconds`, `state.txBattery`, a picture of the model's own and the ESC status. Each surface is built
+with all of them, with none, and with each one missing by itself. Its views are built the same way, in each phase
+beside what that phase's module names.
+
+Every one of these builds runs the module anew. A phase module is asked for its `sources`, then for its
+`renderKey`, and then built. A view at full screen is built as it is first opened, without the readings it alone
+names, and then asked for both. The nodes of that build are on screen before that and stay
+until the key changes, so their getters are asked before and after it, beside those of a second build. The theme is **red** where one of them raises:
+`state.txBattery.volts` without asking for `state.txBattery` first is the usual case. `state.txBattery` and the
+names of an ESC status under `state.derived` are there only where the module lists them in its `sources`, as on
+the radio. A view in the zone is not asked for `sources`; it sees what the phase module names.
+
 ## A theme's views
 
-The `views` of a theme's `init.lua` are checked whether the theme takes fullscreen or not. Each
-module is built once: a fullscreen view (`where` `"fullscreen"` or `"both"`) at the fullscreen
+The `views` of a theme's `init.lua` are checked whether the theme takes fullscreen or not. For
+the rules below each module is built once: a fullscreen view (`where` `"fullscreen"` or `"both"`) at the fullscreen
 size with the recording `ctx`, its presses fired and held to the rules above, and a zone view
 (`"zone"` or `"both"`) without a `ctx`, as the widget builds it. The records a view reaches
 through `ctx.entry` and `ctx.list` are the widget's own, from `fullscreen_menu.lua`; `ctx.run`
@@ -87,6 +103,25 @@ parts, or in a file it reaches by a path built from parts.
 
 Exit status: `0` green, `1` red — one line per finding, beginning `RED:` — and `2` when the theme
 cannot be read.
+
+## A lost link
+
+A theme that says `linkLost = true` in its `init.lua` promises that its inflight page shows a
+[link lost in flight](../../docs/developer/dashboard-themes.md#a-link-lost-in-flight) itself. The page is built in the
+zone, and at the fullscreen size where the theme takes it, as in flight. Then the link goes in the fixture and comes back, and the
+functions of the standing page are asked again, with `state.linkLostSeconds` at 0, 1, 5 and 75 and without it, with a
+fuel level from before the loss and without one; the widget does not build a page again for a loss. The page is built anew in each
+of these states as well. All of it is done with the facts above there, with none, and with each one missing by itself, but for the
+link's time, which the check sets itself; a fact does not come or go while the page stands. A node that is not `visible` does not count, but whether a pilot can see the change is not judged: that
+takes a look at the picture. The theme is **red** where:
+
+| Finding | Why it matters |
+| --- | --- |
+| the page is the same with `state.linkLostSeconds` as without it and with the link there, in any of these states | the last figures would pass for current ones |
+| only a page built anew differs, also where `renderKey` changes | the page from before stands until it is built, without a sign of the loss |
+| a page built during the loss does not show it | that is what a pilot gets who changes between the zone and fullscreen |
+| the inflight module has no `build()`, or `linkLost` is anything but `true` | the widget shows its waiting screen all the same |
+| a function of the page, `renderKey` or a build raises while the link is lost | the page breaks at the one moment it is there for |
 
 ## What it does not do
 

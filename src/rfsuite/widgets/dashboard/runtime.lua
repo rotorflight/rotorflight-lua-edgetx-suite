@@ -152,6 +152,7 @@ local function releaseStandby(self, reason)
     self.built = false
     self.renderKey = nil
     self._treeKey = nil
+    self._wideButtons = nil
     if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
     self._treeKind = nil
   end
@@ -233,6 +234,35 @@ local ONCONNECT_STEP_TEXT = {
 }
 
 local utils = {}
+
+--- Takes the tree off the screen, and with it the list of its controls that answer a tap beside them. Every tree goes this
+--- way, or it could be pressed after it has gone; releaseStandby above does the same for itself.
+function utils.clear(self)
+  self._wideButtons = nil
+  lvgl.clear()
+end
+
+--- Puts the tree `nodes` on the screen in place of the one that stands. `from`: a tree of the full screen, whose buttons from
+--- that node on are readied for a finger (widgets/dashboard/button_touch.lua): each answers when it is held, and a control named
+--- `wide` a finger just beside it. Nil for a zone, which takes no touch, and for in-flight tuning, where a held control has a
+--- meaning of its own. The controls count once the tree stands: a build that raises leaves none. Answers when the old tree
+--- was gone, for the view's timing line.
+function utils.show(self, nodes, from)
+  local wide = nil
+  if from then
+    local Touch = requireModule("widgets/dashboard/button_touch.lua")
+    wide = Touch and Touch.ready(nodes, from) or nil
+  end
+  utils.clear(self)
+  local clearedAt = getTime and getTime() or 0
+  lvgl.build(nodes)
+  if wide then wide.pass, wide.nodes, self._touchDue = self._shmPass, nodes, true end
+  self._wideButtons = wide
+  if from and self._traceOn then
+    Log.emitf("rfsuite.widget.view", "trace", "screen of %d nodes stands, %d controls take a tap beside them", #nodes, wide and #wide or 0)
+  end
+  return clearedAt
+end
 
 local function isTruthy(value)
   return value == true or value == 1 or value == "1" or value == "true"
@@ -1338,8 +1368,7 @@ local function splashJobStep(self)
       Controls.appendTool(splash, self, colors.raised, colors.text)
     end
   end
-  lvgl.clear()
-  lvgl.build(splash)
+  utils.show(self, splash, self._job and self._job.fullscreenSplash and 1 or nil)
   self.built = true
   -- What the reactive sweep walks from the next pass on. Kept up to date here as well as
   -- at the scene build below, so the usage line never reports a count belonging to a
@@ -1521,8 +1550,7 @@ local function standbyJobStep(self)
       end
     end
     self._treeKind, self._treeKey = nil, nil
-    lvgl.clear()
-    lvgl.build(children)
+    utils.show(self, children, self._standbyFullscreen == true and 1 or nil)
     self._standbyCache.elrsWidths = job.elrsWidths
     self._standbyCache.elrsActiveWidths = job.elrsWidths
     if job.intro and not self._standbyIntroShown then
@@ -1684,8 +1712,7 @@ local function sceneJobStep(self)
   -- GEMINI.md asks for an explicit collect after large I/O or JSON work; a repaint is
   -- neither.
   if job.swap then
-    lvgl.clear()
-    lvgl.build(job.build.nodes)
+    utils.show(self, job.build.nodes, job.controlsFrom)
     self.built = true
     self._lastChildCount = #job.build.nodes
     logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #job.build.nodes)
@@ -1720,8 +1747,7 @@ local function sceneJobStep(self)
       local nodes = {}
       local ok, err = pcall(zoneView.build, nodes, self.zone, self.state)
       if ok then
-        lvgl.clear()
-        lvgl.build(nodes)
+        utils.show(self, nodes)
         self.built = true
         self._lastChildCount = #nodes
         return true
@@ -1736,8 +1762,7 @@ local function sceneJobStep(self)
     -- what it does not render.
     local children = self.theme.build(self.zone, self.state)
     checkNodeList(self, children)
-    lvgl.clear()
-    lvgl.build(children)
+    utils.show(self, children)
     self.built = true
     self._lastChildCount = #children
     logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #children)
@@ -1751,8 +1776,7 @@ local function sceneJobStep(self)
 
   -- Neither free-form nor declarative: hand LVGL an empty scene, exactly as the
   -- single-step build did.
-  lvgl.clear()
-  lvgl.build({})
+  utils.show(self, {})
   self.built = true
   self._lastChildCount = 0
   logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), 0)
@@ -1790,7 +1814,7 @@ end
 --- Draw the fullscreen view the job is named after: the quick menu, the battery picker, or a
 --- view the theme registered.
 ---
---- The view's module is loaded here, on the job pass, and kept on this widget's registry entry,
+--- The view's module is loaded here, on a job pass of its own, and kept on this widget's registry entry,
 --- which is where the state pass reads a view's own render key from. A theme's module -- a view
 --- of its own, or the look of the menu or the picker -- is built like the rest of the theme,
 --- `build(children, zone, state, ctx)`. What the picker offers and what its presses do stay the
@@ -1801,6 +1825,10 @@ local function viewJobStep(self)
   local Views = viewsModule()
   local entry = Views and Views.find(self, self._job.kind) or nil
   if entry == nil then return true end
+  -- A theme's view is read in one pass and built in a later one. Together they came close to the instruction limit, and past it
+  -- where the board was heard in the same pass: after a link lost in flight a whole connect runs through the landing, which
+  -- builds an open view again. A stop in a function of the new tree is no stop of this pass: EdgeTX switches the widget off.
+  if entry.load ~= nil and entry.loaded == nil then return Views.load(self, entry) == nil end
   local view = Views.load(self, entry)
   if view == nil then return true end
   local children = {}
@@ -1811,9 +1839,14 @@ local function viewJobStep(self)
     -- raising out of the step: the dispatcher would clear the job and the next pass queue the
     -- same failing build again. A replaced look is built from the core module at once; a view of
     -- the theme's own has been closed, and the next pass builds what lies under it.
+    -- The pages it draws from (`ctx.page`) are named anew by each build, and by a build alone.
+    entry.pages, entry.again, self._viewBuilding = nil, nil, entry
     local ok, err = pcall(view.build, children, self.zone, self.state, viewCtx(self))
+    self._viewBuilding = nil
+    if not ok and isCpuLimitError(err) then error(err, 0) end
+    -- It asked for a page whose code was read just now (detailPage).
+    if entry.again then return false end
     if not ok then
-      if isCpuLimitError(err) then error(err, 0) end
       Views.fail(self, entry, "did not build: " .. tostring(err))
       if entry.theme then return true end
       view = Views.load(self, entry)
@@ -1825,9 +1858,7 @@ local function viewJobStep(self)
     view.build(children, self)
   end
   local madeAt = timed and getTime() or nil
-  lvgl.clear()
-  local clearedAt = timed and getTime() or nil
-  lvgl.build(children)
+  local clearedAt = utils.show(self, children, 1)
   if timed then
     Log.emit("rfsuite.widget", string.format("view %s built: %d ms in Lua, %d ms clearing, %d ms building",
       tostring(entry.id), (madeAt - startedAt) * 10, (clearedAt - madeAt) * 10, (getTime() - clearedAt) * 10), "trace")
@@ -1843,7 +1874,7 @@ end
 
 -- What the derived snapshot resolves while a fullscreen view stands whose module names readings of
 -- its own: the theme's sources (`self.boxSources`, collected at the theme load) followed by the
--- view's `sources(zone, state)`, without duplicates. Nil where no such view is on top, and the
+-- view's `sources(zone, state)` and those of the pages it draws from (`ctx.page`), without duplicates. Nil where no such view is on top, and the
 -- snapshot then resolves the theme's sources alone -- so a reading only a view shows is read only
 -- while that view is open.
 --
@@ -1856,26 +1887,33 @@ local function viewSnapshotSources(self, Views, viewId)
   if viewId == nil then return nil end
   local entry = Views.find(self, viewId)
   local view = entry and entry.loaded or nil
-  if view == nil or type(view.sources) ~= "function" then return nil end
-  local base = self.boxSources or {}
+  local pages = entry and entry.pages or nil
+  if view == nil or (pages == nil and type(view.sources) ~= "function") then return nil end
+  local base, count = self.boxSources or {}, pages and #pages or 0
   local memo = self._viewSourcesMemo
-  if memo ~= nil and memo.view == view and memo.base == base then return memo.list end
-  local list, seen = {}, {}
+  if memo ~= nil and memo.view == view and memo.base == base and memo.pages == pages then return memo.list end
+  local list, seen, txBattery = {}, {}, false
   for i = 1, #base do
     list[i] = base[i]
     seen[base[i]] = true
   end
-  local ok, declared = pcall(view.sources, self.zone, self.state)
-  if ok and type(declared) == "table" then
+  local function add(module)
+    if type(module.sources) ~= "function" then return end
+    local ok, declared = pcall(module.sources, self.zone, self.state)
+    if not ok or type(declared) ~= "table" then return end
     for i = 1, #declared do
       local src = declared[i]
-      if type(src) == "string" and src ~= "" and not seen[src] then
+      if src == "tx_battery" then
+        txBattery = true
+      elseif type(src) == "string" and src ~= "" and not seen[src] then
         seen[src] = true
         list[#list + 1] = src
       end
     end
   end
-  self._viewSourcesMemo = { view = view, base = base, list = list }
+  add(view)
+  for i = 1, count do add(pages[i]) end
+  self._viewSourcesMemo = { view = view, base = base, pages = pages, list = list, txBattery = txBattery }
   return list
 end
 
@@ -1915,6 +1953,7 @@ local function fsThemeJobStep(self)
     -- The info bar with the controls in it, for a declarative theme; the controls alone where the
     -- bar cannot be drawn. Kept inside this step: the chunk is at its limit of top-level locals.
     local Controls = requireModule("widgets/dashboard/fullscreen_controls.lua")
+    local tiles = #job.build.nodes
     if type(Controls) == "table" and type(Controls.appendThemeBar) == "function" then
       Controls.appendThemeBar(job.build.nodes, self, job.build, self.dashboardEngine)
       -- What the widget's refresh takes the bar's readings with while the bar is up.
@@ -1922,6 +1961,8 @@ local function fsThemeJobStep(self)
     else
       appendFullscreenControls(self, job.build.nodes)
     end
+    -- The tiles take no press; the controls stand behind them.
+    job.controlsFrom = tiles + 1
     return sceneJobStep(self)
   end
   if job.build then return sceneJobStep(self) end
@@ -1940,8 +1981,7 @@ local function fsThemeJobStep(self)
       children = nodes
       appendFullscreenControls(self, children)
     end
-    lvgl.clear()
-    lvgl.build(children)
+    utils.show(self, children, 1)
     self.built = true
     self._lastChildCount = #children
     logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #children)
@@ -1961,12 +2001,26 @@ local function fsThemeJobStep(self)
 
   local empty = {}
   appendFullscreenControls(self, empty)
-  lvgl.clear()
-  lvgl.build(empty)
+  utils.show(self, empty, 1)
   self.built = true
   self._lastChildCount = #empty
   logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #empty)
   return true
+end
+
+-- Whether this job pass builds a theme's view whose file is in memory, or the whole scene of a theme that draws itself, in the
+-- zone or in full screen. Such a build has the pass to itself: the queue's turn waits for the next logic tick, since an answer of
+-- the board can cost thousands of instructions to take in. A theme made of boxes is built over several passes and keeps its turns.
+-- Asked by the step and not by the job's name: a theme may call a view of its own `scene`.
+local function buildsThemeView(self)
+  local step = self._job.step
+  if step == sceneJobStep or step == fsThemeJobStep then
+    return self.theme ~= nil and type(self.theme.build) == "function"
+  end
+  if step ~= viewJobStep then return false end
+  local Views = viewsModule()
+  local entry = Views and Views.find(self, self._job.kind) or nil
+  return entry ~= nil and entry.load ~= nil and entry.loaded ~= nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -2149,8 +2203,7 @@ local function tuningFullscreenJobStep(self)
   local children = {}
   screen.buildFullscreen(children, self)
   releaseInflightHold(self)
-  lvgl.clear()
-  lvgl.build(children)
+  utils.show(self, children)
   screen.ready(self)
   self.built = true
   self._lastChildCount = #children
@@ -2177,8 +2230,7 @@ local function failedJobStep(self)
     end
   end
   releaseInflightHold(self)
-  lvgl.clear()
-  lvgl.build(splash)
+  utils.show(self, splash, self._job and self._job.fullscreenSplash and 1 or nil)
   self.built = true
   self._lastChildCount = #splash
   return true
@@ -2203,8 +2255,7 @@ local function failedLabelJobStep(self)
       color = COLOR_THEME_PRIMARY2, font = MIDSIZE },
   }
   releaseInflightHold(self)
-  lvgl.clear()
-  lvgl.build(nodes)
+  utils.show(self, nodes)
   self.built = true
   self._lastChildCount = #nodes
   return true
@@ -2783,6 +2834,100 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
 end
 end -- of the block scoping the preference reload's helpers
 
+--- How long a flight has been without its radio link, for a theme to show (docs/developer/dashboard-themes.md):
+--- `state.linkLostSeconds`, nil while nothing is lost, and beside it `state.fuelBeforeLoss`, the level it had then. Only
+--- for a theme that says it shows them (`linkLost` in its init.lua), where the readiness gate shuts under its page, and
+--- then for as long as that loss stands.
+---
+--- The time counts while the link is gone and stands still from its return until the gate opens. It belongs to the
+--- armed model in flight: a disarm, a refused flight controller and a new session end it by name (utils.endLostLink).
+---
+--- Answers whether the page on screen is that theme's own (utils.lostPageStands).
+function utils.followLostLink(self, connected, refused, now)
+  local state = self.state
+  if self._lostLinkOver or refused or state.armed ~= true or self.flightMode ~= "inflight" then
+    utils.endLostLink(self, refused and "refused" or "not in flight")
+    return false
+  end
+  local lost = state.linkLostSeconds
+  -- A gate still open under a loss already noted: a pass was stopped behind the opening for the loss before, or right
+  -- here. Either way this one begins now.
+  if lost == nil or self.connectionReady == true then
+    lost, self._linkLostAt = 0, nil
+    -- First, as it goes last (utils.forgetLostLink): the level never stands without it.
+    state.linkLostSeconds = lost
+    -- Still the reading: it is set to 0 further down in this pass, where the flight controller's loss is taken.
+    state.fuelBeforeLoss = state.fuelTelemetrySeen == true and state.fuel or nil
+    if self._shmOn then
+      Log.emitf("rfsuite.widget", "debug", "link lost in flight, fuel %s before: the theme shows it", tostring(state.fuelBeforeLoss))
+    end
+    -- Only the in-flight page has promised to say so. The views with readings go, as they do at a loss under any theme; the
+    -- one in the zone is given up, and with no page on record the page is built in its place.
+    if self._viewStack ~= nil then
+      local Views = viewsModule()
+      if Views then Views.closeReadings(self) end
+    end
+    if self._zoneView ~= nil then
+      self._treeKind, self._treeKey, self._zoneView, self._zoneViewKey = nil, nil, nil, nil
+    end
+  end
+  if connected then
+    self._linkLostAt = nil
+  else
+    -- A second loss before the gate has opened counts on from the first.
+    if self._linkLostAt == nil then self._linkLostAt = now - lost end
+    lost = math.max(lost, math.floor(now - self._linkLostAt))
+  end
+  state.linkLostSeconds = lost
+  return utils.lostPageStands(self)
+end
+
+--- Whether the tree on screen is the in-flight page that says itself that the link is lost. It stands through both edges
+--- of the gate; anything else is built again there.
+function utils.lostPageStands(self)
+  return utils.showsLostLink(self) and self.state.armed == true and self.flightMode == "inflight"
+    and (self._treeKind == "scene" or self._treeKind == "fs_theme")
+end
+
+--- Whether the theme's in-flight page is drawn on although the dashboard is not ready: the link is lost in flight, and
+--- the theme on screen says so itself.
+function utils.showsLostLink(self)
+  return self.state.linkLostSeconds ~= nil and not self._lostLinkOver and self._showsLostLink == true and self.theme ~= nil
+end
+
+--- Such a loss is over. With the dashboard ready the figures are current again, and both values go. Without, the page
+--- that shows them has to go, and they go with it ahead of the next call (utils.dropLostPage): the functions of the page
+--- are asked behind this one once more, and no figure on it may pass for a current one.
+function utils.endLostLink(self, why)
+  local state = self.state
+  if state.linkLostSeconds == nil or self._lostLinkOver then return end
+  if self._shmOn then
+    Log.emitf("rfsuite.widget", "debug", "link loss in flight over after %d s: %s", state.linkLostSeconds, why)
+  end
+  if self.connectionReady == true then utils.forgetLostLink(self) else self._lostLinkOver = true end
+end
+
+function utils.forgetLostLink(self)
+  self._linkLostAt = nil
+  self.state.fuelBeforeLoss = nil
+  self.state.linkLostSeconds = nil
+end
+
+--- Takes the page off the screen on which such a loss has ended, and the values with it: ahead of everything a refresh or
+--- a background call does, and of a theme load, so nothing else ever meets them. What replaces the page is queued already,
+--- or asked for by the clear key. At full screen a view or the tuning surface over the page stays. The page goes first and
+--- the mark last, so a pass stopped in here does it again.
+function utils.dropLostPage(self)
+  local kind = self._treeKind
+  if kind == nil or kind == "scene" or kind == "fs_theme" then
+    utils.clear(self)
+    self._treeKind, self._treeKey = nil, nil
+    if self._job == nil then self.built, self.renderKey = false, nil end
+  end
+  utils.forgetLostLink(self)
+  self._lostLinkOver = nil
+end
+
 local function updateConnectionState(self)
   local runtimeState = nil
   local mspDone, mspTotal = nil, nil
@@ -3072,12 +3217,23 @@ local function updateConnectionState(self)
     end
   end
 
+  -- Ahead of the gate, so that no pass finds it shut and the loss not noted, a pass stopped in between included.
+  -- Begun only under a theme that is there: one loaded while the link is gone has not drawn a figure of this flight yet.
+  local pageStands = false
+  if not ready and (self.state.linkLostSeconds ~= nil
+      or self._showsLostLink == true and self.connectionReady == true and self.theme ~= nil) then
+    pageStands = utils.followLostLink(self, connected, refused, now)
+  end
   if self.connectionReady ~= ready then
+    if ready then pageStands = utils.lostPageStands(self) end
     local wasReady = self.connectionReady == true
     self.connectionReady = ready
-    self.built = false
-    self.renderKey = nil
+    if not pageStands then
+      self.built = false
+      self.renderKey = nil
+    end
     if ready then
+      utils.endLostLink(self, "ready")
       widgetLog(self, utils.withResources("FBL connected and telemetry initialized"), "info")
       if self._flightWentOn then
         widgetLog(self, "The flight went on after a link loss; not waiting for the startup reads", "info")
@@ -3124,9 +3280,13 @@ local function updateConnectionState(self)
     end
   end
 
-  self.state.rfConnected = connected
-  self.state.fblConnected = fblConnected
-  self.state.connectionReady = ready
+  -- For a theme to judge how fresh its figures can be. Off the MSP runtime's own mark, which a loss between two
+  -- of these ticks moves as well. First, so that a pass stopped here leaves no time standing beside a lost link.
+  local state, upAt = self.state, connected and runtimeState.linkUpAt
+  state.linkSeconds = upAt and (now - upAt) // 1 | 0 or nil
+  state.rfConnected = connected
+  state.fblConnected = fblConnected
+  state.connectionReady = ready
   -- Published because `connectionReady` is not the same question: it opens on the soft timeout
   -- while the connect chain is still running, and anything that must not compete with that chain
   -- for the single MSP queue needs to know when the chain is actually finished.
@@ -3227,26 +3387,6 @@ local function roundInt(value, fallback)
   return math.floor(value + 0.5)
 end
 
-local function normalizeCellVoltage(value, fallback)
-  local v = tonumber(value)
-  if type(v) ~= "number" or v <= 0 then
-    return fallback
-  end
-  -- Accept common storage encodings:
-  -- volts (4.2), decivolts (42), centivolts (420), millivolts (4200).
-  if v >= 1000 then
-    v = v / 1000
-  elseif v >= 100 then
-    v = v / 100
-  elseif v > 10 then
-    v = v / 10
-  end
-  if v <= 0 then
-    return fallback
-  end
-  return v
-end
-
 -- Flight statistics: this file no longer keeps them. They are recorded by
 -- tasks/events/telemetry/flight_record.lua, which runs from the event runtimes in the widget
 -- context, and published under rfsuite.session.flight -- so the record survives a model with no
@@ -3343,7 +3483,8 @@ local function updateDerivedFlightState(state)
     noteEvent(state, "disarmed", 1)
     -- Capture the ending (landing) voltage as the last known live voltage, and the cell count
     -- readTelemetry took with it: in this pass, before it reached the arm flags, or up to half a
-    -- second ago where the disarm was taken between two reads (utils.takeDisarm).
+    -- second ago where the disarm was taken between two reads (utils.takeDisarm, which reads the
+    -- voltage itself where a read was due).
     if type(state.voltage) == "number" and state.voltage > 0 then
       state.lastFlightEndingVoltage = state.voltage
       local cells = tonumber(state.batteryCellCount)
@@ -3372,6 +3513,7 @@ local function readFlightRecord(state)
   state.flightSeconds = flight.armed and (flight.seconds or 0) or (flight.lastSeconds or 0)
 
 end
+utils.readFlightRecord = readFlightRecord
 
 local function loadDashboardLib()
   local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
@@ -3518,7 +3660,7 @@ end
 -- as a whole: a stop at the instruction limit in here is one in the theme's file, and leaves nothing else behind.
 -- A theme that takes nothing is run also where the card does not give that module.
 function utils.runThemeFile(chunk, folder)
-  local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
+  local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
   return chunk(ThemeApi and ThemeApi.of(folder))
 end
 
@@ -3656,6 +3798,110 @@ local function themeViewList(initTable, base, folder, place)
   return list
 end
 
+-- The views in detail every theme has, by their ids.
+local DETAIL_VIEWS = { detail_battery = "battery", detail_link = "link", detail_status = "status", detail_telemetry = "telemetry" }
+
+--- What the theme on screen says in its init.lua about the views in detail, read once for each registry as one of them is first
+--- asked for, and `load(name)`, which makes one of them, out of the theme's look (`look` in the init.lua). Nil while the init.lua
+--- cannot be read: the radio's instruction limit may have met it, and what it says is then not known; whoever asks next tries again.
+local function detailShared(self, registry)
+  if registry.details ~= nil then return registry.details end
+  local init, base, folder = loadThemeInit(self.themePath)
+  if init == nil then return nil end
+  local set, state = {}, self.state
+  local function look()
+    local file = init.look
+    if type(file) ~= "string" or file == "" then return nil end
+    local chunk, reason = loadScript(base .. folder .. "/" .. file, themeLoadMode(base))
+    local ok, answer = false, reason
+    if chunk then ok, answer = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/") end
+    if ok and type(answer) == "function" then return answer end
+    Log.emitf("rfsuite.widget.view", "warn", "the look %s%s/%s is not used: %s", base, folder, file,
+      ok and "it answers no function" or type(answer) == "string" and answer or "it raises")
+    return nil
+  end
+  registry.details = { init = init, pages = {}, load = function(name)
+    local chunk, reason = loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/theme_views/detail.lua",
+      _G.rfsuite.loadMode or "bt")
+    local ok, view = false, reason
+    if chunk then
+      if set.look == nil then set.look = look() or false end
+      ok, view = runWhole(chunk, set, name, set.look or nil, state)
+    end
+    if ok then return view end
+    Log.emitf("rfsuite.widget.view", "error", "detail_%s did not load: %s", name, tostring(view))
+    return nil
+  end }
+  return registry.details
+end
+
+--- What the widget answers for a view its registry does not have (views.lua `find`): one of its own four views in detail
+--- (theme_views/detail.lua) as `{ id, load }`, or nil. It is asked as such a view is opened, and not where the registry is
+--- made: that pass is also the one that begins a flight, and for some themes it has little left of the instruction limit.
+---
+--- An id the theme's init.lua uses for a view of its own, wherever that one shows, stays the theme's, and with
+--- `details = "x_"` in there the theme's view `x_battery` answers for `detail_battery`.
+local function detailView(self, id, registry)
+  local name = DETAIL_VIEWS[id]
+  if name == nil or not self._fullscreenModeOf.ready then return nil end
+  local shared = detailShared(self, registry)
+  if shared == nil then return nil end
+  local init = shared.init
+  if type(init.views) == "table" then
+    for i = 1, #init.views do
+      if type(init.views[i]) == "table" and init.views[i].id == id then return nil end
+    end
+  end
+  if type(init.details) == "string" then
+    for i = 1, #registry do
+      if registry[i].id == init.details .. name and registry[i].load then return { id = id, load = registry[i].load } end
+    end
+  end
+  return { id = id, load = function() return shared.load(name) end }
+end
+
+--- `ctx.page(name)`: what one of the four views says, "battery", "link", "status" or "telemetry", as data for a theme that draws it
+--- itself (theme_views/detail.lua says what a page is), or nil with a line in the log.
+---
+--- Only for the build of a theme's own view. That view stands on the stack while it is shown and at no other time, so the
+--- readings the page needs beyond the theme's are read while it is (viewSnapshotSources), and it is built again when
+--- what the page took once has changed (views.lua `viewKey`); both ask the entry's `pages`. The scene under the views is
+--- also what a flight begins with, in a pass that has no room for this.
+local function detailPage(self, name)
+  local entry, registry = self._viewBuilding, self._viewRegistry
+  local known = type(name) == "string" and DETAIL_VIEWS["detail_" .. name] ~= nil
+  if entry == nil or registry == nil or not known then
+    Log.emitf("rfsuite.widget.view", "warn", known and "ctx.page(%s) is for the build of a theme's own view" or "ctx.page(%s): no such page",
+      tostring(name))
+    return nil
+  end
+  local shared = detailShared(self, registry)
+  -- The init.lua of the theme on screen has been read before, so this is the instruction limit: raised as what it is, and the
+  -- view is built again.
+  if shared == nil then error("CPU limit", 0) end
+  local module = shared.pages[name]
+  if module == nil then
+    -- Reading the page's code and building the view do not share a pass (viewJobStep): this build ends here, and the next
+    -- pass begins it again. The mark says so as well, where the theme's build catches what is raised: no second page is read
+    -- in this pass then, and nothing of this build is shown.
+    if not entry.again then
+      module = shared.load(name)
+      if module == nil then return nil end
+      module.prepare()
+      shared.pages[name] = module
+      entry.again = true
+    end
+    error("ctx.page: the view is built in the next pass", 0)
+  end
+  local pages = entry.pages or {}
+  entry.pages = pages
+  if not pages[name] then
+    pages[name] = module
+    pages[#pages + 1] = module
+  end
+  return module.page(self.state)
+end
+
 --- Take the fullscreen mode for the theme now loaded, and reset what belongs to the previous one.
 --
 -- init.lua is read again for its `fullscreen` key rather than kept from the load, once per theme
@@ -3664,12 +3910,14 @@ end
 --
 -- The same read takes the theme's `views`: the fullscreen view registry is made anew from the
 -- core views and those of a free-form theme -- only a module that builds its own tree can draw a
--- view -- and a view of the previous theme's that is still on the stack is taken off it.
+-- view --, and a view of the previous theme's that is still on the stack is taken off it. The views in
+-- detail come into it one by one, as they are opened (detailView).
 takeFullscreenMode = function(self)
   local holder = self._fullscreenModeOf
   if holder == nil then
     holder = setmetatable({}, WEAK_VALUES)
     self._fullscreenModeOf = holder
+    self._viewOnDemand, self._viewPage = detailView, detailPage
   end
   holder[1] = self.theme
   local initTable, base, folder = loadThemeInit(self.themePath)
@@ -3685,6 +3933,7 @@ takeFullscreenMode = function(self)
     end
   end
   local ready = self.connectionReady == true or self.flightMode == "postflight" or self.flightMode == "offline"
+    or utils.showsLostLink(self)
   holder.ready = ready
   self._viewCtx = nil
   self._cachedFullscreenKey = nil
@@ -3793,6 +4042,8 @@ local function pickZoneView(self)
   local list = self._zoneViews
   local Views = viewsModule()
   if list == nil or Views == nil then return nil end
+  -- Only the page itself says that the link is lost.
+  if self.state.linkLostSeconds ~= nil then return nil end
   for i = 1, #list do
     local entry = list[i]
     if not entry.failed and entry.openWhen ~= nil and Views.opens(entry, self) then return entry end
@@ -3995,11 +4246,9 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
     tostring(key), tostring(key and dashboard and dashboard[key]),
     tostring(chosen), tostring(reason))
 
-  themePathMemo.dashboard = dashboard
-  themePathMemo.modelPrefs = modelPrefs
-  themePathMemo.slotMode = slotMode
-  themePathMemo.chosen = chosen
-  themePathMemo.reason = reason
+  -- Question and answer in one assignment: a call stopped at the instruction limit between them would leave the last model's
+  -- theme standing as the answer for this one.
+  themePathMemo = { dashboard = dashboard, modelPrefs = modelPrefs, slotMode = slotMode, chosen = chosen, reason = reason }
 
   return chosen, reason
 end
@@ -4027,21 +4276,23 @@ end
 
 local function noteModelTheme(self, dashboard, modelPrefs)
   if themePrefs(modelPrefs) == nil then return end
-  if modelPrefs == self._modelThemePrefs and dashboard == self._modelThemeDashboard then return end
-  self._modelThemePrefs = modelPrefs
-  self._modelThemeDashboard = dashboard
+  local noted = self.modelTheme
+  if noted and modelPrefs == noted.prefs and dashboard == noted.dashboard then return end
   local chosen, reason = resolveThemePathForState(dashboard, modelPrefs, "postflight", self.dashboardLib)
   local kept = nil
   if type(reason) == "string" and string.sub(reason, 1, 6) == "model_" then kept = chosen end
-  if kept ~= self.modelTheme then
+  if kept ~= (noted and noted.theme) then
     logGv("model theme kept for the post-flight screen: %s", tostring(kept))
   end
-  self.modelTheme = kept
+  -- The theme and the settings it is drawn with, in one assignment: a call stopped before it is asked again by the next pass, and
+  -- one model's theme never stands beside another's settings.
+  self.modelTheme = { theme = kept, prefs = modelPrefs, dashboard = dashboard }
 end
 
 local function themePathFor(self, dashboard, modelPrefs, flightMode)
-  if themePrefs(modelPrefs) == nil and self.modelTheme and (flightMode == "postflight" or flightMode == "offline") then
-    return self.modelTheme
+  local noted = self.modelTheme
+  if themePrefs(modelPrefs) == nil and noted and noted.theme and (flightMode == "postflight" or flightMode == "offline") then
+    return noted.theme
   end
   return (resolveThemePathForState(dashboard, modelPrefs, flightMode, self.dashboardLib))
 end
@@ -4167,6 +4418,11 @@ local function modelDashboardMoved(self, modelPrefs)
   if same then return false end
   local copy = now and {} or nil
   if now then for key, value in pairs(now) do copy[key] = value end end
+  -- Said before the settings are noted as seen, and taken back where the reload stands noted or has begun: a call stopped in
+  -- between would otherwise have seen the change and drawn nothing of it. The table compared last goes first as well, or the one
+  -- from before, given again behind such a stop, would not be compared.
+  self._modelMoved = true
+  self.lastModelPreferences = false
   self.lastModelDashboard = copy
   return true
 end
@@ -4281,8 +4537,13 @@ local function armFlagsRefused(value)
   return true
 end
 
+-- Inside this block, not at the top of the file: the chunk is close to Lua's limit of 200 locals.
+local PackCells = nil
+
 readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
+  -- Asked for again after a load that failed: without it there is no cell count, and so no low-voltage alert.
+  PackCells = PackCells or requireModule("lib/pack_cells.lua")
   telemetryTarget = state
   telemetryChanged = false
   for name in pairs(sensorCache) do sensorCache[name] = nil end
@@ -4315,6 +4576,8 @@ readTelemetry = function(state, audioState)
   local armDisableFlagsValue = getSensor("armdisableflags")
   if type(armDisableFlagsValue) == "number" then
     setField("armDisableFlags", math.max(0, math.floor(armDisableFlagsValue + 0.5)))
+    -- Whether they were read at all: 0 is "nothing in the way of arming" only then.
+    state.armDisableSeen = true
   end
   setField("governor", roundInt(getSensor("governor") or state.governor, state.governor or 0))
   -- The rescue state (rotorflight-firmware flight/rescue.h, 0 = off), for lib/audio.lua. The
@@ -4382,7 +4645,7 @@ readTelemetry = function(state, audioState)
   local escLimit = state.escCurrentLimit
   if type(escLimit) == "number" and escLimit > 0 and type(currentValue) == "number" then
     state.escLoad = currentValue / escLimit * 100
-  else
+  elseif currentValue ~= nil or not _G.rfsuite.streamGone then
     state.escLoad = nil
   end
   setField("altitude", getSensor("altitude") or state.altitude)
@@ -4415,74 +4678,6 @@ readTelemetry = function(state, audioState)
     setField("voltage", voltageValue)
   end
 
-  -- Where the count in use came from, kept beside it: "sensor", "config" or "voltage". A count
-  -- from the voltage is a guess; the last count the sensor gave is kept across connections
-  -- (`cellSensorCount`, forgotten when a wait for it runs out), and a guess that differs from it
-  -- holds the gate's first opening for the sensor's answer (updateVoltageThemeConfig). Logged when the count or its source changes,
-  -- never per pass.
-  local cellsBefore, cellSourceBefore = state.batteryCellCount, state.batteryCellSource
-  local batteryCellCountValue = getSensor("battery_cell_count")
-  if type(batteryCellCountValue) == "number" and batteryCellCountValue > 0 then
-    setField("batteryCellCount", roundInt(batteryCellCountValue, state.batteryCellCount or 0))
-    state.batteryCellSource = "sensor"
-    state.cellSensorCount = state.batteryCellCount
-  elseif type(voltageValue) == "number" and voltageValue > 0 then
-    local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-    local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
-    -- A cell count configured on the flight controller is the count it latches when it detects
-    -- the pack (rotorflight-firmware `batteryUpdatePresence`), so it is taken as it is rather than
-    -- guessed from the voltage: while the cell count sensor still reads 0 after a pack is plugged
-    -- in, and on a model that carries no such sensor. lib/audio.lua and the flight record read the
-    -- same field first for the same question. A count of 0 is the board detecting it itself.
-    local configuredCells = tonumber(batteryConfig and batteryConfig.batteryCellCount)
-    if configuredCells and configuredCells > 0 then
-      setField("batteryCellCount", roundInt(configuredCells, state.batteryCellCount or 0))
-      state.batteryCellSource = "config"
-    else
-      -- Otherwise infer it from the battery config's max cell voltage. A voltage below half a
-      -- cell is not a 1S pack but no pack at all -- a meter with nothing on it, or a pack that is
-      -- gone -- so it never sets a count. A count already held is kept then: it is the count of
-      -- the pack that was there, which is still the best fact about the pack that is gone.
-      local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
-
-      local inferredCells = math.floor((voltageValue / maxCellVoltage) + 0.5)
-      if inferredCells > 0 then
-        local existingCells = tonumber(state.batteryCellCount)
-        if not existingCells or existingCells <= 0 then
-          setField("batteryCellCount", inferredCells)
-          state.batteryCellSource = "voltage"
-        else
-          local perCell = voltageValue / existingCells
-          -- Reconnect-safe: replace stale cell count if implied per-cell voltage is implausible.
-          if perCell < 2.5 or perCell > 4.5 then
-            setField("batteryCellCount", inferredCells)
-            state.batteryCellSource = "voltage"
-          end
-        end
-      end
-    end
-  end
-  if (state.batteryCellCount ~= cellsBefore or state.batteryCellSource ~= cellSourceBefore) and Log then
-    if state.batteryCellSource == "voltage" then
-      Log.emitf("rfsuite.widget", "debug", "cell count guessed from the pack voltage: %s (%s V, %s before)",
-        tostring(state.batteryCellCount), tostring(voltageValue), tostring(cellsBefore))
-    else
-      Log.emitf("rfsuite.widget", "debug", "cell count from the %s: %s (%s before)",
-        state.batteryCellSource == "sensor" and "cell count sensor" or "flight controller's battery config",
-        tostring(state.batteryCellCount), tostring(cellsBefore))
-    end
-  end
-
-  -- Whether the pack the model came up with was full: judged once per connection by lib/audio.lua's
-  -- *Pack Not Full* check, which takes it whether or not that announcement is switched on, and only
-  -- READ here, from the audio state that latches it, to publish it for a theme the way
-  -- `mainPowerLost` is published below. Not judged here: this read runs from the first pass of a
-  -- connection, while the voltage it has can still be the previous pack's. Nil until judged, so a theme
-  -- reading it with `== true` draws exactly what it drew before the verdict existed.
-  if DashboardAudio and type(DashboardAudio.packVerdict) == "function" then
-    state.packNotFull = DashboardAudio.packVerdict(audioState)
-  end
-
   if type(armState) == "number" then
     -- STICKY, and cleared only on the reconnect edge below. `armed` starting false is
     -- indistinguishable from `armed` never having been read at all -- a model whose telemetry
@@ -4504,6 +4699,49 @@ readTelemetry = function(state, audioState)
     state.armedTaken = false
   end
 
+  -- Where the count in use came from is kept beside it: "sensor", "config", "board" or "voltage"
+  -- (lib/pack_cells.lua). A count from the voltage is a guess; the last count the sensor gave is kept
+  -- across connections (`cellSensorCount`, forgotten when a wait for it runs out), and a guess that
+  -- differs from it holds the gate's first opening for the sensor's answer (updateVoltageThemeConfig).
+  -- After the arm state of this pass, since a count is only given up on the ground.
+  -- Logged when the count or its source changes, never per pass.
+  local cellsBefore, cellSourceBefore = state.batteryCellCount, state.batteryCellSource
+  local cells, cellSource = cellsBefore, cellSourceBefore
+  local cellsSensed = getSensor("battery_cell_count")
+  if PackCells and (cellsSensed ~= nil or not _G.rfsuite.streamGone) then
+    cells, cellSource = PackCells.resolve(cellsSensed, voltageValue, cellsBefore,
+      cellSourceBefore, state.armed == true)
+  end
+  setField("batteryCellCount", cells)
+  state.batteryCellSource = cellSource
+  if cellSource == "sensor" then
+    state.cellSensorCount = cells
+  elseif cellSource == "voltage" and cellsSensed == 1 then
+    -- It has answered, with the one cell that is no count here: nothing to wait for.
+    state.cellSensorCount = nil
+  end
+  if (state.batteryCellCount ~= cellsBefore or state.batteryCellSource ~= cellSourceBefore) and Log then
+    if state.batteryCellSource == "voltage" then
+      Log.emitf("rfsuite.widget", "debug", "cell count guessed from the pack voltage: %s (%s V, %s before)",
+        tostring(state.batteryCellCount), tostring(voltageValue), tostring(cellsBefore))
+    else
+      Log.emitf("rfsuite.widget", "debug", "cell count from the %s: %s (%s before)",
+        state.batteryCellSource == "sensor" and "cell count sensor"
+          or state.batteryCellSource == "board" and "flight controller" or "flight controller's battery config",
+        tostring(state.batteryCellCount), tostring(cellsBefore))
+    end
+  end
+
+  -- Whether the pack the model came up with was full: judged once per connection by lib/audio.lua's
+  -- *Pack Not Full* check, which takes it whether or not that announcement is switched on, and only
+  -- READ here, from the audio state that latches it, to publish it for a theme the way
+  -- `mainPowerLost` is published below. Not judged here: this read runs from the first pass of a
+  -- connection, while the voltage it has can still be the previous pack's. Nil until judged, so a theme
+  -- reading it with `== true` draws exactly what it drew before the verdict existed.
+  if DashboardAudio and type(DashboardAudio.packVerdict) == "function" then
+    state.packNotFull = DashboardAudio.packVerdict(audioState)
+  end
+
   -- Published rather than computed here, because the announcement in lib/audio.lua decides the
   -- same question and a second reading of it would drift. The audio state is handed in as the
   -- memo the test needs, so the one piece of history behind it is cleared on the connection
@@ -4514,11 +4752,15 @@ readTelemetry = function(state, audioState)
   if DashboardAudio and type(DashboardAudio.mainPowerLost) == "function" then
     state.mainPowerLost = DashboardAudio.mainPowerLost(state, audioState)
   end
+  -- After the two verdicts it goes by.
+  state.cellsUnclear = PackCells ~= nil and PackCells.unclearNow(state, audioState)
+  state.cellsCounted = PackCells and PackCells.countNow(state, audioState, cellsSensed) or nil
 
   local rss1 = readFirstNumber(RSS1_SOURCES, state.rss1)
-  setField("rss1", rss1)
+  -- Read past lib/sensors.lua, which takes no 0 from a stream that has ended for an answer.
+  if rss1 ~= 0 or not Sensors.streamEnded() then setField("rss1", rss1) end
   local rss2 = readFirstNumber(RSS2_SOURCES, state.rss2)
-  setField("rss2", rss2)
+  if rss2 ~= 0 or not Sensors.streamEnded() then setField("rss2", rss2) end
   -- The transmitter's power, which only lib/audio.lua's TX power alert uses: read only while that
   -- alert is on (`txPowerWanted`, set by lib/audio.lua), so a radio that never switches it on pays
   -- no sensor search for it; this pass's reading or nil, assigned rather than set through setField,
@@ -4573,6 +4815,29 @@ readTelemetry = function(state, audioState)
   readFlightRecord(state)
 end
 
+-- The transmitter's battery for a theme that names `tx_battery` in its `sources`, or whose open view does. Asked on every
+-- logic tick and not with the telemetry read, which stands still behind a flight while the transmitter goes on running, and
+-- where the names change: the first build of a module that names it has the value, of one that does not none. A tick asks
+-- `_txBatteryOn` alone, which a theme that names it sets.
+local TX_BATTERY_SECONDS = 5
+function utils.readTxBattery(self, now)
+  local state, view = self.state, self._viewSourcesMemo
+  if not (self._txBatteryNamed or (view and view.txBattery and view.list == self._snapshotSources)) then
+    if self._txBatteryAt then self._txBatteryAt, state.txBattery = nil, nil end
+    self._txBatteryOn = nil
+    return
+  end
+  self._txBatteryOn = true
+  if self._txBatteryAt and now - self._txBatteryAt < TX_BATTERY_SECONDS then return end
+  local RadioStatus = requireModule("lib/radio_status.lua")
+  local volts, percent, low
+  if RadioStatus then volts, percent, low = RadioStatus.txBattery() end
+  if self._traceOn then Log.emitf("rfsuite.widget", "trace", "transmitter battery: %s V, %s %%", tostring(volts), tostring(percent)) end
+  state.txBattery = volts and { volts = volts, percent = percent, low = low } or nil
+  -- Behind the value: a pass stopped above reads again.
+  self._txBatteryAt = now
+end
+
 -- The arm flags of a disarm the MSP runtime has just read, or nil where they prove none. The runtime alone is
 -- not enough: getValue() answers 0, disarmed, for a sensor in the moment its link goes, and an old row
 -- can stand in for one that has stopped. armedReading() asks getSourceValue(), which keeps the value
@@ -4587,8 +4852,11 @@ function utils.disarmFlags()
   return roundInt(value, 0)
 end
 
--- Takes such a disarm between two telemetry reads.
-function utils.takeDisarm(state, flags)
+-- Takes such a disarm between two telemetry reads. `due`: a read was due and has stepped aside for it, so the pack's voltage,
+-- which is the landing voltage from here on, is read by itself.
+function utils.takeDisarm(state, flags, due)
+  local volts = due and Sensors.getValue("voltage") or nil
+  if type(volts) == "number" and volts > 0 then state.voltage = volts end
   state.armFlags = flags
   state.armedTaken, state.armed = true, false
   updateDerivedFlightState(state)
@@ -4819,7 +5087,8 @@ function Runtime.new(zone, options)
       themeConfig = { v_min = 18.0, v_max = 25.2 },
       -- The defaults; the pilot's own come with each load of a theme (reloadActiveTheme).
       scheme = "light",
-      units = { temperature = "C", altitude = "m" }
+      units = { temperature = "C", altitude = "m" },
+      fuelLevels = { low = 30, critical = 15 }
     },
     audioState = {
       initialized = false,
@@ -4881,20 +5150,26 @@ function Runtime.new(zone, options)
     end
 
     local voltage = tonumber(state and state.voltage)
-    local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
-    -- The same rule as readTelemetry's: a voltage below half a cell gives no count.
-    if type(voltage) == "number" and voltage > 0 and maxCellVoltage > 0 then
-      local implied = math.floor((voltage / maxCellVoltage) + 0.5)
+    if type(voltage) == "number" and voltage > 0 then
+      local packCells = requireModule("lib/pack_cells.lua")
+      local implied = packCells and packCells.guess(voltage, batteryConfig) or 0
       if implied > 0 then return implied, true end
     end
 
     return nil
   end
 
-  -- The pack bounds the flight controller's cell limits give for this cell count.
+  -- The pack bounds the flight controller's cell limits give for this cell count. The limits are read by the rule
+  -- the count goes by (lib/pack_cells.lua), kept here since the bounds are asked for on every logic tick.
+  local normalizeCellVoltage = nil
   local function normalizedVoltageBounds(cells)
     local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
     local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
+    if not normalizeCellVoltage then
+      local packCells = requireModule("lib/pack_cells.lua")
+      if not packCells then return cells * 3.3, cells * 4.2 end
+      normalizeCellVoltage = packCells.cellVolts
+    end
     local minCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmincellvoltage, 3.3)
     local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
     return cells * minCellVoltage, cells * maxCellVoltage
@@ -5086,6 +5361,7 @@ function Runtime.new(zone, options)
     applyFieldChoices(self.theme, self.themeStateKey or self.flightMode, nextConfig)
 
     local sources = {}
+    self._txBatteryNamed = nil
     if self.theme then
       local seen = {}
       -- A stopped list would leave the readings it names out until the next phase.
@@ -5126,7 +5402,10 @@ function Runtime.new(zone, options)
         if type(declared) ~= "table" then return end
         for i = 1, #declared do
           local src = declared[i]
-          if type(src) == "string" and src ~= "" and not seen[src] then
+          if src == "tx_battery" then
+            -- No telemetry: utils.readTxBattery has it.
+            self._txBatteryNamed, self._txBatteryOn = true, true
+          elseif type(src) == "string" and src ~= "" and not seen[src] then
             seen[src] = true
             sources[#sources + 1] = src
           end
@@ -5158,19 +5437,21 @@ function Runtime.new(zone, options)
     if DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
       DerivedSnapshot.build(self.state, self.boxSources)
     end
+    utils.readTxBattery(self, nowSeconds())
   end
 
   local function reloadActiveTheme(self, staged)
-    -- A reload carried over from a telemetry read pass is answered by this one, whoever called
-    -- it. Cleared first, so a load that raises is retried by the same tests as it was before. So is
-    -- the second half of a staged load: this load replaces the module it was for.
-    self._themeReloadPending = nil
-    self._themeSourcesPending = nil
     -- Counted while the load runs and taken back where it ends. Left standing it says that this one was cut off on the way,
     -- and the next tick loads again: whatever the theme and its path say by then, they may belong to two different loads.
     -- Three times in a row at most, and only after a stop at the radio's instruction limit (performBackgroundWork).
     local tries = self._themeLoadTries or 0
     self._themeLoadTries, self._themeSourcesTries = (tries < 3 and tries or 0) + 1, nil
+    -- A reload carried over from a telemetry read pass is answered by this one, whoever called
+    -- it. Cleared before the load, so a load that raises is retried by the same tests as it was before, and behind the count,
+    -- so one that is stopped here still is. So is the second half of a staged load: this load replaces the module it was for.
+    self._themeReloadPending = nil
+    self._themeSourcesPending = nil
+    self._modelMoved = nil
     -- The wait for this link's UID read (see the pass below) holds for every caller, the
     -- constructor at the end of Runtime.new included: EdgeTX builds every dashboard again when it
     -- loads the screens' layout again -- a model selected, the screens edited -- and the link and
@@ -5201,7 +5482,7 @@ function Runtime.new(zone, options)
     -- The same model that supplies the offline theme supplies its settings. The memo is already
     -- retained by noteModelTheme and is cleared on reconnect; it never enters the new session.
     if themePrefs(modelPrefs) == nil and (self.flightMode == "postflight" or self.flightMode == "offline") then
-      modelPrefs = self._modelThemePrefs
+      modelPrefs = self.modelTheme and self.modelTheme.prefs
     end
     local nextConfig = {}
     if self.dashboardLib and self.dashboardLib.getThemeConfig then
@@ -5237,9 +5518,12 @@ function Runtime.new(zone, options)
       self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events,
         self.audioState)
     end
-    -- The colour scheme and the units with them, for the same reason: saving either brings the next pass here.
-    local ThemeApi = requireModule("widgets/dashboard/theme_api.lua")
-    if ThemeApi then self.state.scheme, self.state.units = ThemeApi.choices(self.preferences) end
+    -- The colour scheme, the units and the battery's levels with them, for the same reason: saving one brings the next
+    -- pass here.
+    -- The module is kept once it could be read: this runs in the pass that starts the flight.
+    local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
+    utils.themeApi = ThemeApi
+    if ThemeApi then self.state.scheme, self.state.units, self.state.fuelLevels = ThemeApi.choices(self.preferences) end
     -- The phase key, and the key every other phase resolves to for this theme, are kept so that
     -- the pass below can compare MODULES rather than phase names: a phase change that resolves
     -- to the module already on screen is not a reason to tear the scene down.
@@ -5250,8 +5534,20 @@ function Runtime.new(zone, options)
     -- at their own level once per theme and phase, and at debug on every retry until a theme loads.
     local failKey = tostring(selectedTheme) .. "|" .. tostring(self.flightMode)
     utils.themeFailRepeat = self._themeFailedFor == failKey
-    self.theme, self.themeStateKey, declares = loadThemeModuleForState(selectedTheme, self.flightMode)
-    if self.theme ~= nil then self._startLoad = nil end
+    -- A theme is not to meet a loss that has ended under the one before.
+    if self._lostLinkOver then utils.dropLostPage(self) end
+    local module, stateKey
+    module, stateKey, declares = loadThemeModuleForState(selectedTheme, self.flightMode)
+    -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
+    -- promise of the one before is never the new one's.
+    self._showsLostLink = nil
+    self.theme, self.themeStateKey = module, stateKey
+    if module ~= nil then self._startLoad = nil end
+    -- A theme that says it shows a link lost in flight itself, with a module of its own that can: boxes cannot, and
+    -- Default standing in for the theme has promised nothing.
+    if declares ~= nil and declares.linkLost == true then
+      self._showsLostLink = module ~= nil and type(module.build) == "function" and not utils.themeFellBack
+    end
     self.themeStateKeys = themeStateKeys(declares)
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
     local failedBefore = utils.themeFailRepeat
@@ -5299,9 +5595,13 @@ function Runtime.new(zone, options)
     -- Neither where none was: the waiting screen goes on, with the tries it has left.
     if not starting then self._job, self._jobFaults = nil, {} end
 
-    logGv("reloadActiveTheme: flightMode=%s, selectedTheme=%s, loadedTheme=%s, v_min=%.1f, v_max=%.1f, customV=%s",
-      tostring(self.flightMode), tostring(selectedTheme), tostring(self.theme ~= nil),
-      nextConfig.v_min, nextConfig.v_max, tostring(hasCustomVoltage))
+    -- Asked here and not in logGv alone: the call in which a flight begins runs this, and has little room. Not sampled yet
+    -- while the widget is created, where logGv asks for itself.
+    if self._shmOn ~= false then
+      logGv("reloadActiveTheme: flightMode=%s, selectedTheme=%s, loadedTheme=%s, v_min=%.1f, v_max=%.1f, customV=%s",
+        tostring(self.flightMode), tostring(selectedTheme), tostring(self.theme ~= nil),
+        nextConfig.v_min, nextConfig.v_max, tostring(hasCustomVoltage))
+    end
 
     -- Staged where the theme changes folder, which is where the shared modules of the new theme
     -- are read as well: the rest waits for the next logic tick, and refresh() queues no scene
@@ -5384,6 +5684,8 @@ function Runtime.new(zone, options)
     local passNews = MspRuntime and MspRuntime.passNews
     local answersBefore, idBefore, answersNow, idNow, mspArmed = 0, nil, 0, nil, false
     if passNews then answersBefore, idBefore = passNews() end
+    -- The identity a flight kept over a lost link: where it ends in this call, the board is asked anew who it is.
+    local keptId = MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState().identityRestored == true
     tickMspRuntime(self, carry)
     if passNews then answersNow, idNow, mspArmed = passNews() end
     -- Whether this call has handed an MSP answer to whoever asked for it, and whether it was the flight controller's id.
@@ -5404,18 +5706,21 @@ function Runtime.new(zone, options)
     -- Use hadInflightFlight instead of flightMode, because flightMode can jump to preflight
     -- when sensors go offline, while hadInflightFlight stays true until next session.
     local isPostflightOffline = (self.state.hadInflightFlight == true) and (self.state.rfConnected ~= true)
+    if self._txBatteryOn then utils.readTxBattery(self, now) end
 
     -- The read is the largest piece of work of a pass, and EdgeTX asks the functions of the standing scene behind
     -- refresh() on the same instruction limit: a stop there is not caught by anything of ours and disables the
     -- widget. So where the call already carries another large piece, the read steps aside and runs in the next one:
     --   an event task's first call (Events.passTaken: the ondisarm flight log loads its modules and writes the card);
     --   an MSP answer, taken in and worked off;
+    --   the disarm behind a flight that went on over a lost link, which has the board asked anew who it is;
     --   a theme load that has been carried off a read before, which the next call would find with a read again where
     --   the calls are half a second or more apart;
     --   the announcements, where they cannot be carried off the read: at such calls, and on the first tick after a
     --   second build.
-    -- All but the first only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a disarm and
-    -- the alerts in flight are read and told as early as ever, but for the id's call below.
+    -- All but the first and that disarm only while the craft is disarmed and the MSP runtime reads it as that too: an arm, a
+    -- disarm and the alerts in flight are read and told as early as ever, but for the id's call below. That disarm is taken in
+    -- its call all the same, with the landing voltage and without the rest of the read (utils.takeDisarm).
     -- Never twice in a row, so the read is late by one call at most. Two calls are kept free of it whatever the call
     -- before did: that of the event task, once per disarm, and the one that takes in who the flight controller is,
     -- once per link. That answer follows right behind the one before it and has the model's settings read from the card. It is
@@ -5433,6 +5738,8 @@ function Runtime.new(zone, options)
       elseif not readAsideBefore and self._startLoad == true and self._themeReloadPending == true then
         -- Armed or not: a dashboard without a theme yet shows no reading.
         why = "the first theme load was carried to this call"
+      elseif not readAsideBefore and keptId and self._disarmFlags ~= nil and MspRuntime.getState().identityRestored ~= true then
+        why = "the board is asked anew behind the flight"
       elseif not readAsideBefore and not wasArmed and not mspArmed then
         if answered then
           why = "this call took in an MSP answer"
@@ -5480,22 +5787,29 @@ function Runtime.new(zone, options)
     -- the runtime has read (tickMspRuntime) is taken on the same pass, without the rest of the read, also
     -- where the link has gone since.
     if self._disarmFlags ~= nil and self.state.armed == true then
-      utils.takeDisarm(self.state, self._disarmFlags)
+      utils.takeDisarm(self.state, self._disarmFlags, not readThisPass and self._readAside ~= nil)
+    end
+    if self.state.linkLostSeconds ~= nil then
+      if self.state.armed ~= true then
+        utils.endLostLink(self, "disarmed")
+      elseif self.connectionReady == true then
+        -- The gate has ended it as it opened, but for a pass stopped right there.
+        utils.endLostLink(self, "ready")
+      elseif isPostflightOffline then
+        -- The flight goes on, and so does its record's clock; the read that copies it pauses without a link.
+        utils.readFlightRecord(self.state)
+      end
     end
     
     -- Update session values if available (from MSP)
-    if type(_G) == "table" and _G.rfsuite and _G.rfsuite.session then
-      if type(_G.rfsuite.session.flightcount) == "number" then
-        self.state.flights = _G.rfsuite.session.flightcount
-      end
-      if type(_G.rfsuite.session.dataflash) == "table" then
-        self.state.dataflash = _G.rfsuite.session.dataflash
-      end
+    local session = _G.rfsuite and _G.rfsuite.session
+    if session then
+      local state, flights, dataflash, prefs = self.state, session.flightcount, session.dataflash, session.modelPreferences
+      if type(flights) == "number" then state.flights = flights end
+      if type(dataflash) == "table" then state.dataflash = dataflash end
       -- Copied even when nil, so a cleared configuration does not survive on the dashboard.
-      self.state.battery_config = _G.rfsuite.session.battery_config
-      if type(_G.rfsuite.session.modelPreferences) == "table" then
-        self.modelPreferences = _G.rfsuite.session.modelPreferences
-      end
+      state.battery_config = session.battery_config
+      if type(prefs) == "table" then self.modelPreferences = prefs end
     end
 
     -- The speed controller's current limit, lifted off the per-model store once per table rather
@@ -5514,9 +5828,32 @@ function Runtime.new(zone, options)
     end
 
     updateVoltageThemeConfig(self)
-    if isFblConnected and not wasFblConnected then
+    -- A flight controller that is identified begins a new session -- but not where a flight has gone on over a lost
+    -- link. Its version and id are read again only behind the disarm, so this edge comes with the landing: it is the
+    -- same flight, and the summary, the theme and the battery pick are still its own. The version is there before the
+    -- id: until that is, nothing is reset, and another id, or none, makes the reset up.
+    local newSession = isFblConnected and not wasFblConnected
+    local flightIdOwed = nil
+    if newSession then noteEvent(self.state, "connected", 1) end
+    if newSession or self._flightIdOwed then
+      local wentOn = false
+      if isFblConnected and MspRuntime and type(MspRuntime.flightWentOn) == "function" then
+        wentOn = MspRuntime.flightWentOn()
+      end
+      if wentOn then
+        widgetLog(self, "FBL back behind a flight that went on over a lost link: the session is kept", "info")
+      elseif newSession and wentOn == nil then
+        widgetLog(self, "FBL back behind a flight that went on over a lost link: nothing is reset before its id is read", "debug")
+      elseif not newSession and wentOn == false then
+        Log.emitf("rfsuite.widget", "debug", "FBL id behind the flight: %s",
+          isFblConnected and "another or none, a new session" or "link lost first")
+      end
+      flightIdOwed = (wentOn == nil) or nil
+      newSession = isFblConnected and wentOn == false
+    end
+    if newSession then
       -- New FBL session detected: clear stale postflight state and rebuild theme/UI.
-      noteEvent(self.state, "connected", 1)
+      utils.endLostLink(self, "a new session")
       self.state.hadArmedFlight = false
       self.state.hadInflightFlight = false
       self.state.prevArmed = false
@@ -5526,6 +5863,7 @@ function Runtime.new(zone, options)
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
       self.state.armedTaken = false
+      self.state.armDisableSeen = false
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:
@@ -5584,8 +5922,6 @@ function Runtime.new(zone, options)
       -- The post-flight theme kept for the model that flew before (noteModelTheme) belongs to that
       -- session; this one sets its own once its preferences arrive.
       self.modelTheme = nil
-      self._modelThemePrefs = nil
-      self._modelThemeDashboard = nil
       -- Clear the reference so the identity check fails on the next frame
       -- and the slow-path signature comparison is triggered.  Keep the
       -- signature itself so that an identical modelPrefs content (same model,
@@ -5636,6 +5972,11 @@ function Runtime.new(zone, options)
       self.state.rfTelemetrySeen = false
       self.state.fuelTelemetrySeen = false
       self.state.packNotFull = nil
+      self.state.cellsUnclear = nil
+      self.state.cellsCounted = nil
+      -- A save that arming has cut, once it has been told (cells_notice.lua). One lost in the flight still waits for the disarm.
+      local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+      if saves and saves.cutByArm and saves.cutByArm.told then saves.cutByArm = nil end
       self.state.previousSessionFuel = self.state.fuel
       self.state.fuel = 0.0
       -- "link_lost" keeps the model's slot walk: the sensor table has not changed, and a walk two
@@ -5650,6 +5991,8 @@ function Runtime.new(zone, options)
         DashboardAudio.resetConnectionState(self.audioState)
       end
     end
+    -- Both last: a reset that the instruction limit stopped is made again by the next pass.
+    self._flightIdOwed = flightIdOwed
     self.lastFblConnected = isFblConnected
 
     local nextMode = computeFlightMode(self.state)
@@ -5699,10 +6042,8 @@ function Runtime.new(zone, options)
     -- with the reactive-reference sweep the firmware runs after it. Compare the content the
     -- rebuild would read instead, and keep the identity test as the cheap path so the
     -- two are only compared when the table really was replaced.
-    local modelPrefsChanged = false
-    if modelPrefs ~= self.lastModelPreferences then
-      modelPrefsChanged = modelDashboardMoved(self, modelPrefs)
-    end
+    if modelPrefs ~= self.lastModelPreferences then modelDashboardMoved(self, modelPrefs) end
+    local modelPrefsChanged = self._modelMoved
     self.lastModelPreferences = modelPrefs
 
     if reloaded then
@@ -5710,6 +6051,7 @@ function Runtime.new(zone, options)
       -- to the next pass to prevent EdgeTX CPU limit faults. reloadPreferencesIfNeeded
       -- already invalidated self.theme = nil and self.built = false. The next pass
       -- will run reloadActiveTheme on a dedicated fresh instruction budget.
+      self._modelMoved = nil
       if type(_G) == "table" and _G.rfsuite and _G.rfsuite.session then
         _G.rfsuite.session.event_context = nil
       end
@@ -5741,7 +6083,15 @@ function Runtime.new(zone, options)
     if wantReload and isFblConnected and MspRuntime and type(MspRuntime.getState) == "function" then
       local msp = MspRuntime.getState()
       if type(msp) == "table" and msp.uidReadSettled == false then
-        wantReload = false
+        if not self.theme then
+          wantReload = false
+        elseif self.state.armed ~= true then
+          -- Behind a flight that went on over a lost link the edge above has left the in-flight page and the model's
+          -- preferences standing. The summary waits for the id as well, and the phase with it, or its page would never
+          -- be asked for. Armed again before the id is read, the reload runs and leaves the splash, as above.
+          wantReload = false
+          nextMode = self.flightMode
+        end
         -- What the first load has noted while it was carried is over with this wait. Kept, the load would share the call that
         -- reads the model's settings where the answer with the id was stopped and is taken in a second time.
         if self._startLoad then self._themeReloadPending = nil end
@@ -5804,6 +6154,7 @@ function Runtime.new(zone, options)
         -- `true` says that it has been carried off a read, which happens once. The first tick does not count as that.
         self._themeReloadPending = (readThisPass and not firstCall and self._themeReloadPending ~= true) or "preferences"
       end
+      self._modelMoved = nil
       -- As the reload itself would: a job already queued belongs to the theme being replaced. In
       -- a foreground pass none is (a job pass never reaches this function), but widget.background
       -- runs this work whatever is queued.
@@ -5885,6 +6236,7 @@ function Runtime.new(zone, options)
   -- per-call instruction limit. This generalises the one-tick deferral #152 introduced
   -- for theme loads into a structural rule for every build.
   function widget.refresh(self, event, touchState)
+    if self._lostLinkOver then utils.dropLostPage(self) end
     traceInstructionUsage(self)
     -- The sensor searches count their per-pass caps against this call, however many clock ticks
     -- it spans (lib/sensors.lua, Sensors.passBegins).
@@ -5892,10 +6244,10 @@ function Runtime.new(zone, options)
 
     -- The firmware calls refresh() for the widget the pilot is looking at and background() for
     -- every other one, so this is where "on screen" is known. The overlay drives only from here.
-    if self._foreground ~= true and self._shmOn then
-      Log.emitf("rfsuite.widget", "debug", "on screen, phase %s", tostring(self.flightMode))
+    if self._foreground ~= true then
+      if self._shmOn then Log.emitf("rfsuite.widget", "debug", "on screen, phase %s", tostring(self.flightMode)) end
+      self._foreground = true
     end
-    self._foreground = true
 
     -- A firmware fullscreen exit may arrive while a build or the connection
     -- splash is still running. Clear the visit before either can return early.
@@ -5903,6 +6255,7 @@ function Runtime.new(zone, options)
       -- Outside fullscreen there is no touch target that could be holding a step: a hold left by
       -- a fullscreen exit ends on this pass rather than on the next rebuild.
       cleanupInflight(self)
+      self._wideButtons = nil
       self._viewStack = nil
       self._cachedFullscreenKey = nil
       self._fullscreenBarControls = nil
@@ -5912,12 +6265,9 @@ function Runtime.new(zone, options)
         self.built = false
         self.renderKey = nil
       end
-    end
-
     -- Loading has no live drive or native tuning controls yet. RTN cancels the pending visit
     -- without loading input.lua, and the firmware/feature exits still reach cleanup below.
-    if event ~= nil and self.inflightFullscreen == true and inflightEnabled(self)
-        and InflightLoadIndex <= #InflightLoads then
+    elseif self.inflightFullscreen == true and inflightEnabled(self) and InflightLoadIndex <= #InflightLoads then
       if _G.EVT_VIRTUAL_EXIT ~= nil and event == _G.EVT_VIRTUAL_EXIT then
         cleanupInflight(self)
       else
@@ -5935,11 +6285,22 @@ function Runtime.new(zone, options)
       updateInflightRelease(self)
     end
 
+    -- A finger just beside a button named `wide`, and its press. As a press between two passes: this one is over then.
+    if (touchState ~= nil or self._touchDue) and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
+      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self, event, touchState)
+      if press then
+        press()
+        self._passEndAt = nowSeconds()
+        return
+      end
+    end
+
     -- The suite's tool, opened from a fullscreen control, runs in place of the whole pass until
     -- it is closed (widgets/dashboard/tool_host.lua). It drives the MSP runtime and the event
     -- runner itself, so nothing below may run beside it; once it is closed the next pass finds
     -- the scene dropped and builds it again.
     if self._toolHost ~= nil then
+      self._wideButtons = nil
       releaseStandby(self, "tool_open")
       self._passWork = "tool"
       local ToolHost = toolHostModule()
@@ -5973,6 +6334,7 @@ function Runtime.new(zone, options)
     if event ~= nil and inflightMode(self, true) == nil then
       local modeOf = self._fullscreenModeOf
       local ready = self.connectionReady == true or self.flightMode == "postflight" or self.flightMode == "offline"
+        or utils.showsLostLink(self)
       -- Not while a reload has the theme unloaded: the registry made then would lack the theme's
       -- views and take an open one off the stack. The mode is taken once the theme is back.
       if self.theme ~= nil and (modeOf == nil or modeOf[1] ~= self.theme or modeOf.ready ~= ready) then
@@ -6027,7 +6389,8 @@ function Runtime.new(zone, options)
     -- from, so a fallback phase does not rebuild the scene it is already showing.
     self.state.themePhase = self.themeStateKey or self.flightMode
 
-    -- JOB pass: serve the link with the minimal queue quantum, then run one job step.
+    -- JOB pass: serve the link with the minimal queue quantum, then run one job step. The build of a theme's view, and of the
+    -- scene of a theme that draws itself, does without the first (buildsThemeView).
     -- pump() is the queue half of tick() and nothing else, so in-flight MSP transfers
     -- keep moving while the build occupies the pass.
     --
@@ -6069,7 +6432,8 @@ function Runtime.new(zone, options)
       -- pass.
       self._passWork = self._job.kind
 
-      if MspRuntime and type(MspRuntime.pump) == "function" then
+      local alone = buildsThemeView(self)
+      if not alone and MspRuntime and type(MspRuntime.pump) == "function" then
         if type(_G) == "table" then
           _G.rfsuite = _G.rfsuite or {}
           _G.rfsuite.session = _G.rfsuite.session or {}
@@ -6099,10 +6463,16 @@ function Runtime.new(zone, options)
       if job.passes == 1 and self._shmOn then
         job.luaAtStart = utils.luaKb(self)
         if self._traceOn then
-          Log.emitf("rfsuite.widget.job", "trace", "%s started, lua %d kB", tostring(jobKind), job.luaAtStart)
+          Log.emitf("rfsuite.widget.job", "trace", "%s started, lua %d kB%s", tostring(jobKind), job.luaAtStart,
+            alone and ", no turn of the MSP queue beside it" or "")
         end
       end
       local stepOk, stepDone = pcall(job.step, self)
+      -- The scene has just been built, by whatever theme: the notice goes over it in the same pass.
+      if stepOk and stepDone and jobKind == "scene" and self._cellsTile ~= nil then
+        local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
+        if CellsNotice then stepOk, stepDone = pcall(CellsNotice.lay, self) end
+      end
       if stepOk and stepDone and job.luaAtStart and counted and self.built then
         Log.emitf("rfsuite.widget.job", "debug", "%s built: %d pass(es), %d objects, lua %d -> %d kB",
           tostring(jobKind), job.passes, self._lastChildCount or 0, job.luaAtStart, utils.luaKb(self))
@@ -6327,7 +6697,11 @@ function Runtime.new(zone, options)
       uidWait = type(msp) == "table" and msp.uidReadSettled == false
     end
     if (not ready or uidWait) and self.flightMode ~= "postflight" and self.flightMode ~= "offline"
-      and not explicitView and not tuningMode then
+      and not explicitView and not tuningMode
+      -- At full screen the theme's page is there only where the theme draws that itself.
+      and not ((event == nil or self._viewBase ~= nil) and utils.showsLostLink(self)) then
+      -- It draws nothing with sources, so what the view before it named is not read on.
+      self._snapshotSources = nil
       -- Full screen and the zone are two splashes, because only the first carries the tool control.
       local fullscreenSplash = event ~= nil
       local useStandby = standbyRenderActive
@@ -6525,7 +6899,12 @@ function Runtime.new(zone, options)
       nextRenderKey = self._cachedRenderKey
     end
 
-    self._snapshotSources = viewSources
+    if viewSources ~= self._snapshotSources then
+      -- Ahead of the list: a pass stopped behind it has the next tick look.
+      self._txBatteryOn = true
+      self._snapshotSources = viewSources
+      utils.readTxBattery(self, nowSeconds())
+    end
 
     -- The job that builds this surface, named before the key is compared: a kind that has raised
     -- JOB_FAULT_LIMIT times in a row is not armed again, and the failure surface takes its place
@@ -6593,6 +6972,20 @@ function Runtime.new(zone, options)
       if jobKind ~= "fs_theme" then self._fullscreenBarControls = nil end
     end
 
+    -- A save that arming has cut, the cell count in use, or the notice that it is unclear, over the scene once that is up.
+    local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+    if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil
+        or saves and saves.cutByArm and self.state.armed ~= true)
+        and self._job == nil and self.built and jobKind == "scene" then
+      local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
+      if CellsNotice then CellsNotice.step(self)
+      -- Its file did not load: not asked for on every pass, but over for this connection.
+      else
+        if saves then saves.cutByArm = nil end
+        if self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
+      end
+    end
+
     -- The battery prompt's own work, last and only into a free slot: the registry read and the
     -- pick both touch the card, and neither is worth delaying a build for. The steady state
     -- past the load is three table reads. Both are one-shot jobs (see the dispatcher): neither is
@@ -6654,6 +7047,7 @@ function Runtime.new(zone, options)
   end
 
   function widget.background(self)
+    if self._lostLinkOver then utils.dropLostPage(self) end
     if Sensors and Sensors.passBegins then Sensors.passBegins() end
     -- Off screen. The overlay's own tick refuses to drive from here and cleans up instead, which
     -- is what makes a widget scrolled away stop writing the two variables.

@@ -1,0 +1,1 @@
+- **The governor box of the classic themes shows its states and the reasons against arming in German too, written out: a long text takes two lines or a smaller font (`widgets/dashboard/objects/text`)**
