@@ -1850,15 +1850,6 @@ local function viewJobStep(self)
   return true
 end
 
--- Whether this job pass builds a theme's view whose file is in memory. Such a build has the pass to itself: the queue's turn
--- waits for the next one, since an answer of the board can cost thousands of instructions to take in.
-local function buildsThemeView(self)
-  if self._job.step ~= viewJobStep then return false end
-  local Views = viewsModule()
-  local entry = Views and Views.find(self, self._job.kind) or nil
-  return entry ~= nil and entry.load ~= nil and entry.loaded ~= nil
-end
-
 -- What the derived snapshot resolves while a fullscreen view stands whose module names readings of
 -- its own: the theme's sources (`self.boxSources`, collected at the theme load) followed by the
 -- view's `sources(zone, state)` and those of the pages it draws from (`ctx.page`), without duplicates. Nil where no such view is on top, and the
@@ -1992,6 +1983,21 @@ local function fsThemeJobStep(self)
   self._lastChildCount = #empty
   logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #empty)
   return true
+end
+
+-- Whether this job pass builds a theme's view whose file is in memory, or the whole scene of a theme that draws itself, in the
+-- zone or in full screen. Such a build has the pass to itself: the queue's turn waits for the next logic tick, since an answer of
+-- the board can cost thousands of instructions to take in. A theme made of boxes is built over several passes and keeps its turns.
+-- Asked by the step and not by the job's name: a theme may call a view of its own `scene`.
+local function buildsThemeView(self)
+  local step = self._job.step
+  if step == sceneJobStep or step == fsThemeJobStep then
+    return self.theme ~= nil and type(self.theme.build) == "function"
+  end
+  if step ~= viewJobStep then return false end
+  local Views = viewsModule()
+  local entry = Views and Views.find(self, self._job.kind) or nil
+  return entry ~= nil and entry.load ~= nil and entry.loaded ~= nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -6344,8 +6350,8 @@ function Runtime.new(zone, options)
     -- from, so a fallback phase does not rebuild the scene it is already showing.
     self.state.themePhase = self.themeStateKey or self.flightMode
 
-    -- JOB pass: serve the link with the minimal queue quantum, then run one job step. The build of a theme's view does without
-    -- the first (buildsThemeView).
+    -- JOB pass: serve the link with the minimal queue quantum, then run one job step. The build of a theme's view, and of the
+    -- scene of a theme that draws itself, does without the first (buildsThemeView).
     -- pump() is the queue half of tick() and nothing else, so in-flight MSP transfers
     -- keep moving while the build occupies the pass.
     --
@@ -6387,7 +6393,8 @@ function Runtime.new(zone, options)
       -- pass.
       self._passWork = self._job.kind
 
-      if MspRuntime and type(MspRuntime.pump) == "function" and not buildsThemeView(self) then
+      local alone = buildsThemeView(self)
+      if not alone and MspRuntime and type(MspRuntime.pump) == "function" then
         if type(_G) == "table" then
           _G.rfsuite = _G.rfsuite or {}
           _G.rfsuite.session = _G.rfsuite.session or {}
@@ -6417,7 +6424,8 @@ function Runtime.new(zone, options)
       if job.passes == 1 and self._shmOn then
         job.luaAtStart = utils.luaKb(self)
         if self._traceOn then
-          Log.emitf("rfsuite.widget.job", "trace", "%s started, lua %d kB", tostring(jobKind), job.luaAtStart)
+          Log.emitf("rfsuite.widget.job", "trace", "%s started, lua %d kB%s", tostring(jobKind), job.luaAtStart,
+            alone and ", no turn of the MSP queue beside it" or "")
         end
       end
       local stepOk, stepDone = pcall(job.step, self)
