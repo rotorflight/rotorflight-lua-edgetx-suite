@@ -5732,9 +5732,12 @@ function Runtime.new(zone, options)
     local wasFblConnected = self.lastFblConnected == true
     local ready, statusLine = updateConnectionState(self)
     -- With the link itself, and not with the flight controller: one that was never identified has sent figures as well.
-    -- Nor may the sensors go on answering for it; for one that was, they are reset further down.
+    -- Nor may the sensors go on answering for it; for one that was, they are reset further down. Not in a flight, which has
+    -- no identification between two losses either: its figures come from the sensors that were found.
     if self.state.rfConnected ~= true and next(self.state.heard) ~= nil then
-      if not wasFblConnected and Sensors and type(Sensors.reset) == "function" then Sensors.reset("link_lost") end
+      if not wasFblConnected and self.state.armed ~= true and Sensors and type(Sensors.reset) == "function" then
+        Sensors.reset("link_lost")
+      end
       self.state.heard = {}
     end
     local isFblConnected = self.state.fblConnected == true
