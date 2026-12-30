@@ -58,7 +58,8 @@ the radio. A view in the zone is not asked for `sources`; it sees what the phase
 The `views` of a theme's `init.lua` are checked whether the theme takes fullscreen or not. For
 the rules below each module is built once: a fullscreen view (`where` `"fullscreen"` or `"both"`) at the fullscreen
 size with the recording `ctx`, its presses fired and held to the rules above, and a zone view
-(`"zone"` or `"both"`) without a `ctx`, as the widget builds it. The records a view reaches
+(`"zone"` or `"both"`) as the widget builds it: without a `ctx`, or with `ctx.page` alone
+where `init.lua` says `contract = 2` or more. The records a view reaches
 through `ctx.entry` and `ctx.list` are the widget's own, from `fullscreen_menu.lua`; `ctx.run`
 looks the entry and the option up again by id among them, as the widget does, and records the
 action that would follow rather than doing the work. A view is **red** where:

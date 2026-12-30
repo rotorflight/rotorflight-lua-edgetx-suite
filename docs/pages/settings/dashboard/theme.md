@@ -105,6 +105,9 @@ settings for, with or without its flight controller connected.
   off and its select is hidden.
 - **A theme installed with the RFSuite updater** under the name of one that comes with RFSuite stands in that one's place, as
   *Urban (installed)* for example, with the settings made for it ([User themes](../../../dashboard/user-themes.md)).
+- **A theme written for a newer RFSuite** can be chosen and is shown like any other. Under the selects the page then says
+  *This theme is written for a newer RFSuite. Some of it may not work.*, and the dashboard says it once more
+  ([Themes](../../../dashboard/themes.md)). An update of the suite helps.
 - **The theme list is kept between visits.** The page lists the theme folders when it is first
   opened and keeps that list while the tool runs, until the tool drops the page from its cache of
   recently opened pages. The page has no *Reload*: a theme copied onto the card while the tool is

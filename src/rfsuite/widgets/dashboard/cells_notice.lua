@@ -1,8 +1,10 @@
--- What the pilot is told about the cell count, a line at the lower edge of the widget zone, over whatever theme
--- is on. Themes do nothing for it. It is one of two:
+-- What the pilot is told about the cell count or about the theme, a line at the lower edge of the widget zone, over whatever
+-- theme is on. Themes do nothing for it. It is one of three, the first that is due:
 --
 --   the notice that the count is unclear, while `state.cellsUnclear` (lib/pack_cells.lua, `unclearNow`);
---   the count in use for a moment, while `state.cellsCounted` holds one (`countNow` there).
+--   the count in use for a moment, while `state.cellsCounted` holds one (`countNow` there);
+--   for a moment that the theme is written for a newer suite, while `widget._newerTheme` says so (`noteTheme`)
+--   and the arm state is read as disarmed. Once for each theme while the radio is on.
 --
 -- `widget._cellsTile` is the line made for the zone, the language and the color scheme: made once in a job of its
 -- own, because fitting the text is most of its cost, and laid again over every scene built after that. The notice
@@ -18,8 +20,8 @@ local MAX_W = 560
 -- The most of the zone it may take, and the most it needs for two rows.
 local SHARE, MAX_H = 0.4, 64
 local PADDING_X, PADDING_Y = 8, 5
--- How long the count stands, in hundredths of a second from when it is drawn: the pilot plugs the pack in at the
--- model and looks at the radio after that.
+-- How long the count and the word on the theme stand, in hundredths of a second from when it is drawn: the pilot
+-- plugs the pack in at the model and looks at the radio after that.
 local COUNT_SHOWN_TICKS = 1000
 local UNCLEAR = "unclear"
 
@@ -33,9 +35,17 @@ local function scheme(widget)
   return general and general.color_scheme
 end
 
--- What is due: the notice, the count to tell (a table), or nil.
+-- What is due: the notice, the count or the theme to tell of (a table), or nil.
 local function due(widget)
-  return widget.state.cellsUnclear and UNCLEAR or widget.state.cellsCounted
+  local state, newer = widget.state, widget._newerTheme
+  if state.cellsUnclear then return UNCLEAR end
+  if state.cellsCounted or newer == nil then return state.cellsCounted end
+  -- Over, or shown by another dashboard before this one came to it.
+  if newer.till and getTime() >= newer.till or not newer.till and _G.rfsuite.newerThemes[newer.path] == true then
+    widget._newerTheme = nil
+    return nil
+  end
+  return state.armedTaken == true and state.armed ~= true and newer or nil
 end
 
 -- Made for this zone, language and colors.
@@ -52,6 +62,18 @@ local function drop(widget, tile)
   if _G.rfsuite.clearModule then _G.rfsuite.clearModule("widgets/dashboard/cells_notice.lua") end
 end
 
+--- The dashboard has loaded the theme at `path`, written for version `contract` of the theme contract, a newer one than this
+--- suite's: a line in the log, and the word on it is due, once for each theme while the radio is on.
+function M.noteTheme(widget, path, contract)
+  local told = _G.rfsuite.newerThemes or {}
+  _G.rfsuite.newerThemes = told
+  if told[path] == nil then
+    told[path] = false
+    log("info", "%s is written for version %s of the theme contract, newer than this suite's", path, tostring(contract))
+  end
+  if told[path] == false then widget._newerTheme = { path = path } end
+end
+
 --- Makes the line and puts it over the scene that is up. A zone too small for the text gets none.
 function M.make(widget)
   local zone, what = widget.zone, due(widget)
@@ -61,11 +83,15 @@ function M.make(widget)
   local tile = { w = zone.w, h = zone.h, i18n = widget.i18n, scheme = scheme(widget), what = what }
   widget._cellsTile = tile
   if count then count.till = count.till or getTime() + COUNT_SHOWN_TICKS end
+  local newer = count and count.path
   local Notice = assert(loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/notice.lua", _G.rfsuite.loadMode or "t"))()
   local colors = _G.rfsuite.require("lib/color_schemes.lua").colors(tile.scheme)
   local t = widget.i18n and widget.i18n.t
-  local text
-  if not count then
+  local text, short
+  if newer then
+    text = (t and t("widgets.dashboard.theme_newer")) or "This theme is written for a newer RFSuite. Some of it may not work."
+    short = (t and t("widgets.dashboard.theme_newer_short")) or "Theme for a newer RFSuite"
+  elseif not count then
     text = (t and t("widgets.dashboard.cells_unclear")) or "Cell count unclear, please check the battery settings"
   elseif count.estimated then
     text = (t and t("widgets.dashboard.cells_estimated")) or "about %dS, estimated"
@@ -73,7 +99,7 @@ function M.make(widget)
     text = (t and t("widgets.dashboard.cells_detected")) or "%dS detected"
   end
   local w = math.min(MAX_W, zone.w - 2 * MARGIN)
-  if count then
+  if count and not newer then
     text = string.format(text, count.cells)
     -- No wider than its few words.
     local textW = lcd.sizeText(text, _G.STDSIZE or 0)
@@ -82,7 +108,7 @@ function M.make(widget)
   local x = math.floor((zone.w - w) / 2)
   local room = math.min(MAX_H, math.floor(zone.h * SHARE))
   local nodes = {}
-  if not Notice.append(nodes, x, 0, w, room, text, {}, colors) then
+  if not (Notice.append(nodes, x, 0, w, room, text, {}, colors) or short and Notice.append(nodes, x, 0, w, room, short, {}, colors)) then
     log("debug", "cell count notice: no room in %sx%s", tostring(zone.w), tostring(zone.h))
     return
   end
@@ -95,12 +121,14 @@ function M.make(widget)
     color = count and colors.accent or colors.warning, filled = false, thickness = 2, rounded = 7 }
   if count then
     -- The arm state as well: taking the line off can wait for a scene in work.
-    local function visible() return tile.what ~= nil and widget.state.armed ~= true end
+    local state = widget.state
+    local function visible() return tile.what ~= nil and state.armed ~= true and (not newer or state.armedTaken == true) end
     for i = 1, #nodes do nodes[i].visible = visible end
   end
   lvgl.build(nodes)
   tile.nodes = nodes
-  log("debug", "cell count %s up, %dx%d", count and "line" or "notice", w, h)
+  if newer then _G.rfsuite.newerThemes[newer] = true end
+  log("debug", "%s up, %dx%d", newer and "word on a newer theme" or count and "cell count line" or "cell count notice", w, h)
 end
 
 --- Over a scene that has just been built, in the same pass. Always true: the scene's job is done.
@@ -132,6 +160,9 @@ function M.step(widget)
     else
       drop(widget, tile)
     end
+  elseif tile == nil and widget._newerTheme == nil and _G.rfsuite.clearModule then
+    -- Asked for a word whose time was over by then, and not for one that waits for the arm state.
+    _G.rfsuite.clearModule("widgets/dashboard/cells_notice.lua")
   end
 end
 

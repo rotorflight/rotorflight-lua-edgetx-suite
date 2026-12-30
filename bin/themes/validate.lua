@@ -28,7 +28,8 @@
 --
 -- The views a theme registers (`views` in init.lua) are checked whether it takes fullscreen or
 -- not. Each module is built -- a fullscreen view with the recording `ctx`, its presses fired and
--- held to the rules above; a zone view without one -- and a view is red where
+-- held to the rules above; a zone view without one, or with `ctx.page` alone where the theme declares version 2 of the
+-- contract or a later one -- and a view is red where
 --
 --   * an entry has no `id` or `module`, or a `where` that is not "fullscreen", "zone" or "both";
 --   * its module does not load or has no build(), or a build raises;
@@ -42,7 +43,7 @@
 --     CONDITION_BUDGET instructions per call on any of them.
 --
 -- A free-form theme, whether it takes fullscreen or not, is also built in each phase with the facts that can be missing on
--- a radio -- the link's time, the transmitter's battery, a model picture, the ESC status --, without all of them and without
+-- a radio -- the link's time, the transmitter's battery, a model picture and its size, the ESC status, leave to write to the flight controller --, without all of them and without
 -- each one. Every getter of these builds is asked once, since that is where a theme reads them. It is red where the module
 -- or a getter raises.
 --
@@ -52,7 +53,8 @@
 --   * `look` names a file that does not load or answers no function, or the function raises or answers no table, in the light
 --     or in the dark scheme;
 --   * a colour is not one `lcd.RGB` gives or has a name the views do not know, `textStep` is not -1, 0 or 1, `spacing` is not
---     from 0.5 to 1.5, or `telemetry` is no list of one to twelve readings the suite knows;
+--     from 0.5 to 1.5, `telemetry` is no list of one to twelve readings the suite knows, `units` is no boolean, or
+--     `tempColors` is not "standard" or "early";
 --   * a text or a line cannot be told from its page, or a text from the bar it stands on, or one of the four does not build in that look, or `details` names none of the theme's views;
 --   * a key in the manifest's `keys` is none the widget answers, or is bound to an action it does not know.
 --
@@ -258,6 +260,8 @@ local function addFacts(state, lacks)
   state.derived = { model_name = "Model", model_image_own = picture,
     model_image = picture and "/IMAGES/Model.png" or SRC_PREFIX .. "widgets/dashboard/gfx/logo.png" }
   if state.rfConnected and lacks ~= "everything" and lacks ~= "the link's time" then state.linkSeconds = 95 end
+  -- A link that has come back in flight, with the tuning surface open.
+  if lacks == "leave to write" then state.writesHeld, state.inflight = true, {} end
 end
 
 -- What a module lists in its `sources`: a phase module's are asked for without a zone and its pairs completed, a
@@ -271,6 +275,8 @@ local function addNamed(state, sources, lacks, zone)
   for _, name in ipairs(sources) do
     if name == "tx_battery" and lacks ~= "the transmitter's battery" then
       state.txBattery = { volts = 7.9, percent = 72, low = false }
+    elseif name == "model_image_size" and lacks ~= "the size of the model's picture" then
+      state.derived.model_image_size = { w = 192, h = 114 }
     elseif NAMED[name] ~= nil and lacks ~= "the ESC status" then
       state.derived[name] = NAMED[name]
       if zone == nil and PAIRS[name] then state.derived[PAIRS[name]] = NAMED[PAIRS[name]] end
@@ -535,7 +541,8 @@ end
 
 -- Builds one surface with every fact there, with none, and with each one missing by itself. `build(state, lacks)` runs the
 -- module as the widget does and answers the nodes. The first that fails is told, the others would mostly repeat it.
-local LACKS = { false, "everything", "the link's time", "the transmitter's battery", "the model's picture", "the ESC status" }
+local LACKS = { false, "everything", "the link's time", "the transmitter's battery", "the model's picture", "the size of the model's picture",
+  "the ESC status", "leave to write" }
 local function checkFacts(label, phase, shown, build)
   for _, lacks in ipairs(LACKS) do
     lacks = lacks or nil
@@ -809,13 +816,19 @@ for _, view in ipairs(themeViews) do
       -- The widget asks a view for its `sources` in fullscreen only.
       local state = makeState("inflight")
       addFacts(state)
+      local withPage = type(init.contract) == "number" and init.contract >= 2
+      -- Without a ctx three arguments, as the widget hands them.
+      local function buildIn(view, nodes, place, plain)
+        if not withPage then return view.build(nodes, place, plain) end
+        return view.build(nodes, place, plain, { page = newCtx({ actions = {}, runs = {}, view = true }, plain).page })
+      end
       local okBuild, err = pcall(function()
         local place = { x = 0, y = 0, w = width, h = height }
         askKey(module, place, state)
-        module.build(children, place, state)
+        buildIn(module, children, place, state)
       end)
       if not okBuild then
-        red(label .. ": the zone build (no ctx) raised: " .. tostring(err))
+        red(label .. ": the zone build (" .. (withPage and "ctx.page alone" or "no ctx") .. ") raised: " .. tostring(err))
       else
         for _, item in ipairs(flatten(children, 0, 0, {})) do
           if item.node.press ~= nil then
@@ -828,7 +841,7 @@ for _, view in ipairs(themeViews) do
             addPhase(plain, phase, lacks)
             local place, again = { x = 0, y = 0, w = width, h = height }, {}
             askKey(own, place, plain)
-            own.build(again, place, plain)
+            buildIn(own, again, place, plain)
             return again
           end)
         end
@@ -1113,6 +1126,11 @@ local function checkLook(file)
         once(red, at .. ": spacing = " .. shown(spacing) .. " is not from 0.5 to 1.5")
       elseif spacing ~= nil and spacing > 1 and step == 1 then
         once(note, at .. ": with textStep = 1 the distances stay at 1")
+      end
+      local units, temps = rawget(answer, "units"), rawget(answer, "tempColors")
+      if units ~= nil and type(units) ~= "boolean" then once(red, at .. ": units = " .. shown(units) .. " is not true or false") end
+      if temps ~= nil and temps ~= "standard" and temps ~= "early" then
+        once(red, at .. ": tempColors = " .. shown(temps) .. " is not \"standard\" or \"early\"")
       end
       if tiles ~= nil and (type(tiles) ~= "table" or rawlen(tiles) < 1 or rawlen(tiles) > 12) then
         once(red, at .. ": telemetry is no list of one to twelve readings")

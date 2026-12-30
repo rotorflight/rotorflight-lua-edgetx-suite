@@ -113,6 +113,11 @@ changes is shown again. It waits until the flight controller's count is there an
 none if the flight controller does not answer. Arming ends it, and it does not come back on that connection unless
 the pack is changed.
 
+In the same place the dashboard says *This theme is written for a newer RFSuite. Some of it may not work.* where that is so, in a
+very small widget *Theme for a newer RFSuite*. The theme is shown all the same. The line comes once for each such theme while the
+radio is on, for ten seconds, behind the lines about the cell count, and only while the model is known to be disarmed. It is not
+shown in full screen.
+
 Where the count is in doubt at the connect, the dashboard says so before the flight instead: *Cell count unclear, please check
 the battery settings*, a line in the same place. It comes when *Cell count*
 is 0 and the voltage at the connect is a little above what a pack with fewer cells may have by *Max cell

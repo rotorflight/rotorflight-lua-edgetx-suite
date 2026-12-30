@@ -483,6 +483,9 @@ function M.build(ctx)
   if perPhase then
     cursorY = cursorY + appendPhaseOverrides(children, x, cursorY, w, i18n, "theme_", overrideOptions, nil)
   end
+  if DashboardLib.newerThemeChosen(ui.themes, ui.config, perPhase and THEME_KEYS or { "theme_preflight" }) then
+    cursorY = cursorY + appendNote(children, x, cursorY, w, "@i18n(widgets.dashboard.theme_newer)@")
+  end
 
   -- For every theme that colours the battery, unless the pilot has set the theme's own.
   cursorY = cursorY + 10

@@ -4705,6 +4705,8 @@ return {
       cells_unclear = "Cell count unclear, please check the battery settings",
       cells_detected = "%dS detected",
       cells_estimated = "about %dS, estimated",
+      theme_newer = "This theme is written for a newer RFSuite. Some of it may not work.",
+      theme_newer_short = "Theme for a newer RFSuite",
       connected_starting = "Connected, starting dashboard...",
       connected_partial_telemetry = "Connected with partial telemetry",
       build_failed = "Dashboard error",

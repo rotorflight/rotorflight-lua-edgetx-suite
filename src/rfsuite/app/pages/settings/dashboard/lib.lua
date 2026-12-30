@@ -296,7 +296,8 @@ local function scanEntry(rawEntry, loadBasePath, source, id, log)
     configurePath = configurePath,
     iconPath = themeIconPath(loadBasePath, folder),
     pages = themePages(initTable.pages, loadBasePath, folder, log),
-    standalone = initTable.standalone == true
+    standalone = initTable.standalone == true,
+    contract = initTable.contract
   }
 end
 
@@ -307,6 +308,21 @@ local function themeApi()
   return _G.rfsuite.require and _G.rfsuite.require(path) or assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
 end
 local function installedInPlace(folder) return themeApi().installed(folder) end
+
+--- Whether one of the themes that `config` names under `keys` is written for a newer suite than this one.
+function M.newerThemeChosen(themes, config, keys)
+  for i = 1, #keys do
+    local theme = M.getThemeByPath(themes, config[keys[i]])
+    if theme and theme.contract ~= nil then
+      if themeApi().newer(theme.contract) then
+        refreshDebug()
+        debugLog("%s asks for version %s of the theme contract, newer than this suite's", theme.path, theme.contract)
+        return true
+      end
+    end
+  end
+  return false
+end
 
 local SCAN_SOURCES = {
   -- `from` and `to`: the part of a loading bar a folder fills (job.progress). Most cards have no theme

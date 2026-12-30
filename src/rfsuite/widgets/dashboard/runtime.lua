@@ -1669,6 +1669,47 @@ local function logJobFault(self, jobKind, err, faults)
   end
 end
 
+-- How often in a row a view's build may end for a page of the suite's (`ctx.page`): each of the four once, and a few stops at
+-- the instruction limit that the theme's build has caught.
+utils.PAGE_TRIES = 8
+
+--- Builds `entry`, a view of the theme's, into `nodes`: answers what a pcall does, or nil where the next pass has to begin it
+--- again, because a page's code was read just now or a stop met the page while it was made (detailPage). A stop that comes out
+--- of the build is raised on. The pages it draws from are named anew by each build, and by a build alone.
+function utils.buildThemeView(self, view, entry, nodes, ctx)
+  entry.pages, entry.again, self._viewBuilding = nil, nil, entry
+  local ok, err
+  if ctx ~= nil then
+    ok, err = pcall(view.build, nodes, self.zone, self.state, ctx)
+  else
+    ok, err = pcall(view.build, nodes, self.zone, self.state)
+  end
+  self._viewBuilding = nil
+  if not ok and isCpuLimitError(err) then error(err, 0) end
+  if entry.again then
+    -- Counted on the job, so a view that is opened another time has all its tries.
+    local job = self._job
+    job.pageTries = (job.pageTries or 0) + 1
+    if job.pageTries < utils.PAGE_TRIES then return nil end
+  end
+  return ok, err
+end
+
+--- Lets go of what the view in the widget has of the suite's pages: their code, and the readings that are taken for them.
+--- Called where the view is over, where another surface stands in its place, and with every load of a theme, on whatever pass
+--- that comes: the pages are the theme module's, whose look they were made with. A build of the view reads them again.
+function utils.dropZonePages(self)
+  if self._zoneView ~= nil then self._zoneView.pages = nil end
+  if self._zoneViews ~= nil then self._zoneViews.details = nil end
+  local memo = self._viewSourcesMemo
+  if memo ~= nil and memo.inWidget then self._viewSourcesMemo, self._snapshotSources = nil, nil end
+end
+
+function utils.closeZoneView(self)
+  utils.dropZonePages(self)
+  self._zoneView = nil
+end
+
 -- The scene job in three phases, carried as fields on the job table. The old LVGL tree
 -- stands until the swap, so a stepped rebuild shows the previous frame, never a blank one.
 local function sceneJobStep(self)
@@ -1717,20 +1758,31 @@ local function sceneJobStep(self)
       -- A zone view whose build raises is given up on, with one log line, and the theme's own
       -- zone picture is built instead, in this same step -- rather than the dispatcher clearing
       -- the job and the next pass queuing the same failing build again.
-      local nodes = {}
-      local ok, err = pcall(zoneView.build, nodes, self.zone, self.state)
+      local nodes, entry = {}, self._zoneView
+      -- With `ctx.page` alone, for a theme of version 2 on (zoneViewFor).
+      local ok, err = utils.buildThemeView(self, zoneView, entry, nodes, self._zoneViews.ctx)
+      if ok == nil then return false end
       if ok then
         lvgl.clear()
         lvgl.build(nodes)
         self.built = true
         self._lastChildCount = #nodes
+        -- A page it asked for in an earlier build and in this one no more goes.
+        local details = self._zoneViews.details
+        if details ~= nil then
+          for name in pairs(details.pages) do
+            if entry.pages == nil or entry.pages[name] == nil then details.pages[name] = nil end
+          end
+        end
+        -- The key it was built for, with that of its pages, else the next tick builds it once more.
+        if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end
         return true
       end
-      if isCpuLimitError(err) then error(err, 0) end
-      local entry = self._zoneView
-      widgetLog(self, "zone view '" .. tostring(entry and entry.id) .. "' of the theme did not build: " .. tostring(err), "warn")
-      if entry ~= nil then entry.failed = true end
-      self._zoneView = nil
+      -- Given up first: what a theme raises need not be a text, and may raise again when it is made one.
+      entry.failed = true
+      utils.closeZoneView(self)
+      widgetLog(self, "zone view '" .. tostring(entry.id) .. "' of the theme did not build: "
+        .. (type(err) == "string" and err or "it raises a " .. type(err)), "warn")
     end
     -- A free-form theme builds in one step, exactly as before -- the engine cannot chunk
     -- what it does not render.
@@ -1815,13 +1867,8 @@ local function viewJobStep(self)
     -- raising out of the step: the dispatcher would clear the job and the next pass queue the
     -- same failing build again. A replaced look is built from the core module at once; a view of
     -- the theme's own has been closed, and the next pass builds what lies under it.
-    -- The pages it draws from (`ctx.page`) are named anew by each build, and by a build alone.
-    entry.pages, entry.again, self._viewBuilding = nil, nil, entry
-    local ok, err = pcall(view.build, children, self.zone, self.state, viewCtx(self))
-    self._viewBuilding = nil
-    if not ok and isCpuLimitError(err) then error(err, 0) end
-    -- It asked for a page whose code was read just now (detailPage).
-    if entry.again then return false end
+    local ok, err = utils.buildThemeView(self, view, entry, children, viewCtx(self))
+    if ok == nil then return false end
     if not ok then
       Views.fail(self, entry, "did not build: " .. tostring(err))
       if entry.theme then return true end
@@ -1860,8 +1907,10 @@ local function buildsThemeView(self)
 end
 
 -- What the derived snapshot resolves while a fullscreen view stands whose module names readings of
--- its own: the theme's sources (`self.boxSources`, collected at the theme load) followed by the
--- view's `sources(zone, state)` and those of the pages it draws from (`ctx.page`), without duplicates. Nil where no such view is on top, and the
+-- its own, or a view in the widget that draws from a page: the theme's sources (`self.boxSources`,
+-- collected at the theme load) followed by the
+-- view's `sources(zone, state)` and those of the pages it draws from (`ctx.page`), without duplicates; a view in the widget
+-- is not asked for its own. Nil where no such view is on top, and the
 -- snapshot then resolves the theme's sources alone -- so a reading only a view shows is read only
 -- while that view is open.
 --
@@ -1870,9 +1919,7 @@ end
 -- source list of the theme -- a theme reload replaces the latter -- so a standing view costs two
 -- comparisons a pass. A pair the host completes for the theme (PAIRED_SOURCES) is not completed
 -- for a view: it names both halves itself.
-local function viewSnapshotSources(self, Views, viewId)
-  if viewId == nil then return nil end
-  local entry = Views.find(self, viewId)
+local function viewSnapshotSources(self, entry, inWidget)
   local view = entry and entry.loaded or nil
   local pages = entry and entry.pages or nil
   if view == nil or (pages == nil and type(view.sources) ~= "function") then return nil end
@@ -1887,6 +1934,9 @@ local function viewSnapshotSources(self, Views, viewId)
   local function add(module)
     if type(module.sources) ~= "function" then return end
     local ok, declared = pcall(module.sources, self.zone, self.state)
+    -- Stopped in one of the suite's pages, which ends by itself: asked again in the next pass, else the list would stand
+    -- without its readings for as long as the view does. A theme's own may have no end, so it is not.
+    if not ok and module ~= view and isCpuLimitError(declared) then error(declared, 0) end
     if not ok or type(declared) ~= "table" then return end
     for i = 1, #declared do
       local src = declared[i]
@@ -1898,9 +1948,9 @@ local function viewSnapshotSources(self, Views, viewId)
       end
     end
   end
-  add(view)
+  if not inWidget then add(view) end
   for i = 1, count do add(pages[i]) end
-  self._viewSourcesMemo = { view = view, base = base, pages = pages, list = list, txBattery = txBattery }
+  self._viewSourcesMemo = { view = view, base = base, pages = pages, list = list, txBattery = txBattery, inWidget = inWidget }
   return list
 end
 
@@ -2842,7 +2892,8 @@ function utils.followLostLink(self, connected, refused, now)
       if Views then Views.closeReadings(self) end
     end
     if self._zoneView ~= nil then
-      self._treeKind, self._treeKey, self._zoneView, self._zoneViewKey = nil, nil, nil, nil
+      utils.closeZoneView(self)
+      self._treeKind, self._treeKey, self._zoneViewKey = nil, nil, nil
     end
   end
   if connected then
@@ -3855,14 +3906,23 @@ end
 --- `ctx.page(name)`: what one of the four views says, "battery", "link", "status" or "telemetry", as data for a theme that draws it
 --- itself (theme_views/detail.lua says what a page is), or nil with a line in the log.
 ---
+--- `list` is what the view belongs to: nil for the registry of the fullscreen views, else the views in the widget.
 --- Only for the build of a theme's own view. That view stands on the stack while it is shown and at no other time, so the
 --- readings the page needs beyond the theme's are read while it is (viewSnapshotSources), and it is built again when
 --- what the page took once has changed (views.lua `viewKey`); both ask the entry's `pages`. The scene under the views is
 --- also what a flight begins with, in a pass that has no room for this.
-local function detailPage(self, name)
-  local entry, registry = self._viewBuilding, self._viewRegistry
+local function detailPage(self, name, list)
+  local entry, held = self._viewBuilding, nil
+  -- First of all, and until the page is there, the build counts as one to begin again: a stop in here can be caught by the
+  -- theme, whose build then goes on without the page. `held`: a page asked for before this one has ended the build already.
+  if entry ~= nil then
+    held = entry.again
+    entry.again = true
+  end
+  local registry = list or self._viewRegistry
   local known = type(name) == "string" and DETAIL_VIEWS["detail_" .. name] ~= nil
   if entry == nil or registry == nil or not known then
+    if entry ~= nil then entry.again = held end
     Log.emitf("rfsuite.widget.view", "warn", known and "ctx.page(%s) is for the build of a theme's own view" or "ctx.page(%s): no such page",
       tostring(name))
     return nil
@@ -3876,12 +3936,14 @@ local function detailPage(self, name)
     -- Reading the page's code and building the view do not share a pass (viewJobStep): this build ends here, and the next
     -- pass begins it again. The mark says so as well, where the theme's build catches what is raised: no second page is read
     -- in this pass then, and nothing of this build is shown.
-    if not entry.again then
+    if not held then
       module = shared.load(name)
-      if module == nil then return nil end
+      if module == nil then
+        entry.again = held
+        return nil
+      end
       module.prepare()
       shared.pages[name] = module
-      entry.again = true
     end
     error("ctx.page: the view is built in the next pass", 0)
   end
@@ -3891,7 +3953,10 @@ local function detailPage(self, name)
     pages[name] = module
     pages[#pages + 1] = module
   end
-  return module.page(self.state)
+  local ok, page = pcall(module.page, self.state)
+  if ok or not isCpuLimitError(page) then entry.again = held end
+  if not ok then error(page, 0) end
+  return page
 end
 
 --- Take the fullscreen mode for the theme now loaded, and reset what belongs to the previous one.
@@ -4021,7 +4086,9 @@ end
 -- A view a free-form theme registers with `where = "zone"` or `"both"` replaces the theme's zone
 -- picture while its `openWhen` holds -- a level, not an edge: it shows exactly as long as the
 -- condition does, armed or not. It is display only. It is not on the view stack, it answers no
--- key, and it is built without a `ctx`, so it binds no press; a zone receives no touch anyway.
+-- key, and it is built without a `ctx`, or with one that has `page` alone where the theme declares
+-- version 2 of the contract, so it binds no press; a zone receives no touch anyway. One written for
+-- version 1 may take any `ctx` for full screen.
 --
 -- None of this is reached by a declarative theme. The list is read by the scene build, in the
 -- branch only a free-form theme's module takes, and the condition is asked by a `refresh`
@@ -4043,6 +4110,12 @@ local function pickZoneView(self)
   return nil
 end
 
+-- The render key of a zone view that is loaded: its module's own, and with it that of the pages it draws from.
+local function zoneViewKey(self, entry)
+  if entry.pages ~= nil then return viewsModule().viewKey(self, entry, entry.id) end
+  return entry.loaded.renderKey(self.zone, self.state)
+end
+
 -- What the wrapper below does on a tick: take itself out once the theme that put it in place has
 -- gone, or else ask which zone view shows and mark the scene for a rebuild when that, or the
 -- view's own render key, has changed.
@@ -4061,11 +4134,16 @@ local function zoneViewTick(self)
   if self.theme == nil or type(self.theme.build) ~= "function" then return end
   local view = pickZoneView(self)
   if view ~= self._zoneView then
+    if self._traceOn then
+      Log.emitf("rfsuite.widget.view", "trace", "in the widget: %s, before it %s%s", view and view.id or "the theme",
+        self._zoneView and self._zoneView.id or "the theme", self._zoneViews.details and ", the suite's page let go" or "")
+    end
+    utils.closeZoneView(self)
     self._zoneView = view
     self._zoneViewKey = nil
     self.built = false
-  elseif view ~= nil and view.loaded ~= nil and type(view.loaded.renderKey) == "function" then
-    local key = view.loaded.renderKey(self.zone, self.state)
+  elseif view ~= nil and view.loaded ~= nil and (view.pages ~= nil or type(view.loaded.renderKey) == "function") then
+    local key = zoneViewKey(self, view)
     if key ~= self._zoneViewKey then
       self._zoneViewKey = key
       self.built = false
@@ -4111,15 +4189,19 @@ end
 --- it is first shown, through the theme loader; one that does not load is not asked for again.
 zoneViewFor = function(self)
   if self._zoneViewsPath ~= self.themePath then
-    self._zoneViewsPath = self.themePath
     local initTable, base, folder = loadThemeInit(self.themePath)
     local list = themeViewList(initTable, base, folder, "zone")
     if list ~= nil and #list == 0 then list = nil end
+    if list ~= nil and type(initTable.contract) == "number" and initTable.contract >= 2 then
+      list.ctx, list.key = { page = function(name) return detailPage(self, name, list) end }, zoneViewKey
+    end
     self._zoneViews = list
     self._zoneView = nil
     self._zoneViewKey = nil
+    if list ~= nil then installZoneViewRefresh(self) end
+    -- Behind all of it: a call that is stopped on the way has the next one do it again.
+    self._zoneViewsPath = self.themePath
     if list == nil then return nil end
-    installZoneViewRefresh(self)
     self._zoneView = pickZoneView(self)
   end
   local entry = self._zoneView
@@ -5530,6 +5612,7 @@ function Runtime.new(zone, options)
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
     self.theme, self.themeStateKey = module, stateKey
+    if self._zoneViews ~= nil then utils.dropZonePages(self) end
     if module ~= nil then self._startLoad = nil end
     -- A theme that says it shows a link lost in flight itself, with a module of its own that can: boxes cannot, and
     -- Default standing in for the theme has promised nothing.
@@ -5538,6 +5621,19 @@ function Runtime.new(zone, options)
     end
     self.themeStateKeys = themeStateKeys(declares)
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
+    -- A theme written for a newer suite is loaded like any other, and the pilot is told once (cells_notice.lua).
+    -- One whose word stands while it is loaded again keeps it; one that has been told of loads nothing for it.
+    local newer = self._newerTheme
+    self._newerTheme = nil
+    if declares ~= nil and declares.contract ~= nil and ThemeApi and ThemeApi.newer(declares.contract) then
+      local told = _G.rfsuite.newerThemes
+      if newer ~= nil and newer.path == selectedTheme then
+        self._newerTheme = newer
+      elseif told == nil or told[selectedTheme] ~= true then
+        local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
+        if CellsNotice then CellsNotice.noteTheme(self, selectedTheme, declares.contract) end
+      end
+    end
     local failedBefore = utils.themeFailRepeat
     utils.themeFailRepeat = nil
     self._themeFailedFor = (self.theme == nil) and failKey or nil
@@ -6743,8 +6839,12 @@ function Runtime.new(zone, options)
       -- which is drawn by the same builder.
       if not self.built then
         -- The splash or standby replaces whatever stood, a full-screen info bar included, whose
-        -- readings stop with it (fullscreen_controls.lua `refresh`).
+        -- readings stop with it (fullscreen_controls.lua `refresh`), and what a view in the widget has of
+        -- the suite's pages.
         self._fullscreenBarControls = nil
+        if self._zoneViews ~= nil and self._zoneViews.details ~= nil then
+          utils.dropZonePages(self)
+        end
         if useStandby and not jobCapped(self, "standby") then
           self._job = { kind = "standby", step = standbyJobStep, fullscreen = fullscreenSplash, intro = intro }
         elseif not useStandby and not jobCapped(self, "splash") then
@@ -6844,7 +6944,8 @@ function Runtime.new(zone, options)
         if pick.openRequest ~= nil then takeBatteryPickOpen(self, Views, pick) end
         viewId, viewKey = Views.resolve(self)
         if self._viewBase ~= nil then viewId, viewKey = resolveThemeMode(self, viewId, viewKey) end
-        viewSources = viewSnapshotSources(self, Views, viewId)
+        viewSources = viewId ~= nil and viewSnapshotSources(self, Views.find(self, viewId)) or nil
+        if self._zoneViews ~= nil and self._zoneViews.details ~= nil then utils.dropZonePages(self) end
       end
       self._viewId = viewId
       nextRenderKey = viewKey
@@ -6871,12 +6972,15 @@ function Runtime.new(zone, options)
         self._renderKeyCached = true
       end
       nextRenderKey = self._cachedRenderKey
+      local zoneView = self._zoneView
+      if zoneView ~= nil and zoneView.pages ~= nil then viewSources = viewSnapshotSources(self, zoneView, true) end
     end
 
     if viewSources ~= self._snapshotSources then
       -- Ahead of the list: a pass stopped behind it has the next tick look.
       self._txBatteryOn = true
       self._snapshotSources = viewSources
+      if viewSources == nil then self._viewSourcesMemo = nil end
       utils.readTxBattery(self, nowSeconds())
     end
 
@@ -6946,13 +7050,18 @@ function Runtime.new(zone, options)
       if jobKind ~= "fs_theme" then self._fullscreenBarControls = nil end
     end
 
-    -- The cell count in use, or the notice that it is unclear, over the scene once that is up.
-    if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil)
+    -- The cell count in use, the notice that it is unclear or the one for a theme of a newer suite, over the scene once that
+    -- is up.
+    if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil
+          or self._newerTheme ~= nil and self.state.armed ~= true)
         and self._job == nil and self.built and jobKind == "scene" then
       local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
       if CellsNotice then CellsNotice.step(self)
-      -- Its file did not load: not asked for on every pass, but over for this connection.
-      elseif self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
+      else
+        -- Its file did not load: not asked for on every pass, but over for this connection.
+        self._newerTheme = nil
+        if self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
+      end
     end
 
     -- The battery prompt's own work, last and only into a free slot: the registry read and the

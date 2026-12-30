@@ -36,7 +36,7 @@ do
 end
 
 -- The one change of a self-test run: { file, from, to, applied }, taken wherever that file is loaded.
-local mutation, asked = nil, {}
+local mutation, asked, plainOpen = nil, {}, nil
 
 -- `mark`: the updater's record beside the theme; `files`: the theme's own, by their names.
 local function newWorld(mark, files)
@@ -60,19 +60,14 @@ local function newWorld(mark, files)
     end
     return plainLoad(path, mode)
   end
-  -- The radio's own answer for a file: whether it is there. Those of the user folder are written down.
+  -- The questions to the card whether a file of the user folder is there are written down.
   asked = {}
-  local plainStat = _G.fstat
-  _G.fstat = function(path)
-    if string.sub(path, 1, #USER) == USER then asked[#asked + 1] = path end
-    local real = string.sub(path, 1, #CORE) == CORE and SRC .. string.sub(path, #CORE + 1) or path
-    if string.sub(path, 1, #USER) == USER or string.find(path, "/themes/", 1, true) then
-      local f = io.open(real, "rb")
-      if not f then return nil end
-      f:close()
-      return { size = 1, attrib = 0 }
-    end
-    return plainStat(path)
+  plainOpen = plainOpen or io.open
+  io.open = function(path, mode)
+    if mode == "r" and string.sub(path, 1, #USER) == USER and string.find(path, "/in[a-z]+%.[a-z]+$") then asked[#asked + 1] = path end
+    -- The shipped files stand in this repository.
+    if string.sub(path, 1, #CORE) == CORE then path = SRC .. string.sub(path, #CORE + 1) end
+    return plainOpen(path, mode)
   end
   for name, text in pairs(files or {}) do
     _G.mkdir(USER .. string.match(name, "^[^/]+"))
@@ -245,8 +240,8 @@ local GROUPS = { dashboard = dashboardChecks, list = listChecks }
 if selfTest then
   local API, RUNTIME, LIB = "widgets/dashboard/theme_api.lua", "widgets/dashboard/runtime.lua", "app/pages/settings/dashboard/lib.lua"
   local MUTATIONS = {
-    { "dashboard", "a copy without the record taken", API, 'fstat(folder .. "installed.json") ~= nil and ', "" },
-    { "dashboard", "a half installed one taken", API, ' and fstat(folder .. "init.lua") ~= nil', "" },
+    { "dashboard", "a copy without the record taken", API, 'there(folder .. "installed.json") and ', "" },
+    { "dashboard", "a half installed one taken", API, ' and there(folder .. "init.lua")', "" },
     { "dashboard", "asked at each load", API, "if known[name] == nil then", "if true then" },
     { "dashboard", "the theme told the user path", API, '(user and not M.stands(name) and "user/" or "system/")', '(user and "user/" or "system/")' },
     { "dashboard", "a theme that does not load leaves Default", RUNTIME, 'if base == USER_THEME_BASE and parseThemePath(themePath) == "system" then', "if false then" },
