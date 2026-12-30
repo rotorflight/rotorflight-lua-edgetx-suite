@@ -573,6 +573,34 @@ local function zoneChecks()
   check(held and w._zoneViews.details == nil and w._zoneViews[1].pages == nil and w._viewSourcesMemo == nil and not shows("the view"),
     "the waiting screen lets the page go", texts())
   _G.getRSSI = rssi
+  -- A view that stays open and asks for another page: the one before goes.
+  newWorld()
+  pageTheme(2, "local page = ctx.page(_G.wanted)")
+  put(USER .. "mine/view.lua", (string.gsub(bytes(USER .. "mine/view.lua"), "return { build", "return { renderKey = function() return _G.wanted end, build", 1)))
+  _G.wanted = "link"
+  w = newWidget("user/mine")
+  settle(w, "preflight")
+  _G.viewOpen = true
+  pass(w, 60)
+  local link = w._zoneViews.details.pages.link ~= nil and shows("snr=9")
+  _G.wanted = "battery"
+  pass(w, 60)
+  local pages = w._zoneViews.details.pages
+  check(link and pages.link == nil and pages.battery ~= nil and shows("cell_voltage="), "a page that is not asked for any more goes", texts())
+  -- A phase that does not load under the open view: Default's boxes stand there, without the view and without its page.
+  newWorld()
+  pageTheme(2, 'local page = ctx.page("link")')
+  put(USER .. "mine/init.lua", (string.gsub(bytes(USER .. "mine/init.lua"), 'inflight = "widget.lua"', 'inflight = "gone.lua"')))
+  w = newWidget("user/mine")
+  settle(w, "preflight")
+  _G.viewOpen = true
+  pass(w, 60)
+  held = w._zoneViews.details ~= nil
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 1, 4, 40, 1800
+  settle(w, "inflight")
+  pass(w, 40)
+  check(held and w._themeShown == "system/default" and w._zoneViews.details == nil and w._zoneViews[1].pages == nil and w._snapshotSources == nil,
+    "Default in a phase's place lets the page go", w._themeShown)
   -- A build that fails with the page in hand.
   _G.tile, _G.asked = nil, nil
   newWorld()
@@ -621,6 +649,9 @@ local function zoneChecks()
       ["view.lua"] = 'return { build = function(children, _, _, ctx) ' .. body .. ' children[1] = { type = "label", x = 0, y = 0, text = "a" } end }' }))
   end
   check(checker(2, 'assert(ctx.page("link").by.snr)'), "checker: a view in the widget gets the page")
+  check((judge({ ["init.lua"] = 'return { name = "T", contract = 1, preflight = "widget.lua", views = { { id = "v", module = "view.lua", where = "zone", openWhen = function() return true end } } }',
+    ["widget.lua"] = "return { build = function() return {} end }", ["view.lua"] = 'return { build = function(...) assert(select("#", ...) == 3) end }' })),
+    "checker: three arguments for a theme of version 1")
   check(not checker(1, 'assert(ctx.page("link").by.snr)'), "checker: not in a theme for version 1")
   check(not checker(2, 'ctx.keys.mdl = "openView:menu"'), "checker: nothing but the page")
 end
@@ -937,6 +968,8 @@ if selfTest then
     { "zone", "the page kept under the waiting screen", RUNTIME, "          utils.dropZonePages(self)\n          self._viewSourcesMemo = nil\n", "" },
     { "newer", "its file read at each load", RUNTIME, "elseif told == nil or told[selectedTheme] ~= true then", "else" },
     { "settings", "a word of the suite's that it does not offer here", FORM, "for i = 1, #GlobalKeys.OPTIONS do taken[GlobalKeys.OPTIONS[i].value] = true end", "for i = 1, #GlobalKeys.THEME_OPTIONS do taken[GlobalKeys.THEME_OPTIONS[i].value] = true end" },
+    { "zone", "every page kept that was asked for once", RUNTIME, "if entry.pages == nil or entry.pages[name] == nil then details.pages[name] = nil end", "" },
+    { "zone", "the page kept behind Default", RUNTIME, "if self._zoneView ~= nil then utils.closeZoneView(self) end", "" },
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
     { "held", "the menu's key without the held writes", "widgets/dashboard/fullscreen_menu.lua", '(state.writesHeld == true and "h" or "")', '""' },
     { "newer", "every theme taken for a newer one", API, "contract > CONTRACT", "contract > 0" },

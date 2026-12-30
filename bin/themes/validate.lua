@@ -816,17 +816,19 @@ for _, view in ipairs(themeViews) do
       -- The widget asks a view for its `sources` in fullscreen only.
       local state = makeState("inflight")
       addFacts(state)
-      local function zoneCtx(plain)
-        if type(init.contract) ~= "number" or init.contract < 2 then return nil end
-        return { page = newCtx({ actions = {}, runs = {}, view = true }, plain).page }
+      local withPage = type(init.contract) == "number" and init.contract >= 2
+      -- Without a ctx three arguments, as the widget hands them.
+      local function buildIn(view, nodes, place, plain)
+        if not withPage then return view.build(nodes, place, plain) end
+        return view.build(nodes, place, plain, { page = newCtx({ actions = {}, runs = {}, view = true }, plain).page })
       end
       local okBuild, err = pcall(function()
         local place = { x = 0, y = 0, w = width, h = height }
         askKey(module, place, state)
-        module.build(children, place, state, zoneCtx(state))
+        buildIn(module, children, place, state)
       end)
       if not okBuild then
-        red(label .. ": the zone build (" .. (zoneCtx(state) and "ctx.page alone" or "no ctx") .. ") raised: " .. tostring(err))
+        red(label .. ": the zone build (" .. (withPage and "ctx.page alone" or "no ctx") .. ") raised: " .. tostring(err))
       else
         for _, item in ipairs(flatten(children, 0, 0, {})) do
           if item.node.press ~= nil then
@@ -839,7 +841,7 @@ for _, view in ipairs(themeViews) do
             addPhase(plain, phase, lacks)
             local place, again = { x = 0, y = 0, w = width, h = height }, {}
             askKey(own, place, plain)
-            own.build(again, place, plain, zoneCtx(plain))
+            buildIn(own, again, place, plain)
             return again
           end)
         end

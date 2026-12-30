@@ -1764,6 +1764,13 @@ local function sceneJobStep(self)
         lvgl.build(nodes)
         self.built = true
         self._lastChildCount = #nodes
+        -- A page it asked for in an earlier build and in this one no more goes.
+        local details = self._zoneViews.details
+        if details ~= nil then
+          for name in pairs(details.pages) do
+            if entry.pages == nil or entry.pages[name] == nil then details.pages[name] = nil end
+          end
+        end
         -- The key it was built for, with that of its pages, else the next tick builds it once more.
         if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end
         return true
@@ -4103,7 +4110,12 @@ local function zoneViewTick(self)
     end
     return
   end
-  if self.theme == nil or type(self.theme.build) ~= "function" then return end
+  if self.theme == nil then return end
+  if type(self.theme.build) ~= "function" then
+    -- Default in the place of a phase that did not load: its boxes show no view of the theme's.
+    if self._zoneView ~= nil then utils.closeZoneView(self) end
+    return
+  end
   local view = pickZoneView(self)
   if view ~= self._zoneView then
     if self._traceOn then
