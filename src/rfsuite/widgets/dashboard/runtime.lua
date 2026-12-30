@@ -391,8 +391,8 @@ local function traceInstructionUsage(self)
   -- and nothing decides anything about the dashboard from it.
   self._usageLast = percent
   -- The last call was stopped at the limit. The stop is raised once and the innermost pcall takes it, often for "nothing there", and
-  -- what was built of that can stand.
-  if percent >= 100 then _G.rfsuite.notePartFailed() end
+  -- what was built of that can stand. A call that comes to 100 has gone through; the stop is counted as 101 (EdgeTX, widgets.cpp).
+  if percent > 100 then _G.rfsuite.notePartFailed() end
 
   -- The cheap path, taken on all but one pass in fifty: two comparisons and a clock read.
   -- Sampling has to happen on every pass, because the peak is the point of the line.
@@ -7071,7 +7071,11 @@ function Runtime.new(zone, options)
       if type(ToolHost) == "table" then ToolHost.abandon(self, "widget in the background") end
       self._toolHost = nil
     end
+    -- What a call off the screen used the radio tells nobody, so a stop in here could go unseen: as if a part had failed, for this
+    -- pass and until the theme is loaded again on the screen.
+    self._partsFailedAtLoad = false
     performBackgroundWork(self, true)
+    self._partsFailedAtLoad = false
     return 0
   end
 
