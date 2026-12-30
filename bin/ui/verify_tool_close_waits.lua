@@ -567,5 +567,17 @@ do
   check(stops > 2 and not wrong, "the same, stopped there in each pass until the tool is closed", wrong or stops .. " stops")
 end
 
+-- A restart on its own that was seen, its end stopped as well: it stored nothing, and there is nothing to say. Not seen, there is.
+for _, seen in ipairs({ true, false }) do
+  openPage("setup_mixer_swashgeometry_page")
+  local shared = _G.rfsuite.tasks.savePipeline
+  shared.run = { desc = { pageId = "elrs_fc_sync", steps = {} }, restart = true, reboot = true, phase = "reload",
+    result = { status = seen and "done" or "timeout", saved = false, restart = true, reboot = true, rebootProven = seen or nil } }
+  home.requestClose()
+  local said
+  run(900, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+  check(ended and shared.run == nil and (said == true) == not seen, "a restart on its own, " .. (seen and "seen: nothing is said" or "not seen: said"), said)
+end
+
 print(string.format("tool close waits: %d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

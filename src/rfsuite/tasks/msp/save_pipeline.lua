@@ -1969,7 +1969,7 @@ function M.leftUndone(run)
   local refused = S.outcome and S.outcome.result
   if refused and refused.refused then return true end
   local result = run and run.result
-  return result ~= nil and (result.stillBlocked or not (result.saved or result.applied)
+  return result ~= nil and (result.stillBlocked or not (result.saved or result.applied or result.rebootProven)
     or result.status == "done" and result.reboot and result.rebootProven == nil)
 end
 
