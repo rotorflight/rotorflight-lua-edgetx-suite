@@ -300,6 +300,25 @@ closed. Before, the save stopped waiting when the tool closed: the connection st
 again after the restart, and the next open of the tool reported a board that had come back long
 before as *The flight controller has not come back yet*.
 
+A model armed while the tool closes gets nothing more of what was still waiting: the rest of a save, its EEPROM write and
+the restart of the flight controller are dropped, as they are when a model is armed with the tool open. The suite learns of
+the arming from the flight controller's telemetry, so what goes out before that has arrived still reaches the model.
+
+Once the model reads as disarmed again, the dashboard says so in a line at the lower edge of the widget:
+
+- *Save cut short by arming. Please save again.*, and, where something of the save had gone out, *Some of the new values may already
+  be in use.*
+- *Armed before the save was confirmed. Please check the settings.*, where the EEPROM write had gone out and its answer was not
+  read any more: the settings can be stored.
+- That the restart could not be confirmed, and to power the flight controller off and on before flying, where a save needs a
+  restart and the settings were stored or can be.
+
+The line is never shown while the model is armed, and not in full screen. It goes when the notice of that save has been read in the
+tool, which shows it the next time it is opened, or, for a save that restarts the flight controller, the next time that page is
+opened. It also goes when that page is saved again, when the link is lost behind it, or when another flight controller connects. The
+same line is shown for a save that arming cut with the tool still open in the dashboard. Opened from the *Tools* page, the tool has
+no dashboard behind it: closed, it can no longer say anything. Look at the page again there if you have armed right behind a save.
+
 ## A save that fails after reaching the flight controller
 
 A save sends its writes one by one and then asks the flight controller to store them in its

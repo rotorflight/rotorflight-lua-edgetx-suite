@@ -862,6 +862,18 @@ function Events.passTaken()
   return state.passTaken == true
 end
 
+--- Takes the waiting telemetry frames and publishes the armed state alone: while the connect tasks run, and for a tool that
+--- closes, whose last writes still go out until MspRuntime.tick reads the craft as armed. Returns the source it published.
+function Events.readArming()
+  local telemetry_bg = ensureEventRunner("telemetry_bg")
+  if not telemetry_bg or type(telemetry_bg.wakeupConnecting) ~= "function" then return nil end
+  local ok, published = pcall(telemetry_bg.wakeupConnecting)
+  if ok then return published end
+  if Log and type(Log.emit) == "function" then
+    pcall(Log.emit, "rfsuite.events", "telemetry_bg.wakeupConnecting error: " .. tostring(published), "error")
+  end
+end
+
 function Events.wakeup(carry)
   state.passTaken = false
   ensureDeps()
@@ -1025,17 +1037,12 @@ function Events.wakeup(carry)
           pcall(Log.emit, "rfsuite.events", "custom telemetry: armed state only while the connect tasks run", "debug")
         end
       end
-      local telemetry_bg = ensureEventRunner("telemetry_bg")
-      if telemetry_bg and type(telemetry_bg.wakeupConnecting) == "function" then
-        local ok, published = pcall(telemetry_bg.wakeupConnecting)
-        if not ok and Log and type(Log.emit) == "function" then
-          pcall(Log.emit, "rfsuite.events", "telemetry_bg.wakeupConnecting error: " .. tostring(published), "error")
-        elseif published and not state.armedSourceSeen then
-          -- Once per connect: the moment the armed state first reached the radio from this pass.
-          state.armedSourceSeen = true
-          if Log and type(Log.emit) == "function" then
-            pcall(Log.emit, "rfsuite.events", "custom telemetry: armed state published from " .. tostring(published), "debug")
-          end
+      local published = Events.readArming()
+      if published and not state.armedSourceSeen then
+        -- Once per connect: the moment the armed state first reached the radio from this pass.
+        state.armedSourceSeen = true
+        if Log and type(Log.emit) == "function" then
+          pcall(Log.emit, "rfsuite.events", "custom telemetry: armed state published from " .. tostring(published), "debug")
         end
       end
     end
