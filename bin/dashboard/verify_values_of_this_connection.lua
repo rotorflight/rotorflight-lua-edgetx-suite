@@ -364,7 +364,7 @@ for _, case in ipairs({ { 1 }, { 30 }, { 1, true }, { 30, true } }) do
 end
 -- other: a pass cut off at the radio's instruction limit while it takes the new one's only headspeed, ahead of its identification.
 do
-  local cuts, stale = 0, nil
+  local cuts, stale, stored = 0, nil, 0
   for at = 15, 80 do
     world("system/default")
     fly()
@@ -407,11 +407,15 @@ do
     w.stopped["Hspd"] = true
     _G.rfsuite.require("lib/sensors.lua").reset()
     if cut then cuts = cuts + 1 end
+    -- What stands behind the cut: 333 has come on this connection and stays, 1910 is the last one's and goes.
+    local behind = rawget(w.widget.state, "rpm")
+    if behind == 333 then stored = stored + 1 end
     settle()
     run(5)
-    if rawget(w.widget.state, "rpm") == 1910 then stale = stale or at end
+    local now = rawget(w.widget.state, "rpm")
+    if now ~= (behind == 333 and 333 or nil) then stale = stale or at .. " in: " .. tostring(behind) .. ", then " .. tostring(now) end
   end
-  expect(cuts > 60, "control: the read is cut off at every place", cuts)
+  expect(cuts > 60 and stored > 5 and stored < cuts, "control: the read is cut off at every place, on both sides of the store", cuts .. ", " .. stored)
   expect(stale == nil, "other: the read cut off at the instruction limit", stale)
 end
 

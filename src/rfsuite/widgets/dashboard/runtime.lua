@@ -4454,13 +4454,13 @@ end
 
 local function setField(field, value)
   if value == nil then return end
+  -- The value itself is the mark, ahead of the store: a pass can be stopped in between, and what stands then is not it.
+  telemetryHeard[field] = value
   -- What is stored, not what a theme reads for a value not read (stateCompatMeta): a 0 that is sent is a reading.
   if value ~= rawget(telemetryTarget, field) then
     telemetryTarget[field] = value
     telemetryChanged = true
   end
-  -- Behind the value: a pass can be stopped in between, and the value before may be another helicopter's.
-  telemetryHeard[field] = true
 end
 
 -- Whether this read's arm flags are left untaken, because the MSP runtime still reads the model
@@ -4852,20 +4852,20 @@ utils.READINGS = {
 }
 
 --- Forgets what the connection before has sent, at the start and with each new session: only what this one sends is shown.
---- What has come since the link is up (`state.heard`) stays. The four numbers with a mark beside them are 0 until the mark
+--- What has come since the link is up stays: a figure that is the last one `state.heard` holds for it. The four numbers with a mark beside them are 0 until the mark
 --- says that they were read, as the flight phase and the announcements reckon with them. Not at a link lost in flight:
 --- that flight goes on, with its figures.
 function utils.forgetReadings(state)
   local heard = state.heard
-  if not heard.voltage then
+  if heard.voltage ~= rawget(state, "voltage") then
     -- The last pack's voltage stays for one use alone: the count the voltage bounds are guessed by until this one is read.
     state.voltageBefore = rawget(state, "voltage") or state.voltageBefore
   end
   for field in pairs(utils.READINGS) do
-    if not heard[field] then state[field] = nil end
+    if heard[field] ~= rawget(state, field) then state[field] = nil end
   end
-  if not heard.lq then state.lqSource = nil end
-  if not heard.current then state.escLoad = nil end
+  if rawget(state, "lq") == nil then state.lqSource = nil end
+  if rawget(state, "current") == nil then state.escLoad = nil end
   state.profile, state.rateProfile, state.batteryProfile = nil, nil, nil
   state.lastFlightEndingVoltage, state.lastFlightEndingCells = nil, nil
   state.armFlags = 0
