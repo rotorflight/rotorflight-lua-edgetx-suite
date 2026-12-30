@@ -1030,7 +1030,8 @@ local function releasePages()
   end
   if PageRegistry and type(PageRegistry.releaseAll) == "function" then
     logToFile("Releasing all pages in registry.")
-    pcall(PageRegistry.releaseAll, buildPageContext())
+    -- Stopped beside a page's close hook (the instruction limit, raised once in a pass): called again for what is left.
+    if not pcall(PageRegistry.releaseAll, buildPageContext()) then pcall(PageRegistry.releaseAll, buildPageContext()) end
   elseif state.activePageMenuId and PageRegistry and type(PageRegistry.release) == "function" then
     logToFile("Releasing active page: " .. tostring(state.activePageMenuId))
     pcall(PageRegistry.release, state.activePageMenuId, buildPageContext())
@@ -1167,6 +1168,8 @@ local function syncActivePageModule()
     -- page's own release code, and a raise in it would take the menu transition down with it --
     -- leaving the tool gone on the way to a page that had nothing wrong with it.
     local okRelease, errRelease = pcall(PageRegistry.release, state.activePageMenuId, buildPageContext())
+    -- Stopped beside the page's close hook, as in releasePages.
+    if not okRelease then okRelease = pcall(PageRegistry.release, state.activePageMenuId, buildPageContext()) end
     if not okRelease then
       reportHookCrash("PageRegistry.release", state.activePageMenuId, errRelease)
     end
@@ -4237,6 +4240,7 @@ function M.init(opts)
   state.pendingPageOpen = nil
   state.isClosing = false
   state.closeTicks = nil
+  state.closeSendSince, state.closeSaidAt, state.closeLost, state.closeSave = nil, nil, nil, nil
   state.closeReleaseSince, state.closeReleaseCut = nil, nil
   state.closeMemStart = nil
   state.mspLastTick = 0
@@ -4448,6 +4452,63 @@ local function isBackEvent(ev)
   return isGeneratedBackEvent(ev)
 end
 
+-- The screen the tool closes behind: one text on an empty panel. No page is left to show anything on.
+function M.drawClosing(text)
+  if not (lvgl and lvgl.clear) then return end
+  lvgl.clear()
+  state.rootDrawn = nil
+  lvgl.build({
+    {
+      type = "rectangle",
+      x = 0, y = 0, w = LCD_W or 320, h = LCD_H or 240,
+      color = Palette.panel,
+      filled = true
+    },
+    {
+      type = "label",
+      x = 0, y = (LCD_H or 240) / 2 - 10, w = LCD_W or 320,
+      text = text,
+      color = Palette.panelText,
+      align = CENTER,
+      font = MIDSIZE
+    }
+  })
+end
+
+function M.sayNotSent(now)
+  state.closeSaidAt = now
+  logf("warn", "closing: not everything arrived, the pilot is told")
+  M.drawClosing(state.i18n and state.i18n.t and state.i18n.t("app.closing_not_sent")
+    or "Not everything reached the flight controller.\nSwitch it off and on before you fly.")
+end
+
+-- Is the tool to stay behind its closing screen for one more pass? What the pages put in as they were let go -- an override's
+-- release, a value taken back -- is sent by nobody once the tool is gone: its queue ends with it. So it waits for the writes and a running save, not
+-- for other reads, five seconds at most, and says for three more when they did not all arrive: those still waiting then, and those the
+-- queue threw away meanwhile, with a lost link or without an answer. Opened from the dashboard the queue goes on without the tool.
+-- Armed, the queue is emptied and nothing is said: the pilot is flying.
+function M.closeHeld(event)
+  local queue = not state.hosted and MspRuntime and MspRuntime.getState().queue
+  if not queue or isModelArmed() then return false end
+  local now = getTime and getTime() or 0
+  if state.closeSaidAt then
+    -- A key ends it, but not in the first second: that one was pressed or let go before there was anything to read.
+    local stood = now - state.closeSaidAt
+    return stood <= 300 and (stood < 100 or event == nil or event == 0)
+  end
+  -- A save sends its next write when the one before it is answered or read back, so between two of them the queue holds none.
+  local save = state.closeSave
+  local waiting = queue:holdsWrite() or save and SavePipeline.stillSending() == save
+  local failed = save and SavePipeline.leftUndone(save)
+  if not waiting and not failed and queue.writesLost <= (state.closeLost or 0) then return false end
+  if not state.closeSendSince then
+    state.closeSendSince = now
+    logf("info", "closing: waiting for writes that are not out yet")
+  end
+  if not waiting or now - state.closeSendSince > 500 then M.sayNotSent(now) end
+  return true
+end
+
 function M.run(event, touchState)
   if lvgl == nil then
     lcd.drawText(10, 10, "LVGL support required (EdgeTX 2.11+)", WHITE)
@@ -4491,6 +4552,7 @@ function M.run(event, touchState)
         state.leavePromptVisible = false
         state.leavePromptAnswers = nil
         -- Clear MSP queue to abort any pending MSP operations immediately
+        if SavePipeline then SavePipeline.noteArmed() end
         ensureMspRuntime()
         if MspRuntime and type(MspRuntime.getState) == "function" then
           local mspState = MspRuntime.getState()
@@ -4550,29 +4612,13 @@ function M.run(event, touchState)
         state.pendingLayoutMenuId = nil
         -- Tick 0: ONLY build the UI overlay. Do NOT do any cleanup or GC yet.
         -- This ensures the Lua VM yields immediately and EdgeTX can draw the screen.
-        if lvgl and lvgl.clear then
-          lvgl.clear()
-          state.rootDrawn = nil
-          local tr = state.i18n and state.i18n.t and state.i18n.t("app.closing_rfsuite") or "Closing RFSuite..."
-          lvgl.build({
-            {
-              type = "rectangle",
-              x = 0, y = 0, w = LCD_W or 320, h = LCD_H or 240,
-              color = Palette.panel,
-              filled = true
-            },
-            {
-              type = "label",
-              x = 0, y = (LCD_H or 240) / 2 - 10, w = LCD_W or 320,
-              text = tr,
-              color = Palette.panelText,
-              align = CENTER,
-              font = MIDSIZE
-            }
-          })
-        end
+        M.drawClosing(state.i18n and state.i18n.t and state.i18n.t("app.closing_rfsuite") or "Closing RFSuite...")
         return 0 -- Yield to OS immediately
       end
+
+      -- The event runtime is not woken any more, and with it goes the decoder of the arming flags. Without them a craft
+      -- armed from here on still reads as disarmed, and what is left in the queue goes out to it.
+      if Events and type(Events.readArming) == "function" then Events.readArming() end
       
       -- Closed from outside right behind the press of Save: the page is still there, so the save is brought on its way first.
       -- Its question has bounds of its own; past this one, or armed, it ends and the notice says so at the next opening.
@@ -4589,7 +4635,7 @@ function M.run(event, touchState)
           end
           return 0
         end
-        SavePipeline.endUnsent(state.pendingSaveAction ~= nil)
+        SavePipeline.endUnsent(state.pendingSaveAction ~= nil, isModelArmed())
       end
 
       if state.closeTicks == 0 then
@@ -4610,6 +4656,10 @@ function M.run(event, touchState)
         -- Release all pages in the registry (queues override/rollback resets). Its writes stay --
         -- the shutdown ticks below are there to get exactly those out.
         releasePages()
+        -- What a page threw away itself as it closed is not lost.
+        local queue = MspRuntime and MspRuntime.getState().queue
+        state.closeLost = queue and queue.writesLost or 0
+        state.closeSave = SavePipeline and SavePipeline.stillSending()
 
         -- Hosted, the event runner is the host's and stays running.
         if not state.hosted and Events and type(Events.reset) == "function" then
@@ -4637,10 +4687,18 @@ function M.run(event, touchState)
           state.closeReleaseSince = now
           state.closeReleaseCut = state.closeReleaseCut and "over" or "cut"
           if state.closeReleaseCut == "over" then logToFile("Closing waits no longer for it.") end
-          pcall(SavePipeline.cutShort)
+          local _, cut = pcall(SavePipeline.cutShort)
+          -- Cut short, it is said at once, while the release is still being tried. One that was through already is told only
+          -- where the block may stay. Nothing is put up over an armed model.
+          if (cut or state.closeReleaseCut == "over") and not state.closeSaidAt and not isModelArmed() then M.sayNotSent(now) end
         end
         pcall(MspRuntime.tick)
         pcall(SavePipeline.wakeup)
+        return 0
+      elseif M.closeHeld(event) then
+        pcall(MspRuntime.tick)
+        -- What a save does behind a pause, and not on an answer, it does in there.
+        if state.closeSave then pcall(SavePipeline.wakeup) end
         return 0
       elseif not state.shouldExit then
         -- Tick 16: Finalize library cleanup and detach MSP

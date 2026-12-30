@@ -1,6 +1,5 @@
 -- EdgeTX MSP API: SERVO_OVERRIDE (ported)
--- Reference module: no shipped page loads it. It is kept for the developer API tester, which
--- loads a module by its name, and as the starting point for a page that needs this message.
+-- Used by the setup assistant.
 -- The write is U8 servo id and U16 action and, only when the caller supplies `timeout`, a U16
 -- timeout in ms. Use a timeout only after a firmware capability probe; a timeout that is not a
 -- number is refused rather than dropped, because the untimed form is a persistent override.

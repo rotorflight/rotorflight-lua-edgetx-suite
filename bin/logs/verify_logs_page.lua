@@ -61,13 +61,18 @@ end
 -- One call as the widget makes it: stopped once it has spent the ceiling. Answers whether it
 -- finished and how many instructions it spent.
 local function ceilingCall(fn, ...)
-  local used = 0
-  debug.sethook(function()
-    used = used + 100
-    if used >= CEILING then error("instruction ceiling", 0) end
-  end, "", 100)
-  local res = table.pack(pcall(fn, ...))
+  local used, res = 0, nil
+  -- The hook is set and taken off inside the protected call: a count that ends right behind the call must not raise in this file.
+  pcall(function(...)
+    debug.sethook(function()
+      used = used + 100
+      if used >= CEILING then error("instruction ceiling", 0) end
+    end, "", 100)
+    res = table.pack(pcall(fn, ...))
+    debug.sethook()
+  end, ...)
   debug.sethook()
+  res = res or { false, "instruction ceiling" } -- a call that came to its end keeps its answer
   if not res[1] and res[2] ~= "instruction ceiling" then error(res[2], 0) end
   return res[1], used, res[2]
 end

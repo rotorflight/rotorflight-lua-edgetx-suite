@@ -779,6 +779,13 @@ function Sensors.passBegins()
   if clock then passMarkUntil = clock() / 100 + PASS_MARK_SECONDS end
 end
 
+--- The marked pass goes on: its mark counts for PASS_MARK_SECONDS from here again, and nothing is granted anew. For work of
+-- unknown length inside a pass, said right behind it and before the next read: a full memory collection costs no
+-- instructions, but on a radio it can take longer than a mark counts, and the reads behind it would be back on the clock key.
+function Sensors.passGoesOn()
+  if passMarkUntil >= 0 and getTime then passMarkUntil = getTime() / 100 + PASS_MARK_SECONDS end
+end
+
 local readValue
 -- The one source whose next first search is exempt from FIRST_SEARCHES_PER_PASS: set by
 -- Sensors.getValue for the arming state's fallback word right before that read, taken by the

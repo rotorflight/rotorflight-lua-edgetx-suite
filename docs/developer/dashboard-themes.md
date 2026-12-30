@@ -294,7 +294,9 @@ end },
 
 The announcements do not depend on any of this. `bin/themes/validate.lua` refuses a theme that says
 `linkLost = true` and whose page looks the same with `state.linkLostSeconds` as without it, or shows it only once it is
-built anew.
+built anew. The page has to show the loss without the optional facts as well: a sign that needs `state.txBattery`, a picture
+of the model's own or an ESC status is missing on a radio without them. `state.txBattery` itself goes to `nil` once the
+waiting screen has taken the place of a view that alone names it.
 
 ### What a phase change costs
 
@@ -503,7 +505,8 @@ passes.
 it and builds the result in one step. For a theme that takes fullscreen, the fullscreen build
 passes a third argument, `ctx`; the zone build never does. Nothing chunks it, so the whole scene is constructed
 inside a single instruction budget; a free-form theme of any size is the surest way to a CPU
-limit fault on a slower radio.
+limit fault on a slower radio. The widget takes in no answer of the flight controller in that
+pass: one that has arrived by then waits for the queue's next turn, as a rule with the next logic tick.
 
 A module that carries neither is not a theme: the loader falls through to
 `system/default/<phase>.lua`, and to `system/default/preflight.lua` if even that is missing.
@@ -1479,6 +1482,23 @@ screen changes:
 | `ctx.run(entry, option, after)` | the entry's work, or `option`'s when one is given, and then what follows it — the menu's own record and option of that id, whatever table is handed in; `after` replaces the entry's own follow-up, `nil` keeps it |
 | `ctx.status(id)` | what became of the last `ctx.run` of that entry in this visit to fullscreen: `nil`, `"busy"`, `"ok"` or `"failed"` |
 | `ctx.info(entry)` | what the entry knows about the state it acts on, read now: `{ used, total }` of the blackbox for `erase_blackbox`, `nil` for the others |
+
+### A button that is held, and a tap beside a small one
+
+EdgeTX drops the click of a button that is held longer than 400 ms, unless the button has a `longpress`. The widget
+therefore gives every `button` with a `press` in a fullscreen tree, a theme's own views included, a `longpress` that does
+what `press` does. A theme that wants something else there sets `longpress` itself, and that one stays.
+
+A small button can take a tap beside it as well: give it `name = "wide"`, in the root list of the tree and with `x`,
+`y`, `w` and `h` as numbers, without `pos`, `size`, `visible` or `active`. A short tap that meets no button and lies within an eighteenth of the screen's height of it,
+across and down, then runs its `press`; between two, the nearer one. A tap on another button stays that button's; something drawn over it that is no button does
+not keep a short tap away, only a held one.
+
+A finger held beside it, longer than 250 ms, does the same as it is lifted, unless it slid away, another view opened
+meanwhile or it came down in the first four passes of the screen: such a finger lay there before the screen was built. EdgeTX names the place of a held finger from the corner of the object it met, though, not of the screen. So it
+is answered only where no other `box` or `rectangle` of the tree could have such a place: a background that begins at 0,0
+is in nobody's way, a card of 200 by 100 elsewhere takes the first 200 by 100 pixels of the screen out. One without its
+place and size as numbers takes out all of it, and so does a `circle`.
 
 ### The theme draws, the widget acts
 

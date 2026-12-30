@@ -193,7 +193,7 @@ local function screen()
         seen[node] = true
         if type(node.type) == "string" then
           for key, value in pairs(node) do
-            if type(value) == "function" and key ~= "press" and key ~= "set" and key ~= "get" then
+            if type(value) == "function" and key ~= "press" and key ~= "longpress" and key ~= "set" and key ~= "get" then
               local ok, answer = pcall(value)
               if ok then value = answer else raised[#raised + 1] = tostring(answer) end
             end

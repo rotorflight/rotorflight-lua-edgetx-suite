@@ -47,6 +47,27 @@ function M.reportRadioSave(ctx, ok, reason, modelStore, unconfirmed, other)
   end
 end
 
+-- For a page that puts its values into the radio's settings itself, before a save the card may refuse: the answer puts back
+-- what they hold now. `only`: the one section it changes.
+function M.radioUndo(prefs, only)
+  local before = {}
+  for name, section in pairs(prefs) do
+    if type(section) == "table" and (only == nil or only == name) then
+      local values = {}
+      for key, value in pairs(section) do values[key] = value end
+      before[name] = values
+    end
+  end
+  return function()
+    for name, values in pairs(before) do
+      local section = prefs[name]
+      -- What was there first: stopped at the instruction limit in here, no stored setting is missing.
+      for key, value in pairs(values) do section[key] = value end
+      for key in pairs(section) do if values[key] == nil then section[key] = nil end end
+    end
+  end
+end
+
 -- The editor supplies its own keys and values. Every Save writes the file; a
 -- failed write leaves the editor dirty for another Save.
 -- A caller that already mapped a compound edit can omit the section.
@@ -317,9 +338,14 @@ end
 
 -- Whether the radio's settings `prefs` may be written now: true, or false and "unread" where they were
 -- not read from the card (lib/preferences.lua marks them with `loadError`, and its save refuses them).
+-- Where no file was there then, the card is asked again: the save would be refused once it lists one.
 -- For a page that writes the radio's file and another store, before the first of the two writes.
 function M.radioSaveReady(prefs)
   if type(prefs) ~= "table" or prefs.loadError ~= nil then return false, "unread" end
+  if prefs.absentAtLoad then
+    local Preferences = _G.rfsuite.require and _G.rfsuite.require("lib/preferences.lua")
+    if Preferences and Preferences.unread(prefs) then return false, "unread" end
+  end
   return true
 end
 

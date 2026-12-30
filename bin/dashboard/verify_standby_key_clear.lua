@@ -237,17 +237,21 @@ for n = 1, 200 do
   if widget._treeKind ~= "standby" then break end
   cleared = false
   local events, stopped = 0, false
-  debug.sethook(function()
-    if cleared then
-      events = events + 1
-      if events == n then
-        stopped = true
-        debug.sethook()
-        error("CPU limit")
+  -- The hook is set and taken off inside the protected call: a count that ends right behind the release must not raise in this file.
+  pcall(function()
+    debug.sethook(function()
+      if cleared then
+        events = events + 1
+        if events == n then
+          stopped = true
+          debug.sethook()
+          error("CPU limit")
+        end
       end
-    end
-  end, "", 1)
-  pcall(widget.background, widget)
+    end, "", 1)
+    pcall(widget.background, widget)
+    debug.sethook()
+  end)
   debug.sethook()
   if not stopped then break end
   local counted = widget.built == false
