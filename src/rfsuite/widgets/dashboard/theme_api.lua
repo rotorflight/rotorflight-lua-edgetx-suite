@@ -34,47 +34,44 @@ local function there(path)
   return true
 end
 
---- Whether the files of the shipped theme `name` ("urban" of "system/urban") come out of the user folder: a theme of the
---- themes repository, installed there under the same name, takes the shipped one's place. It keeps the shipped one's path, so
---- what the pilot has chosen and set for the theme goes with it, and stands where it was when the installed one is taken away.
+--- The path that says where the files of the theme `path` stand. It is "user/urban" for "system/urban" where the updater has
+--- installed a theme of the themes repository under a shipped one's name: that one takes the shipped one's place. Any other
+--- theme's is its own.
 ---
 --- The updater leaves `installed.json` in such a folder. It writes it first and init.lua last, and takes init.lua away first,
 --- so with both there the theme is whole. A folder without it is a pilot's own copy, a theme of its own beside the shipped one.
 ---
 --- The card is asked once for each name; what it said is kept for every copy of this module in the Lua state.
-function M.installed(name)
-  local known = _G.rfsuite.installedThemes
+function M.files(path)
+  local known = _G.rfsuite.themeFiles
   if known == nil then
     known = {}
-    _G.rfsuite.installedThemes = known
+    _G.rfsuite.themeFiles = known
   end
-  if known[name] == nil then
+  local name = known[path] == nil and string.match(path, "^%a+/(.+)$")
+  if name then
+    local user, system = "user/" .. name, "system/" .. name
     local folder = USER_THEMES .. name .. "/"
-    known[name] = there(folder .. "installed.json") and there(folder .. "init.lua")
+    local stands = there(folder .. "installed.json") and there(folder .. "init.lua") and there(SYSTEM_THEMES .. name .. "/init.lua")
+    known[user], known[system] = user, stands and user or system
   end
-  return known[name] ~= false and known[name] ~= "gone"
+  return known[path] or path
 end
 
---- Whether the installed theme `name` stands in the place of a shipped one, and is no theme of its own.
-function M.stands(name)
-  if not M.installed(name) then return false end
-  local known = _G.rfsuite.installedThemes
-  if known[name] == true then known[name] = there(SYSTEM_THEMES .. name .. "/init.lua") and "place" or "own" end
-  return known[name] == "place"
-end
-
---- The path the theme `path` goes by: "user/urban", chosen while the installed one was an entry of its own, is "system/urban".
+--- The path the settings of the theme `path` are kept under: "system/urban" for "user/urban" where the installed one stands in
+--- the shipped one's place, or has given it back. So what the pilot has chosen and set for the theme goes with it, and stands
+--- where it was when the installed one is taken away.
 function M.canonical(path)
   local name = string.match(path, "^user/(.+)$")
-  return name and (M.stands(name) or _G.rfsuite.installedThemes[name] == "gone") and "system/" .. name or path
+  local system = name and "system/" .. name
+  return system and (M.files(system) == path or M.files(path) == system) and system or path
 end
 
---- The installed theme `name` cannot be run: the shipped one stands in its place for as long as the radio is on. Counted, for
---- each dashboard to see it: every one of them runs a copy of runtime.lua of its own.
-function M.giveUp(name)
-  M.installed(name)
-  _G.rfsuite.installedThemes[name] = "gone"
-  _G.rfsuite.placesGiven = (_G.rfsuite.placesGiven or 0) + 1
+--- The installed theme `path` cannot be run: the shipped one has its place back for as long as the radio is on, on every
+--- dashboard.
+function M.giveUp(path)
+  local system = M.canonical(path)
+  _G.rfsuite.themeFiles[path], _G.rfsuite.themeFiles[system] = system, system
 end
 
 -- The levels a theme may log at, true for those the log keeps at every setting. The log's list holds 60 lines, so a theme
@@ -87,10 +84,9 @@ local function newSuite(folder, modules)
   -- A pilot's own theme is read from its source, as the dashboard reads its phase modules
   -- (themeLoadMode in widgets/dashboard/runtime.lua).
   local mode = user and "t" or _G.rfsuite.loadMode or "bt"
-  local name = string.match(folder, "([^/]+)/$")
   local suite = {
     contract = CONTRACT,
-    path = (user and not M.stands(name) and "user/" or "system/") .. name,
+    path = M.canonical((user and "user/" or "system/") .. string.match(folder, "([^/]+)/$")),
     dir = folder,
   }
 

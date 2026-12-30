@@ -3592,17 +3592,17 @@ local function themeLoadMode(base)
   return (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
 end
 
--- Where the files of the theme `themePath` stand: the folder of the pilot's own themes or the shipped ones', and the name in
--- it. An installed theme can stand in the place of a shipped one (theme_api.lua, `installed`).
-function utils.themePlace(themePath)
-  local source, folder = parseThemePath(themePath)
-  if source == "user" then return USER_THEME_BASE, folder end
+-- The path of the theme `path` by `which` name (theme_api.lua): "files" says where its files stand, "canonical" what its
+-- settings are kept under. The two differ for an installed theme in the place of a shipped one. The dashboard goes by the first
+-- throughout, so where such a theme gives its place back, that is a change of theme like any other.
+function utils.themePath(which, path)
   local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
-  return ThemeApi and ThemeApi.installed(folder) and USER_THEME_BASE or SYSTEM_THEME_BASE, folder
+  return ThemeApi and ThemeApi[which](path) or path
 end
 
 local function loadThemeInit(themePath)
-  local base, folder = utils.themePlace(themePath)
+  local source, folder = parseThemePath(themePath)
+  local base = source == "user" and USER_THEME_BASE or SYSTEM_THEME_BASE
   local initChunk, initError = loadScript(base .. folder .. "/init.lua", themeLoadMode(base))
   if not initChunk then
     if Log and type(Log.emitf) == "function" then
@@ -3723,9 +3723,9 @@ local function loadThemeModuleForState(themePath, flightMode, again)
     scriptPath = base .. folder .. "/widget.lua"
   end
 
-  -- An installed theme that stands in the place of a shipped one gives it back where it does not load. One whose init.lua
-  -- cannot be read or was stopped has no other file of it run: it has nothing to say which, and a stop has spent the limit.
-  local inPlace = base == USER_THEME_BASE and parseThemePath(themePath) == "system"
+  -- An installed theme in the place of a shipped one whose init.lua cannot be read or was stopped has no other file of it run:
+  -- it has nothing to say which, and a stop has spent the limit.
+  local inPlace = utils.themePath("canonical", themePath) ~= themePath
   local chunk, loadError = nil, "init.lua"
   if initTable or not inPlace then chunk, loadError = loadScript(scriptPath, themeLoadMode(base)) end
   if chunk then
@@ -3736,23 +3736,21 @@ local function loadThemeModuleForState(themePath, flightMode, again)
       type(theme.boxes) == "table" or
       type(theme.boxes) == "function"
     ) then
-      utils.themeBase = base
       return theme, stateKey, initTable
     end
     loadError = ok and "not a theme module" or theme
     utils.themeStopped = not ok and isCpuLimitError(theme)
   end
+  utils.themeFellBack = true
   if inPlace and not (again and utils.themeStopped) then
-    utils.themeApi.giveUp(folder)
+    -- Its place goes back to the shipped one, which the next tick loads as another theme, in a call of its own.
+    utils.themeApi.giveUp(themePath)
+    utils.themeGivenUp = true
     if Log and type(Log.emitf) == "function" then
-      Log.emitf("rfsuite.widget.theme", "warn", "the installed theme %s did not load, the shipped one stands in its place: %s", folder,
+      Log.emitf("rfsuite.widget.theme", "warn", "the installed theme %s did not load, the shipped one takes its place: %s", folder,
         tostring(loadError))
     end
-    -- Only where the place has gone back, so that this ends whatever the card says.
-    if utils.themePlace(themePath) == SYSTEM_THEME_BASE then return loadThemeModuleForState(themePath, flightMode) end
-  end
-  utils.themeFellBack, utils.themeBase = true, SYSTEM_THEME_BASE
-  if Log and type(Log.emitf) == "function" then
+  elseif Log and type(Log.emitf) == "function" then
     Log.emitf("rfsuite.widget.theme", utils.themeFailRepeat and "debug" or "warn",
       "%s did not load, using the default theme: %s",
       tostring(scriptPath), tostring(loadError))
@@ -4195,7 +4193,7 @@ end
 --- The module of the zone view the scene build draws, or nil for the theme itself.
 ---
 --- The theme's `views` are read once per theme path, here: the first scene build of a free-form
---- theme after the path has changed, or after an installed theme has given its place back, with the path as it was. The view to show is decided then as well, so the first
+--- theme after the path has changed. The view to show is decided then as well, so the first
 --- frame is the right one, and from then on by the wrapper. A zone view's module is loaded when
 --- it is first shown, through the theme loader; one that does not load is not asked for again.
 zoneViewFor = function(self)
@@ -4211,7 +4209,7 @@ zoneViewFor = function(self)
     self._zoneViewKey = nil
     if list ~= nil then installZoneViewRefresh(self) end
     -- Behind all of it: a call that is stopped on the way has the next one do it again.
-    self._zoneViewsPath, self._zoneViewsGiven = self.themePath, _G.rfsuite.placesGiven
+    self._zoneViewsPath = self.themePath
     if list == nil then return nil end
     self._zoneView = pickZoneView(self)
   end
@@ -4258,7 +4256,7 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
   if themePathMemo.dashboard == dashboard
     and themePathMemo.modelPrefs == modelPrefs
     and themePathMemo.slotMode == slotMode then
-    return themePathMemo.chosen, themePathMemo.reason
+    return utils.themePath("files", themePathMemo.chosen), themePathMemo.reason
   end
 
   local modelDashboard = modelPrefs and modelPrefs.dashboard or EMPTY_DASHBOARD
@@ -4320,24 +4318,21 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
     reason = "default_fallback"
   end
 
-  local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
-  if ThemeApi then
-    chosen = ThemeApi.canonical(chosen)
-    -- Where a phase has a theme of its own, all of them are asked of the card here, with the first answer for these settings,
-    -- which is on the ground: none is left for the pass that begins the flight.
-    if dashboard and dashboard.theme_per_phase == true
-        and (themePathMemo.asked ~= dashboard or themePathMemo.askedModel ~= modelDashboard) then
-      for _, from in ipairs({ dashboard, modelDashboard }) do
-        for _, name in ipairs({ "theme_inflight", "theme_postflight", "model_theme_inflight", "model_theme_postflight" }) do
-          local folder = string.match(tostring(from[name]), "^%a+/(.+)$")
-          if folder then ThemeApi.stands(folder) end
-        end
-      end
-      -- Behind it: a call that is stopped on the way has the next one ask the rest.
-      themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard
-    end
-  end
   utils.themeReason = reason
+
+  -- Where a phase has a theme of its own, all of them are asked of the card here, with the first answer for these settings,
+  -- which is on the ground: none is left for the pass that begins the flight.
+  if dashboard and dashboard.theme_per_phase == true
+      and (themePathMemo.asked ~= dashboard or themePathMemo.askedModel ~= modelDashboard) then
+    for _, from in ipairs({ dashboard, modelDashboard }) do
+      for _, name in ipairs({ "theme_inflight", "theme_postflight", "model_theme_inflight", "model_theme_postflight" }) do
+        local path = selectedThemePath(from[name])
+        if path then utils.themePath("files", path) end
+      end
+    end
+    -- Behind it: a call that is stopped on the way has the next one ask the rest.
+    themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard
+  end
 
   logGv("resolveTheme: mode=%s, modelOverride=%s, modelPreflight=%s, globalPreflight=%s, modelKey=%s, modelValue=%s, globalKey=%s, globalValue=%s => chosen=%s (%s)",
     tostring(flightMode), tostring(modelOverride),
@@ -4354,7 +4349,7 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
   themePathMemo.chosen = chosen
   themePathMemo.reason = reason
 
-  return chosen, reason
+  return utils.themePath("files", chosen), reason
 end
 
 -- After a flight the post-flight screen belongs to the model that has just flown, and the link
@@ -4394,7 +4389,7 @@ end
 
 local function themePathFor(self, dashboard, modelPrefs, flightMode)
   if themePrefs(modelPrefs) == nil and self.modelTheme and (flightMode == "postflight" or flightMode == "offline") then
-    return self.modelTheme
+    return utils.themePath("files", self.modelTheme)
   end
   return (resolveThemePathForState(dashboard, modelPrefs, flightMode, self.dashboardLib))
 end
@@ -4436,8 +4431,8 @@ local DEFAULT_THEME_FOLDER = SYSTEM_THEME_BASE .. "default/"
 
 -- The module cache prefix of a theme path's folder, as the module loader normalises it.
 local function themeFolderKey(themePath)
-  local base, folder = utils.themePlace(themePath)
-  return base .. folder .. "/"
+  local source, folder = parseThemePath(themePath)
+  return (source == "user" and USER_THEME_BASE or SYSTEM_THEME_BASE) .. folder .. "/"
 end
 
 -- The global a theme module caches itself under, from its path: `@aerc/common.lua` caches as
@@ -5462,8 +5457,7 @@ function Runtime.new(zone, options)
     if self.theme then
       local seen = {}
       -- A stopped list would leave the readings it names out until the next phase.
-      -- By where this module came from: the theme's place can have changed since, by another dashboard.
-      local run = self._themeBase == SYSTEM_THEME_BASE and runWhole or pcall
+      local run = string.sub(tostring(self._themeShown), 1, 7) == "system/" and runWhole or pcall
       local function collect(boxes)
         local parsedBoxes = nil
         if type(boxes) == "function" then
@@ -5583,7 +5577,7 @@ function Runtime.new(zone, options)
     end
     local nextConfig = {}
     if self.dashboardLib and self.dashboardLib.getThemeConfig then
-      nextConfig = self.dashboardLib.getThemeConfig(self.preferences, selectedTheme, {}, modelPrefs)
+      nextConfig = self.dashboardLib.getThemeConfig(self.preferences, utils.themePath("canonical", selectedTheme), {}, modelPrefs)
     end
 
     local hasCustomVoltage = (nextConfig.v_min ~= nil or nextConfig.v_max ~= nil)
@@ -5627,7 +5621,7 @@ function Runtime.new(zone, options)
     -- the pass below can compare MODULES rather than phase names: a phase change that resolves
     -- to the module already on screen is not a reason to tear the scene down.
     local declares
-    utils.themeFellBack = nil
+    utils.themeFellBack, utils.themeGivenUp = nil, nil
     -- With nothing to draw the next logic tick asks for this load again, so a theme whose default
     -- fails too would put its lines into the ring ten times a second at every level. They are said
     -- at their own level once per theme and phase, and at debug on every retry until a theme loads.
@@ -5640,10 +5634,8 @@ function Runtime.new(zone, options)
     -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
-    self.theme, self.themeStateKey, self._themeBase = module, stateKey, utils.themeBase
+    self.theme, self.themeStateKey = module, stateKey
     if self._zoneViews ~= nil then utils.dropZonePages(self) end
-    -- The views in the widget are known by the theme's path, which stays where an installed theme gives its place back.
-    if self._zoneViewsGiven ~= _G.rfsuite.placesGiven then self._zoneViewsPath = nil end
     if module ~= nil then self._startLoad = nil end
     -- A theme that says it shows a link lost in flight itself, with a module of its own that can: boxes cannot, and
     -- Default standing in for the theme has promised nothing.
@@ -5724,8 +5716,9 @@ function Runtime.new(zone, options)
 
     -- Staged where the theme changes folder, which is where the shared modules of the new theme
     -- are read as well: the rest waits for the next logic tick, and refresh() queues no scene
-    -- before it. A phase change within one theme loads its phase module alone, and runs through.
-    if staged and switching then
+    -- before it. A phase change within one theme loads its phase module alone, and runs through. An installed theme that has
+    -- given its place back leaves the screen as it stands as well: the next tick loads the shipped one.
+    if staged and (switching or utils.themeGivenUp) then
       self._themeSourcesPending = nextConfig
     else
       finishThemeLoad(self, nextConfig)
@@ -6195,19 +6188,6 @@ function Runtime.new(zone, options)
     -- it already has on screen, and a rebuild there would be a torn-down LVGL tree for no
     -- visible difference -- once per arm, and again on every link transition after a flight.
     local modeChanged = (nextMode ~= self.flightMode)
-    -- An installed theme has given its place back to the shipped one, on whichever dashboard (loadThemeModuleForState): each of
-    -- them takes it on a tick of its own. One that still shows the installed one loads the theme anew, as a change of folder;
-    -- the others let go of its files.
-    if _G.rfsuite.placesGiven ~= self._placesGiven then
-      if self._themeBase == USER_THEME_BASE and self.themePath and utils.themePlace(self.themePath) == SYSTEM_THEME_BASE then
-        self._themeFolder, self._themeFolderPath = false, nil
-        self._themeReloadPending = self._themeReloadPending or "preferences"
-      else
-        if self.themePath then self._themeFolder = themeFolderKey(self.themePath) end
-        releaseUnusedThemes(self)
-      end
-      self._placesGiven = _G.rfsuite.placesGiven
-    end
     local wantReload = self._themeReloadPending ~= nil
       or selectedTheme ~= self.themePath
       or modelPrefsChanged

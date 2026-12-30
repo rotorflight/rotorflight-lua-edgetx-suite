@@ -35,11 +35,15 @@ under the folder name of a shipped one, `RFSUITE/user/dashboard/urban/` for exam
 stays `system/urban`, and only its files come out of the user folder. So what a pilot has chosen, for the radio, for a model or
 for a phase, and every setting of the theme stand as they are, also when the installed one is taken away again. The updater
 leaves `installed.json` in the folder; that together with `init.lua` is the sign (`widgets/dashboard/theme_api.lua`,
-`installed`), and the suite does not read what is in it. A folder without that file is a pilot's own theme, `user/urban`, with
+`files`), and the suite does not read what is in it. A folder without that file is a pilot's own theme, `user/urban`, with
 settings of its own, also where it is a copy of ours put on by hand. The files are read from their source and run like those
-of any theme in the user folder. An installed theme that does not load gives its place back to the shipped one until the radio
-is started again, with a line in the log; one whose phase file is stopped at the instruction limit in the first load or
-behind a change of theme is asked for three times first, as any theme of the user folder is. In the theme's own files `suite.path` is `system/urban` and `suite.dir` the user folder.
+of any theme in the user folder. In the theme's own files `suite.path` is `system/urban` and `suite.dir` the user folder.
+
+An installed theme that does not load gives its place back to the shipped one until the radio is started again, with a line in
+the log; one whose phase file is stopped at the instruction limit in the first load or behind a change of theme is asked for
+three times first, as any theme of the user folder is. Inside the dashboard the two are two themes: it goes by the path of the
+files, `user/urban` while the installed one stands, and by `system/urban` for the settings alone. So giving the place back is a
+change of theme like any other, and what was drawn before stands until the shipped one is there.
 
 The scan (`app/pages/settings/dashboard/lib.lua`, `scanThemes`) takes every entry of the
 folder that is not `.` or `..` and whose name does not end in a dotted extension, loads

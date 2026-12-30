@@ -301,13 +301,14 @@ local function scanEntry(rawEntry, loadBasePath, source, id, log)
   }
 end
 
--- The installed theme of the themes repository that stands in the place of a shipped one (widgets/dashboard/theme_api.lua,
--- `installed`): read out of the user folder, listed as the shipped one, whose path its settings go by.
 local function themeApi()
   local path = "widgets/dashboard/theme_api.lua"
   return _G.rfsuite.require and _G.rfsuite.require(path) or assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
 end
-local function installedInPlace(folder) return themeApi().installed(folder) end
+
+-- Whether an installed theme of the themes repository stands in the place of the shipped one `path` (theme_api.lua, `files`):
+-- it is read out of the user folder and listed as the shipped one, whose path its settings go by.
+local function installedInPlace(path) return themeApi().files(path) ~= path end
 
 --- A stored theme's path as it goes by now: that of an installed theme which was an entry of its own is the shipped one's.
 function M.canonicalPath(path)
@@ -468,9 +469,12 @@ function M.newThemeScan(forceRefresh)
       else
         local theme = scanEntry(at.entries[at.entry], src.load, src.source, at.id, log)
         local shipped = theme and src.source == "user" and M.getThemeByPath(themes, "system/" .. theme.folder)
-        if shipped and installedInPlace(theme.folder) then
-          theme.id, theme.source, theme.path, theme.installed = shipped.id, "system", shipped.path, true
-          themes[shipped.id] = theme
+        if shipped and M.canonicalPath(theme.path) == shipped.path then
+          -- One that has given its place back is not listed: the shipped one is what the pilot gets.
+          if installedInPlace(shipped.path) then
+            theme.id, theme.source, theme.path, theme.installed = shipped.id, "system", shipped.path, true
+            themes[shipped.id] = theme
+          end
           theme = nil
         end
         if theme then themes[at.id] = theme end
@@ -502,7 +506,7 @@ function M.readTheme(path)
   for i = 1, #SCAN_SOURCES do
     local src = SCAN_SOURCES[i]
     if src.source == source then
-      local place = source == "system" and installedInPlace(folder) and USER_THEMES_LOAD_PATH or src.load
+      local place = source == "system" and installedInPlace(wanted) and USER_THEMES_LOAD_PATH or src.load
       local theme = scanEntry(folder, place, source, 1, nil)
       if theme == nil and place ~= src.load then theme = scanEntry(folder, src.load, source, 1, nil)
       elseif theme and place ~= src.load then theme.installed = true end
