@@ -147,17 +147,22 @@ for _, page in ipairs(PAGES) do
         local hit, real = false, w.page.onSave
         w.page.onSave = function(...)
           w.page.onSave = real
-          local n, args = 0, table.pack(...)
-          debug.sethook(function()
-            n = n + 1
-            if n >= at then
-              debug.sethook()
-              hit = true
-              error("CPU limit", 0)
-            end
-          end, "", 1)
-          local r = table.pack(pcall(real, table.unpack(args, 1, args.n)))
+          local n, args, r = 0, table.pack(...), nil
+          -- The hook is set and taken off inside the protected call: a count that ends right behind the save must not raise in this file.
+          local inside, why = pcall(function()
+            debug.sethook(function()
+              n = n + 1
+              if n >= at then
+                debug.sethook()
+                hit = true
+                error("CPU limit", 0)
+              end
+            end, "", 1)
+            r = table.pack(pcall(real, table.unpack(args, 1, args.n)))
+            debug.sethook()
+          end)
           debug.sethook()
+          if not inside then error(why, 0) end
           if not r[1] then error(r[2], 0) end
           return table.unpack(r, 2, r.n)
         end
