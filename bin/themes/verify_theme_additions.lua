@@ -1030,7 +1030,7 @@ if selfTest then
     { "fit", "the short words not tried", NOTICE, "short and Notice.append(nodes, x, 0, w, room, short, {}, colors)", "false" },
     { "fit", "ahead of a cut save", NOTICE, "  if cut then return cut end\n", "" },
     { "fit", "the file let go while a cut save waits", NOTICE, "if not (saves and saves.cutByArm) then _G", "if true then _G" },
-    { "fit", "two lines without room in turns", NOTICE, "if cut then widget._cutTooBig = cut end", "widget._cutTooBig = cut" },
+    { "fit", "two lines without room in turns", NOTICE, "if cut then widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h } end", "widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h }" },
     { "fit", "ahead of the cell count", NOTICE, "if state.cellsCounted or newer == nil then", "if newer == nil then" },
     { "fit", "ahead of the warning", NOTICE, "  if state.cellsUnclear then return UNCLEAR end\n  if state.cellsCounted or newer == nil then return state.cellsCounted end", "  if newer == nil then return state.cellsUnclear and UNCLEAR or state.cellsCounted end" },
     { "chooser", "the version not kept in the list", "app/pages/settings/dashboard/lib.lua", "    contract = initTable.contract\n", "" },

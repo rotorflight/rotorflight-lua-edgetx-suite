@@ -314,6 +314,15 @@ do
   end
   local nodes = w._cellsTile and w._cellsTile.nodes
   check(nodes ~= nil and nodes[2].text == "6S detected", "no room for it: the cell count keeps its place", nodes and nodes[2].text)
+  w.zone.w, w.zone.h = 480, 272
+  for _ = 1, 4 do
+    Notice.step(w)
+    if w._job then w._job.step(w) end
+    w._job = nil
+    Notice = _G.rfsuite.require("widgets/dashboard/cells_notice.lua")
+  end
+  nodes = w._cellsTile and w._cellsTile.nodes
+  check(nodes ~= nil and string.find(nodes[2].text, CUT, 1, true) ~= nil, "the zone has grown: the cut save takes its place", nodes and nodes[2].text)
   -- No room for either: each is tried once, and not in turns for as long as they are due.
   local real, made = _G.loadScript, 0
   _G.loadScript = function(path, ...) if string.find(path, "dashboard/notice.lua", 1, true) then made = made + 1 end return real(path, ...) end
