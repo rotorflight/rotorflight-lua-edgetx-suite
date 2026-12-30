@@ -15,6 +15,8 @@
 --   source    and the same text from a source tree;
 --   several   two reasons at once are both translated, in the order of their bits;
 --   beyond    a set bit no reason is known for shows nothing of its own;
+--   unread    before the arm state was read a dash stands there, in no language a word, and it goes with the first reading;
+--             a reason against arming, or a model known to be armed, is shown all the same;
 --   bare      a source tree without a language context, or with one that found no bundle, shows the
 --             English texts, and those are the ones of en.lua;
 --   fits      in every shipped theme with this box, on the three screen sizes and with the radio's own
@@ -146,6 +148,29 @@ for _, locale in ipairs({ "en", "de" }) do
     end
     expect(blockedBy(1 << 7 | 1 << 1), lookup(bundle, REASON .. 1) .. "," .. lookup(bundle, REASON .. 7), "two reasons")
     expect(blockedBy(1 << 27), lookup(bundle, "widgets.governor.DISARMED"), "a bit beyond the reasons")
+    -- Nothing read yet: the fields stand at their first values, and the governor's can be another model's.
+    local function unread(values)
+      local state = { armFlags = 0, armed = false, armedTaken = false, governor = 4, governorMode = 3, governorSeen = true }
+      for key, value in pairs(values) do state[key] = value end
+      return state
+    end
+    expect(unread({}), "--", "arm state not read")
+    expect(unread({ governorMode = 0 }), "--", "arm state not read, governor off")
+    expect(unread({ armDisableFlags = 1 << 7 }), lookup(bundle, REASON .. 7), "arm state not read, a reason read")
+    expect(unread({ armed = true, armFlags = 1 }), lookup(bundle, "widgets.governor.ACTIVE"), "a reading refused, the model known to be armed")
+    expect(unread({ armed = true, armFlags = 1, armedTaken = true, governor = 0, governorSeen = false }),
+      lookup(bundle, "widgets.governor.UNKNOWN"), "armed, the governor not read")
+    -- One box through the first readings: its text is kept while nothing moves.
+    local state, nodes = unread({ i18n = world[3], zoneW = 800, zoneH = 480 }), {}
+    world[2].render(nodes, { x = 0, y = 0, w = 300, h = 80 }, { type = "text", subtype = "governor" }, state, {}, Utils)
+    local text
+    for _, node in ipairs(nodes) do if type(node.text) == "function" then text = node.text end end
+    local before = text()
+    state.armedTaken = true
+    local read = text()
+    state.armed, state.armFlags = true, 1
+    check(before == "--" and read == lookup(bundle, "widgets.governor.DISARMED") and text() == lookup(bundle, "widgets.governor.ACTIVE"),
+      where .. "the dash goes with the first reading", before .. ", " .. read .. ", " .. text())
   end
 end
 

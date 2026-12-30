@@ -150,4 +150,11 @@ function M.isUncertain()
   return true
 end
 
+--- Whether `state.armed` of a dashboard's `state` is known. It starts as false, stays so where no sensor carries it, and stands
+-- beside a reading that was refused; `armedTaken` is false then (widgets/dashboard/runtime.lua). An armed model stays armed
+-- while a reading is refused, and a state without that mark is taken at its word.
+function M.isKnown(state)
+  return state.armed == true or state.armedTaken ~= false
+end
+
 return M
