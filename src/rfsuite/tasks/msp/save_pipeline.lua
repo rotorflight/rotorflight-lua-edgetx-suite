@@ -1954,7 +1954,11 @@ end
 --- The run that still has something to send, or nil. Behind the restart's command a save only waits for the flight controller.
 -- The run keeps its result as it ends, see leftUndone.
 function M.stillSending()
-  if S.owedRestart then driveOwedRestart() end
+  if S.owedRestart then
+    driveOwedRestart()
+    -- Refused, the restart has no run. The closing tool gets its outcome in the place of one, for leftUndone below.
+    if not S.run then return { result = S.outcome.result } end
+  end
   local run = S.run
   if run and not run.result and (run.release or run.phase ~= PHASE.PROBE and run.phase ~= PHASE.ONCONNECT and run.phase ~= PHASE.VERIFY) then
     return run

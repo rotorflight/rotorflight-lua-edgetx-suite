@@ -468,5 +468,28 @@ for _, flying in ipairs({ false, true }) do
   check((said == true) == not flying, label .. (flying and ": nothing is said" or ": said"), said)
 end
 
+-- Behind *ELRS -> RF* the flight controller is restarted, and the tool is closed right behind the store. Where the restart may not be
+-- sent any more -- another flight controller, one without an id, too late -- the closing tool says to switch it off and on; where it
+-- goes out, or the model is armed, it says nothing.
+for _, case in ipairs({ { "it goes out", {}, false }, { "another flight controller", { board = "another" }, true }, { "no id", { nameless = true }, true },
+  { "too late", { age = 60 }, true }, { "armed", { armed = true }, false } }) do
+  nameless = case[2].nameless
+  openPage("setup_mixer_swashgeometry_page")
+  sent = {}
+  local Armed, shared = _G.rfsuite.require("lib/armed.lua"), _G.rfsuite.tasks.savePipeline
+  local owed = { result = { status = "done", saved = true, pageId = "diagnostics_elrs_link_page", mcuId = case[2].board or _G.rfsuite.session.mcu_id },
+    armed = Armed.changeCount(), at = _G.getTime() / 100 - (case[2].age or 0) }
+  if case[2].armed then armed = true run(5) end
+  shared.owedRestart = owed
+  home.requestClose()
+  local said
+  local took = run(400, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+  local label = "a restart owed behind a stored write, " .. case[1]
+  check(ended and shared.owedRestart == nil, label .. ": the tool closes, and it is not owed any more", took)
+  check((table.concat(sent, " ") == "68") == (case[1] == "it goes out"), label .. ": the restart", table.concat(sent, " "))
+  check((said == true) == case[3], label .. (case[3] and ": said" or ": nothing is said"), said)
+end
+nameless = nil
+
 print(string.format("tool close waits: %d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
