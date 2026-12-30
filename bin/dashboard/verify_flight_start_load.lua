@@ -148,6 +148,17 @@ r = fly("system/deck", {}, nil, function(w) w._jobFaults.deck_link = 3 end)
 control(r, "a view given up on the ground", "system/deck")
 check(r.faults and not r.faultsLeft, "a view given up on the ground: the start of the flight gives it its tries back")
 
+-- One given up at its first fault leaves no count of a build, and is refused until the theme is loaded again.
+local refused
+r = fly("system/deck", {}, nil, function(w)
+  local Views = _G.rfsuite.require("widgets/dashboard/views.lua")
+  Views.register(w, { { id = "deck_link", load = function() return nil end } })
+  refused = Views.find(w, "deck_link")
+  Views.load(w, refused)
+end)
+control(r, "a view that did not load", "system/deck")
+check(refused.failed == true and r.files ~= "", "a view that did not load: the start of the flight is another try", tostring(refused.failed) .. " " .. r.files)
+
 -- An open view's list of readings can have been stopped on the way, and is kept as it is until it is asked for again.
 local kept = {}
 r = fly("system/deck", {}, nil, function(w) w._viewSourcesMemo = kept end)

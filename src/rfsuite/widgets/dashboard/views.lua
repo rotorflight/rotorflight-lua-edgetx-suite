@@ -541,6 +541,9 @@ function M.fail(widget, entry, why)
   viewLog("view '" .. tostring(entry.id) .. "' of the theme " .. why)
   entry.load = nil
   entry.loaded = nil
+  -- The start of a flight is another try, with the load that a fault asks for there (runtime.lua). Under a name of its own: the
+  -- core's view, built in the place of a look, takes the count under the view's name away.
+  if widget._jobFaults then widget._jobFaults["view given up"] = 1 end
   if entry.theme then
     entry.failed = true
     local stack = widget._viewStack
