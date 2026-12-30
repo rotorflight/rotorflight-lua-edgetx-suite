@@ -51,8 +51,7 @@ local function cutSave(widget)
   local tasks = _G.rfsuite.tasks
   local shared = tasks and tasks.savePipeline
   local cut = shared and shared.cutByArm
-  -- A zone without room for it leaves its place to the cell count.
-  if not cut or cut == widget._cutTooBig then return nil end
+  if not cut then return nil end
   local state, id, savedTo = widget.state, _G.rfsuite.session and _G.rfsuite.session.mcu_id, cut.result.mcuId
   if savedTo and id and id ~= savedTo then
     log("debug", "cut save: not told any more")
@@ -60,6 +59,9 @@ local function cutSave(widget)
     return nil
   end
   if state.fblConnected ~= true or state.armed == true then return nil end
+  -- A zone without room for it leaves its place to the cell count, for as long as it has that size.
+  local tooBig = widget._cutTooBig
+  if tooBig and tooBig.cut == cut and tooBig.w == widget.zone.w and tooBig.h == widget.zone.h then return nil end
   return disarmedNow(_G.rfsuite.require("tasks/msp/runtime.lua")) and cut or nil
 end
 
@@ -140,7 +142,7 @@ function M.make(widget)
   if not shown then
     log("debug", "line at the lower edge: no room in %sx%s", tostring(zone.w), tostring(zone.h))
     -- For the cut save alone: another kind that finds no room either would call it back, and the two would take turns for ever.
-    if cut then widget._cutTooBig = cut end
+    if cut then widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h } end
     return
   end
   -- As high as its rows, down at the edge: it covers no more of the theme than it has to.
