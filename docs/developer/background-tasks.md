@@ -141,6 +141,10 @@ telemetry read, when logic ticks come closer together than the read interval, so
 free. Work that does not need that pass waits one logic tick: the SmartFuel wake and the Tune
 Advisor capture. Every other host passes nothing.
 
+The two full collections above run inside the widget's pass, and on a radio one can take longer than a second. Right behind
+each, the runtime says that the pass goes on (`Sensors.passGoesOn()`), so that the caps on sensor searches per pass
+(`lib/sensors.lua`) still hold for what is read behind it in the same pass.
+
 `Events.passTaken()` answers the other way round: it is true after a wakeup that made the first
 call of an `onarm` or `ondisarm` task marked `ownPass` (see below). The dashboard then leaves its
 telemetry read for the next logic tick, which finds it due, so that call and the read never share a
