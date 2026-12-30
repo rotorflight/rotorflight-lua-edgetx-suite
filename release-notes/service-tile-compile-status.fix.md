@@ -1,1 +1,0 @@
-- **The service tile says *Preparing suite* after an install, then *Restart the radio*, instead of *Waiting for MSP link* (`widgets/service`)** (#959)

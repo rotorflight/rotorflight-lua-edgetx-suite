@@ -1,1 +1,0 @@
-- **Battery and SmartFuel no longer send settings when the SD card refuses a changed value, and skip the card when nothing on it changed (`setup/power`)**

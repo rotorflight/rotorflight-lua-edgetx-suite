@@ -42,4 +42,4 @@ Read-only while the model is armed.
 
 - [Rotorflight documentation: GPS tab](https://doc.rotorflight.org/configurator/tabs/gps/)
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*

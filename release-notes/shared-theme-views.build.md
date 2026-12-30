@@ -1,1 +1,0 @@
-- **The full screen views of the Deck, Grid and Urban themes are kept once instead of three times, with no change on screen (`widgets/dashboard/theme_views`)**

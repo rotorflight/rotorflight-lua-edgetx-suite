@@ -45,6 +45,11 @@ three things per language and exits non-zero on the first two:
   says.
 - **NO TEXT** -- an entry with no translation, so it will speak English.
 
+CI runs `verify_word_lists.py`, which compares every list that has a pack with its recordings. A list
+without a pack is a language still to be recorded and stays green there. An entry that names a key
+twice is refused by it and by the scripts here: it is mostly two entries run into one, and Python's
+JSON reader keeps the second and drops the first without a word.
+
 ## Build
 
 ```

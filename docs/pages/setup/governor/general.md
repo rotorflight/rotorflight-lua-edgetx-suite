@@ -53,4 +53,4 @@ before that read, not firmware reset defaults.
 
 - [Rotorflight documentation](https://doc.rotorflight.org/)
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*

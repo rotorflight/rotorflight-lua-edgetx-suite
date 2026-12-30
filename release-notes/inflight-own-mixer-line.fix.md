@@ -1,1 +1,0 @@
-- **The in-flight tuning page no longer warns that its variables are in use by the lines it set up itself (`settings/dashboard/inflight`)** (#863)

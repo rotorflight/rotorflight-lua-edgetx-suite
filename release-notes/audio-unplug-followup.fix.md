@@ -1,1 +1,0 @@
-- **With Main Power Lost on, the first fuel callout of a connection waits while an unplugged pack holds the battery warnings back, and the pack is not announced as back too early (`settings/audio/events`)** (#1278)
