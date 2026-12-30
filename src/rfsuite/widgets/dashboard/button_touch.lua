@@ -98,7 +98,7 @@ local function placed(wide)
 end
 
 -- The press of the button nearest to a place, none farther than `reach`, for a finger that came down on this tree and view.
-local function pressed(wide, x, y, view, reach)
+local function pressed(wide, x, y, view, reach, what)
   wide.down = false
   if view ~= wide.view then return nil end
   local nearest, best = reach + 1, nil
@@ -107,7 +107,7 @@ local function pressed(wide, x, y, view, reach)
     local away = math.max(node.x - x, x - node.x - node.w + 1, node.y - y, y - node.y - node.h + 1, 0)
     if away < nearest then nearest, best = away, node end
   end
-  if best then said("missed by a little") end
+  if best then said(what) end
   return best and best.press
 end
 
@@ -127,8 +127,10 @@ function M.touch(self, event, touch)
     wide.nodes = nil
   end
   if lifted and wide.down and event ~= TAP then
-    if placed(wide) then
-      local press = pressed(wide, wide.toX, wide.toY, view, reach)
+    if wide.before then
+      wide.down = false
+    elseif placed(wide) then
+      local press = pressed(wide, wide.toX, wide.toY, view, reach, "missed by a little and held")
       if press then return press end
     elseif Log then
       Log.emitf("rfsuite.widget.view", "trace", "a finger held at %d,%d of an object not known presses nothing", wide.toX, wide.toY)
@@ -140,16 +142,16 @@ function M.touch(self, event, touch)
   if event == FIRST then
     -- One press a finger, and only on the tree and the view it came down on. A finger that lies on the screen while a new tree
     -- is built is told as one that comes down on it: with the next reading, behind what waits in EdgeTX's queue of four events,
-    -- of which a pass takes one. Too soon for a finger that aims at what this screen shows.
+    -- of which a pass takes one. So one told that soon counts for a tap, but not as held.
     local passes = self._shmPass and wide.pass and self._shmPass - wide.pass or 5
-    wide.down = passes < 0 or passes > 4
+    wide.down, wide.before = true, passes >= 0 and passes <= 4
     wide.x, wide.y, wide.toX, wide.toY, wide.view = x, y, x, y, view
   elseif wide.down then
-    if event == TAP then return pressed(wide, x, y, view, reach) end
+    if event == TAP then return pressed(wide, x, y, view, reach, "missed by a little") end
     if event == BREAK then
       self._touchDue, wide.lifted = true, true
     elseif event == SLIDE then
-      -- By the way it has gone, not by the event: behind a held swipe EdgeTX sends it for a finger that lies still as well.
+      -- By the way it has gone, not by the event: a finger that rolls a little is told as a slide as well.
       if math.max(math.abs(x - wide.x), math.abs(y - wide.y)) > reach then wide.down = false end
       wide.toX, wide.toY = x, y
     end

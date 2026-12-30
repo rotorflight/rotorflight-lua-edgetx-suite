@@ -350,15 +350,16 @@ do
   Views.navigate(w, "closeView")
   run(w, 10)
   -- A screen built under a finger: LVGL tells it as one that comes down there.
-  local function rebuilt(passes)
+  local function rebuilt(passes, tapAt)
     w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
     local before = w._wideButtons
     for _ = 1, 20 do run(w, 1); if w._wideButtons ~= before then break end end
     expect(w._wideButtons ~= nil and w._wideButtons ~= before, "control: the screen was built again")
     run(w, passes)
-    return finger2({})
+    return finger2({}, nil, tapAt)
   end
-  expect(rebuilt(0) == "" and rebuilt(3) == "", "a finger told in the first four passes of a screen lay there before")
+  expect(rebuilt(0) == "" and rebuilt(3) == "", "a finger held from the first four passes of a screen on lay there before")
+  expect(rebuilt(0, { 13, 25 }) == "openView:menu", "a short tap in them presses")
   expect(rebuilt(4) == "openView:menu", "one told behind them came down on it")
   Stubs.releaseCard()
   W, H = 800, 480
