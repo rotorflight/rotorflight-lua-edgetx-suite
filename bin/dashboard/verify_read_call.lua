@@ -305,16 +305,20 @@ check(total.moved == 0, "cadence -- a read made up for leaves the next one's tim
 check(total.theme == 0, "theme -- no call reads and loads a theme that was carried off a read before",
   string.format("%d calls, first %s", total.theme, tostring(examples.theme)))
 
--- The standing dashboard, an arm, a flight and a disarm, at the same distances.
-for _, gap in ipairs(GAPS) do
+-- The standing dashboard, an arm, a flight and a disarm, at the same distances: with Default, and with Deck for the themes whose screen
+-- stays as the flight begins. Each is counted by itself.
+local flights = {}
+for _, theme in ipairs({ "system/default", "system/deck" }) do
+  for _, gap in ipairs(GAPS) do flights[#flights + 1] = { gap, theme } end
+end
+for _, flight in ipairs(flights) do
+  local gap, theme = flight[1], flight[2]
   local worstArm, worstOwn, worstDisarm, shared, reads, audios, smarts, calls = 0, 0, 0, 0, 0, 0, 0, 0
   local missed, samples, putOff = 0, 0, 0
   -- A sample is due half a second behind the last one, in the first call that finds that time over.
   local most = math.ceil(50 / gap)
-  -- Default, and Deck for the themes whose screen stays as the flight begins.
-  for run = 0, 35 do
-    local place, own, beside = run % 18 // 3, run % 3 > 0, run % 3 == 2
-    local theme = run < 18 and "system/default" or "system/deck"
+  for run = 0, 17 do
+    local place, own, beside = run // 3, run % 3 > 0, run % 3 == 2
     local world = newWorld(gap, theme)
     world.up = true
     for _ = 1, 9000 // gap do step(world); if stands(world) then break end end
@@ -371,7 +375,7 @@ for _, gap in ipairs(GAPS) do
     if theme == "system/default" then worstDisarm = math.max(worstDisarm, world.disarmHeard and world.disarmHeard - at or 999) end
     world.restore()
   end
-  local tag = string.format("%.2f s apart", gap / 100)
+  local tag = string.format("%s, %.2f s apart", theme, gap / 100)
   check(reads >= calls // (2 * most + 1) and audios >= calls // 4 and shared == 0,
     "apart -- the read and the announcements go on and never share a call: " .. tag,
     string.format("%d calls, %d reads, %d announcements, %d shared", calls, reads, audios, shared))
