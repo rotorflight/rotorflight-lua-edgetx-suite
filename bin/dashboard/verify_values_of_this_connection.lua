@@ -331,6 +331,83 @@ do
   expect(moving(6).inflight, "control: a governor state that is sent brings up the in-flight screen")
 end
 
+-- other: a third helicopter behind one that was never identified, since its flight controller did not answer; the third sends no
+-- headspeed. And the link gone and back within that time.
+for _, gap in ipairs({ 1, 30 }) do
+  world("system/default")
+  local push, mute = Stubs.onPush, true
+  away(30)
+  w.board = 1
+  set({ ["Hspd"] = 1910 })
+  Stubs.onPush = function(frameType, payload)
+    if mute then return true end
+    return push(frameType, payload)
+  end
+  back()
+  run(4)
+  expect(w.widget.state.rpm == 1910 and not w.widget.state.fblConnected, "control: the second one's headspeed, and it is not identified",
+    tostring(w.widget.state.rpm) .. ", " .. tostring(w.widget.state.fblConnected))
+  w.stopped["Hspd"] = true
+  away(gap)
+  w.board, mute = 2, false
+  back()
+  settle()
+  run(10)
+  expect(rawget(w.widget.state, "rpm") == nil, "other: the headspeed of one that was never identified, " .. gap .. " s without a link", w.widget.state.rpm)
+end
+-- other: a pass cut off at the radio's instruction limit while it takes the new one's only headspeed, ahead of its identification.
+do
+  local cuts, stale = 0, nil
+  for at = 15, 80 do
+    world("system/default")
+    fly()
+    land()
+    away(30)
+    w.board = 1
+    for name in pairs(ALL) do w.stopped[name] = not FEW[name] or nil end
+    w.stopped["Hspd"] = nil
+    set({ ["Vbat"] = 22.6, ["ARM"] = 0, ["Hspd"] = 333 })
+    local push, mute = Stubs.onPush, true
+    Stubs.onPush = function(frameType, payload)
+      if mute then return true end
+      return push(frameType, payload)
+    end
+    back()
+    -- From where the read finds the row to be current; the row falls silent behind the cut.
+    local source, asked, cut = _G.getSourceValue, false, false
+    _G.getSourceValue = function(name)
+      local value, current, fresh = source(name)
+      if name == "Hspd" and current then asked = true end
+      return value, current, fresh
+    end
+    for _ = 1, 60 do
+      local left = nil
+      Stubs.tick()
+      w.count = w.count + 1
+      debug.sethook(function()
+        if left == nil then
+          if asked and not cut then left = at end
+        else
+          left = left - 1
+          if left == 0 then cut = true debug.sethook() error("CPU limit", 0) end
+        end
+      end, "", 1)
+      pcall(w.widget.refresh, w.widget, w.event, nil)
+      debug.sethook()
+      if cut or asked then break end
+    end
+    _G.getSourceValue, mute = source, false
+    w.stopped["Hspd"] = true
+    _G.rfsuite.require("lib/sensors.lua").reset()
+    if cut then cuts = cuts + 1 end
+    settle()
+    run(5)
+    if rawget(w.widget.state, "rpm") == 1910 then stale = stale or at end
+  end
+  expect(cuts > 60, "control: the read is cut off at every place", cuts)
+  expect(stale == nil, "other: the read cut off at the instruction limit", stale)
+end
+
 -- kept
 for _, seconds in ipairs({ 1, 3, 8 }) do
   world("system/default")

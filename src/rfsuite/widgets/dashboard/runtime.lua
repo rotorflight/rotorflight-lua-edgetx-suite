@@ -4411,8 +4411,9 @@ do
 local sensorCache = {}
 local telemetryTarget = nil
 local telemetryChanged = false
--- The fields that have come since the link was lost last, kept on the state (utils.forgetReadings).
-local telemetryHeard = nil
+-- The fields that have come since the link is up, kept on the state (utils.forgetReadings). A read without a link notes
+-- them elsewhere: it answers with zeros.
+local telemetryHeard, UNLINKED = nil, {}
 
 -- What the flight record has already read this pass.
 --
@@ -4453,12 +4454,13 @@ end
 
 local function setField(field, value)
   if value == nil then return end
-  telemetryHeard[field] = true
   -- What is stored, not what a theme reads for a value not read (stateCompatMeta): a 0 that is sent is a reading.
   if value ~= rawget(telemetryTarget, field) then
     telemetryTarget[field] = value
     telemetryChanged = true
   end
+  -- Behind the value: a pass can be stopped in between, and the value before may be another helicopter's.
+  telemetryHeard[field] = true
 end
 
 -- Whether this read's arm flags are left untaken, because the MSP runtime still reads the model
@@ -4518,7 +4520,7 @@ readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
   -- Asked for again after a load that failed: without it there is no cell count, and so no low-voltage alert.
   PackCells = PackCells or requireModule("lib/pack_cells.lua")
-  telemetryTarget, telemetryHeard = state, state.heard
+  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or UNLINKED
   telemetryChanged = false
   for name in pairs(sensorCache) do sensorCache[name] = nil end
 
@@ -5729,6 +5731,12 @@ function Runtime.new(zone, options)
     self.state.zoneH = self.zone and self.zone.h or 0
     local wasFblConnected = self.lastFblConnected == true
     local ready, statusLine = updateConnectionState(self)
+    -- With the link itself, and not with the flight controller: one that was never identified has sent figures as well.
+    -- Nor may the sensors go on answering for it; for one that was, they are reset further down.
+    if self.state.rfConnected ~= true and next(self.state.heard) ~= nil then
+      if not wasFblConnected and Sensors and type(Sensors.reset) == "function" then Sensors.reset("link_lost") end
+      self.state.heard = {}
+    end
     local isFblConnected = self.state.fblConnected == true
     
     -- Preserve postflight statistics when disconnected:
@@ -6004,7 +6012,6 @@ function Runtime.new(zone, options)
       self.state.packNotFull = nil
       self.state.cellsUnclear = nil
       self.state.cellsCounted = nil
-      self.state.heard = {}
       self.state.previousSessionFuel = self.state.fuel
       self.state.fuel = 0.0
       -- "link_lost" keeps the model's slot walk: the sensor table has not changed, and a walk two
