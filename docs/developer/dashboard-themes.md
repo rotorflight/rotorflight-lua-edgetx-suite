@@ -631,9 +631,9 @@ blocked: while the box shows it, that text is tried first and the internal name 
 (`DISARMED` while the model is not armed, `UNKNOWN` before the arm state was read), so a threshold on a reason's words wins over one on
 the state.
 
-What no threshold names takes one of the box's own colours: `warningcolor` while the model is not
-armed, and also in the state `RECOVERY`; `activecolor` in the states 4 to 8, which are `ACTIVE`,
-`THROFF`, `LOSTHS`, `AUTOROT` and `BAILOUT`; the text colour otherwise, and in place of a colour
+What no threshold names takes one of the box's own colours: `warningcolor` while the model reads as
+not armed, and also in the state `RECOVERY`; `activecolor` in the states 4 to 8, which are `ACTIVE`,
+`THROFF`, `LOSTHS`, `AUTOROT` and `BAILOUT`; the text colour otherwise, the dash of an unread arm state included, and in place of a colour
 that is the same as the box's `bgcolor`, or white where the box names none and stands on the white
 tile. A box that sets `lostsignalcolor` takes that instead of `activecolor` in the state `LOSTHS`, the
 lost headspeed signal, as in @KSE4, @KSE5, @Kevd and @AERC.
