@@ -1,1 +1,1 @@
-- **The dashboard no longer calls a model disarmed, safe or ready before its arm state was read; a dash stands there (`widgets/dashboard`)** (#1552)
+- **The dashboard shows a dash, not disarmed, safe or ready, until the arm state was read, and announces no governor state at connect (`widgets/dashboard`)** (#1552)

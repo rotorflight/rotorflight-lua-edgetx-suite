@@ -16,6 +16,14 @@
 
 local M = {}
 
+-- A shared module, off the card where the module loader does not stand.
+local function shared(path)
+  local root = _G.rfsuite
+  if root.require then return root.require(path) end
+  return assert(loadScript(root.paths.core .. "/" .. path, root.loadMode or "bt"))()
+end
+local Armed, Governor = shared("lib/armed.lua"), shared("lib/governor.lua")
+
 M.C = {}
 
 -- Every fixed string the helpers and the views draw, as translation markers the packager resolves into each locale's build;
@@ -547,6 +555,8 @@ end
 local GOV_MODE_OFF = 0
 local GOV_MODE_LIMIT = 1
 
+M.governorReading = Governor.reading
+
 function M.governorText(state)
   -- The mode belongs in the memoised reading as much as the state does: a mode that arrives
   -- while the state has not moved would otherwise never reach the format path, and that is
@@ -557,7 +567,7 @@ function M.governorText(state)
   -- apart; both are shifted by one so that "absent" is 0 rather than a valid reading.
   return M.getter(function()
     local mode = num(state.governorMode)
-    local v = state.governorSeen ~= false and num(state.governor) or nil
+    local v = M.governorReading(state)
     return (mode and (math.floor(mode + 0.5) + 1) or 0) * 1000
       + (v and (math.floor(v + 0.5) + 1) or 0)
   end, function(packed)
@@ -571,12 +581,10 @@ function M.governorText(state)
   end)
 end
 
--- Whether the arm state is known. It starts as not armed before it was ever read, stays so where no sensor carries it, and
--- may be a reading that was refused (`armedTaken`, widgets/dashboard/runtime.lua): nothing may call the model disarmed,
--- ready or safe then. An armed model stays armed while a reading is refused. Ready needs the reasons against arming to have
--- been read as well (`armDisableSeen`).
+-- Whether the arm state is known, by the rule of lib/armed.lua: nothing may call the model disarmed, ready or safe while it
+-- is not. Ready needs the reasons against arming to have been read as well (`armDisableSeen`).
 function M.armKnown(state)
-  return state.rfConnected == true and (state.armed == true or state.armedTaken == true)
+  return state.rfConnected == true and Armed.isKnown(state)
 end
 
 function M.readyKnown(state)
@@ -589,7 +597,7 @@ function M.armedText(state)
   return function()
     if state.rfConnected ~= true then return M.T.no_fc end
     if state.armed then return M.T.armed end
-    if state.armedTaken ~= true then return "-" end
+    if not Armed.isKnown(state) then return "-" end
     return M.T.disarmed
   end
 end
@@ -600,7 +608,7 @@ end
 function M.throttleText(state)
   return M.getter(function()
     if state.rfConnected ~= true then return -2 end
-    if state.armed ~= true then return state.armedTaken == true and -1 or -3 end
+    if state.armed ~= true then return Armed.isKnown(state) and -1 or -3 end
     local v = num(state.throttlePercent)
     if v == nil then return nil end
     return math.floor(v + 0.5)
@@ -670,7 +678,7 @@ function M.armedColor(state)
     if state.rfConnected ~= true then return M.C.disabled end
     local armedCol, disarmedCol = M.armColors(state)
     if state.armed then return armedCol end
-    if state.armedTaken ~= true then return M.C.disabled end
+    if not Armed.isKnown(state) then return M.C.disabled end
     return disarmedCol
   end
 end

@@ -10,6 +10,7 @@ local i18nLocale = nil
 local resolvedLocale = nil
 local resolvedGeneration = nil
 local sensorsModule = nil
+local governorModule = nil
 local linkRatesModule = nil
 local crsfModule = nil
 local escStatusModule = nil
@@ -243,6 +244,11 @@ local function loadCoreModule(path)
     if ok and type(mod) == "table" then return mod end
   end
   return nil
+end
+
+local function getGovernorModule()
+  if not governorModule then governorModule = loadCoreModule("lib/governor.lua") end
+  return governorModule
 end
 
 local function getSensorsModule()
@@ -516,7 +522,7 @@ function Utils.mapTelemetrySource(source, state)
   if source == "bec_voltage" then return state and state.bec_voltage end
   if source == "rpm" then return state and state.rpm end
   if source == "fuel" then return state and state.fuel end
-  if source == "governor" then return state and state.governor end
+  if source == "governor" then return getGovernorModule().reading(state) end
   if source == "esc_temp" then return state and state.escTemp end
   if source == "mcu_temp" then return state and state.mcuTemp end
   if source == "throttle_percent" then return state and state.throttlePercent end

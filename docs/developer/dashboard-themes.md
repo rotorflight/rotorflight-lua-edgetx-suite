@@ -621,14 +621,14 @@ arming-disabled reason, and the disarmed label while the model is not armed. Unt
 (`state.armedTaken`) the box shows `--`, unless a reason was read.
 
 A box's `thresholds` are matched against the internal name of what the box shows first, and
-against the text it shows second: `UNKNOWN` until the arm state was read (and while armed in a mode with states, until the governor's was), `DISARMED` while the model is not armed, the state's name
+against the text it shows second: `UNKNOWN` until the arm state or a reason against arming was read (and while armed in a mode with states, until the governor's was), `DISARMED` while the model is not armed, the state's name
 (`OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`, `ACTIVE`, `THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`,
 `DISABLED`, `UNKNOWN`), or the mode's. The name is the same in every language and whether or not
 the text was translated, so a theme, shipped or not, writes its thresholds on these names rather
 than as `@i18n(...)@` markers: a marker becomes the build's word, which the text matches only
 where it is translated in that build. The one exception is the list of reasons arming is
 blocked: while the box shows it, that text is tried first and the internal name second
-(`DISARMED` while the model is not armed, `UNKNOWN` before the arm state was read), so a threshold on a reason's words wins over one on
+(`DISARMED`, also before the arm state was read), so a threshold on a reason's words wins over one on
 the state.
 
 What no threshold names takes one of the box's own colours: `warningcolor` while the model reads as
@@ -667,7 +667,8 @@ off the widget state — `voltage`, `bec_voltage`, `current`, `watts`, `rpm`, `f
 `throttle_percent`, `link`, `pid_profile`, `rate_profile`, `battery_profile`, `model_name`,
 `link_packet_rate`, `link_floor`, `link_diversity`, `esc_load`,
 `esc_status`, `esc_status_level`, `esc_status_live`, `esc_status_live_level` — and, for anything
-else, the sensor of that name from `lib/sensors.lua`.
+else, the sensor of that name from `lib/sensors.lua`. `governor` has no value until the governor's state was read, so a
+box shows `--` then and no threshold matches; `state.governor` itself is a number then too, see the table of the state.
 
 `model_name` is resolved by the snapshot itself (`widgets/dashboard/derived.lua`, `Derived.build`):
 one `model.getInfo()` per build serves the name, `edgetx_model_name` and `edgetx_model_bitmap`, and
