@@ -925,10 +925,10 @@ The plain readings below are for a theme that draws itself. Most are refreshed o
 cadence. Once the model has been in the phase `inflight`, the telemetry read stops while the link is
 down, so what was last read stays for the post-flight page; three fields say what became of a flight whose link
 was lost, see [A link lost in flight](#a-link-lost-in-flight). A reading that does not arrive leaves
-the one before it standing, so around the end of a connection or a flight a value can be older than the others. A new
-connection starts without any: none is the last helicopter's. The link lost in a flight that went on is no new connection.
-*Not read* in the table means `nil` for a theme that says `contract = 2`, and 0 for any other theme from outside the suite,
-which cannot tell it from a reading of 0. `state.scheme`, `state.units` and `state.fuelLevels` follow the settings: once the
+the one before it standing, so around the end of a connection or a flight a value can be older than the others. As soon
+as the flight controller has been identified, the last helicopter's are gone; the link lost in a flight that went on is no new
+connection. *Not read* in the table means `nil` for a theme that says `contract = 2` or higher, and 0 for any other theme from
+outside the suite, which cannot tell it from a reading of 0. `state.scheme`, `state.units` and `state.fuelLevels` follow the settings: once the
 dashboard has read saved ones, which waits while the model is armed, the theme is loaded anew with them.
 
 | Field | What it holds |
