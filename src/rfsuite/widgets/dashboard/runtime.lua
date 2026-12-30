@@ -6825,7 +6825,7 @@ function Runtime.new(zone, options)
         self._fullscreenBarControls = nil
         if self._zoneViews ~= nil and self._zoneViews.details ~= nil then
           utils.dropZonePages(self)
-          self._viewSourcesMemo = nil
+          self._viewSourcesMemo, self._snapshotSources = nil, nil
         end
         if useStandby and not jobCapped(self, "standby") then
           self._job = { kind = "standby", step = standbyJobStep, fullscreen = fullscreenSplash, intro = intro }

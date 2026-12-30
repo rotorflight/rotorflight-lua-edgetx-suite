@@ -572,6 +572,7 @@ local function zoneChecks()
   pass(w, 60)
   check(held and w._zoneViews.details == nil and w._zoneViews[1].pages == nil and w._viewSourcesMemo == nil and not shows("the view"),
     "the waiting screen lets the page go", texts())
+  check(w._snapshotSources == nil, "and its readings are not read under it")
   _G.getRSSI = rssi
   -- A view that stays open and asks for another page: the one before goes.
   newWorld()
@@ -965,7 +966,8 @@ if selfTest then
     { "newer", "kept over another theme", RUNTIME, "    local newer = self._newerTheme\n    self._newerTheme = nil\n", "    local newer = self._newerTheme\n" },
     { "newer", "its file kept behind a flight", NOTICE, "elseif tile == nil and widget._newerTheme == nil and _G.rfsuite.clearModule then", "elseif false then" },
     { "newer", "its file read in each pass while it waits", NOTICE, "tile == nil and widget._newerTheme == nil and", "tile == nil and" },
-    { "zone", "the page kept under the waiting screen", RUNTIME, "          utils.dropZonePages(self)\n          self._viewSourcesMemo = nil\n", "" },
+    { "zone", "the page kept under the waiting screen", RUNTIME, "          utils.dropZonePages(self)\n          self._viewSourcesMemo, self._snapshotSources = nil, nil\n", "" },
+    { "zone", "its readings read under the waiting screen", RUNTIME, "self._viewSourcesMemo, self._snapshotSources = nil, nil", "self._viewSourcesMemo = nil" },
     { "newer", "its file read at each load", RUNTIME, "elseif told == nil or told[selectedTheme] ~= true then", "else" },
     { "settings", "a word of the suite's that it does not offer here", FORM, "for i = 1, #GlobalKeys.OPTIONS do taken[GlobalKeys.OPTIONS[i].value] = true end", "for i = 1, #GlobalKeys.THEME_OPTIONS do taken[GlobalKeys.THEME_OPTIONS[i].value] = true end" },
     { "zone", "every page kept that was asked for once", RUNTIME, "if entry.pages == nil or entry.pages[name] == nil then details.pages[name] = nil end", "" },
