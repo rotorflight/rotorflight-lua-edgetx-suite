@@ -42,7 +42,7 @@ function PAGES.battery(view, _, state)
   local first, last = view.scaleOf(crit, full)
   local function place(v) return 100 * (v - first) / (last - first) end
   local function volts(read) return UD.getter(read, function(v) return v and v > 0 and string.format("%.2f", v) or "-" end) end
-  local function voltage() return num(state.voltage) end
+  local voltage = UD.field(state, "voltage")
   local function cellVoltage()
     local v = num(state.voltage)
     if state.mainPowerLost == true or v == nil or v <= 0 then return nil end
@@ -159,7 +159,7 @@ function PAGES.status(view, _, state)
     { id = "governor", label = T.governor, sample = UD.governorSample(), value = UD.governorText(state) },
     -- A word while disarmed, so the per cent is part of the text.
     { id = "throttle", label = T.throttle, sample = "100%", value = connected(view.throttleText(state)),
-      number = function() return known(state) and state.armed == true and num(state.throttlePercent) or nil end },
+      number = function() return known(state) and state.armed == true and num(rawget(state, "throttlePercent")) or nil end },
     { id = "esc", label = T.esc, sample = "YGE ESC OK",
       value = connected(function()
         local d = state.derived

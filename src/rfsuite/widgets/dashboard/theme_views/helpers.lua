@@ -602,7 +602,7 @@ function M.throttleText(state)
   return M.getter(function()
     if state.rfConnected ~= true then return -2 end
     if state.armed ~= true then return state.armedTaken == true and -1 or -3 end
-    local v = num(state.throttlePercent)
+    local v = num(rawget(state, "throttlePercent"))
     if v == nil then return nil end
     return math.floor(v + 0.5)
   end, function(v)
@@ -818,7 +818,7 @@ end
 -- The link quality in per cent, nil without one. The search for the link's sensor ends in 1RSS and 2RSS, which carry a signal
 -- strength in dBm: `state.lq` is that then, and no quality (`state.lqSource`, widgets/dashboard/runtime.lua).
 function M.link.quality(state)
-  local v = state.lq
+  local v = rawget(state, "lq")
   if type(v) ~= "number" or state.lqSource == "1RSS" or state.lqSource == "2RSS" then return nil end
   return v
 end

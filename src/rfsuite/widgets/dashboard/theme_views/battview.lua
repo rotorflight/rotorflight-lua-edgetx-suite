@@ -170,15 +170,6 @@ end
 -- For the page as data (pages.lua), so that both say the same.
 M.readLimits, M.readPack, M.scaleOf = readLimits, readPack, scaleOf
 
--- One number of a state table, nil for anything else.
-local function stateNumber(state, name)
-  return function()
-    local v = state[name]
-    if type(v) ~= "number" then return nil end
-    return v
-  end
-end
-
 function M.build(children, zone, state, ctx)
   if type(K.begin) ~= "function" then return children end
   state = state or {}
@@ -281,7 +272,7 @@ function M.build(children, zone, state, ctx)
     footFont = UD.selectFont(g.fontH, w - 2 * thirdW, T.batt_cell_min .. " 88.88 V", g.font)
   end
   UD.label(children, x, footY, thirdW, g.fontH,
-    UD.getter(stateNumber(state, "voltage"), function(v)
+    UD.getter(UD.field(state, "voltage"), function(v)
       if v == nil or v <= 0 then return T.batt_pack .. " -" end
       return string.format("%s %.2f V", T.batt_pack, v)
     end), footFont, UD.packColor(state, C.text), LEFT)

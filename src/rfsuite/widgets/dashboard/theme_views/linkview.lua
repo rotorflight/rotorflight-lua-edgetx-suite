@@ -78,14 +78,6 @@ local VALUE_SAMPLE = "-10 / -10dB"
 
 -- Readers of one number, nil for anything else, with the test written out: the sweep calls them
 -- every frame.
-local function stateField(state, name)
-  return function()
-    local v = state[name]
-    if type(v) ~= "number" then return nil end
-    return v
-  end
-end
-
 local function derivedField(state, name)
   return function()
     local d = state.derived
@@ -246,12 +238,12 @@ local function contents(state, plain)
     { id = "rq", unit = "%", label = T.link_rq, value = percent(quality), bar = quality, warn = lqWarn, crit = lqCrit },
     { id = "tq", unit = "%", label = T.link_tq, value = percent(derivedField(state, "TQly")),
       bar = derivedField(state, "TQly"), warn = lqWarn, crit = lqCrit },
-    { id = "rss1", unit = "dBm", label = T.link_rss1, value = dbm(stateField(state, "rss1")), bar = rss(stateField(state, "rss1")),
+    { id = "rss1", unit = "dBm", label = T.link_rss1, value = dbm(UD.field(state, "rss1")), bar = rss(UD.field(state, "rss1")),
       warn = rsWarn, crit = rsCrit },
   }
   if type(L.diversity) == "function" and L.diversity(state) then
-    rows[#rows + 1] = { id = "rss2", unit = "dBm", label = T.link_rss2, value = dbm(stateField(state, "rss2")),
-      bar = rss(stateField(state, "rss2")), warn = rsWarn, crit = rsCrit }
+    rows[#rows + 1] = { id = "rss2", unit = "dBm", label = T.link_rss2, value = dbm(UD.field(state, "rss2")),
+      bar = rss(UD.field(state, "rss2")), warn = rsWarn, crit = rsCrit }
   end
   rows[#rows + 1] = { id = "trss", unit = "dBm", label = T.link_trss, value = dbm(readTrss), bar = rss(readTrss), warn = trWarn, crit = trCrit }
   rows[#rows + 1] = { id = "snr", unit = "dB", label = T.link_snr, value = snrValue, bar = snrPercent, warn = snWarn, crit = snCrit }

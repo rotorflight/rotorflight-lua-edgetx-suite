@@ -514,6 +514,34 @@ do
   end
 end
 
+-- outside: the suite's own pages say the same over a theme for version 1 as over one for version 2, on the ground and armed.
+do
+  -- Without a link quality the signal strength answers for it, so once more without either.
+  local said = {}
+  for i, theme in ipairs({ "user/two", "user/one", "user/two", "user/one" }) do
+    world(theme, { ["Vbat"] = true, ["ARM"] = true, ["ARMD"] = true, ["1RSS"] = i < 3 or nil, ["Cel#"] = true })
+    w.event = 0
+    run(2)
+    local Views = _G.rfsuite.require("widgets/dashboard/views.lua")
+    for _, armed in ipairs({ 0, 1 }) do
+      set({ ["ARM"] = armed })
+      run(3)
+      for _, page in ipairs({ "menu", "detail_telemetry", "detail_battery", "detail_link", "detail_status" }) do
+        w.event = nil
+        run(1)
+        w.event = 0
+        run(1)
+        if page ~= "menu" then Views.navigate(w.widget, "openView:" .. page) end
+        run(2)
+        local texts, raised = screen()
+        local text, at = table.concat(texts, " | "), page .. (armed == 1 and ", armed" or "") .. (i < 3 and "" or ", no signal strength")
+        expect((page == "menu" or Views.top(w.widget) == page) and #texts > (page == "menu" and 0 or 3) and #raised == 0, "control: " .. theme .. ", " .. at .. " is open",
+          tostring(Views.top(w.widget)) .. " " .. tostring(raised[1]))
+        if theme == "user/two" then said[at] = text else expect(said[at] == text, "outside: " .. at .. " over a theme for version 1", text .. "  NOT  " .. said[at]) end
+      end
+    end
+  end
+end
 -- outside: the used capacity is nil for such a theme too while SmartFuel says that it has none, and the suite's own telemetry page
 -- draws a dash over it.
 do
