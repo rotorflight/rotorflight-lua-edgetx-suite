@@ -199,14 +199,14 @@ local function dashboardChecks()
       label .. ": the shipped one stands", w._themeShown)
     fly()
     check(settle(w, "inflight") and not shows("INSTALLED") and w._themeShown == "system/urban", label .. ": in flight too", texts())
-    w = newWidget({ theme_preflight = "user/urban", cfg_system_urban_scheme = "mine" })
-    settle(w, "inflight")
-    check(w._themeShown == "system/urban", label .. ": the same for a choice of the entry it was before", w._themeShown)
     local left = 0
     w.theme, w.themePath = nil, nil
     settle(w, "inflight")
     for path in pairs(_G.rfsuite.modules) do if string.sub(path, 1, #USER) == USER then left = left + 1 end end
     check(left == 0, label .. ": nothing of it is kept", left)
+    w = newWidget({ theme_preflight = "user/urban", cfg_system_urban_scheme = "mine" })
+    settle(w, "inflight")
+    check(w._themeShown == "system/urban", label .. ": the same for a choice of the entry it was before", w._themeShown)
   end
 end
 
