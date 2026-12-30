@@ -573,9 +573,10 @@ end
 
 -- Whether the arm state is known. It starts as not armed before it was ever read, stays so where no sensor carries it, and
 -- may be a reading that was refused (`armedTaken`, widgets/dashboard/runtime.lua): nothing may call the model disarmed,
--- ready or safe then. Ready needs the reasons against arming to have been read as well (`armDisableSeen`).
+-- ready or safe then. An armed model stays armed while a reading is refused. Ready needs the reasons against arming to have
+-- been read as well (`armDisableSeen`).
 function M.armKnown(state)
-  return state.rfConnected == true and state.armedTaken == true
+  return state.rfConnected == true and (state.armed == true or state.armedTaken == true)
 end
 
 function M.readyKnown(state)

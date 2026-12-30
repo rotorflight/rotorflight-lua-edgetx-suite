@@ -175,7 +175,7 @@ For governor status boxes (`type = "text"`, `subtype = "governor"`), thresholds 
 
 Use the internal state names in thresholds: `OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`, `ACTIVE`,
 `THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`, `DISABLED`, `UNKNOWN`, and `DISARMED`, which the box
-matches whenever the model is not armed; before the arm state was read it shows `--` and matches `UNKNOWN`. The widget first tries these names and then the
+matches whenever the model is not armed; before the arm state was read it shows `--`, unless a reason against arming was read, and matches `UNKNOWN`. The widget first tries these names and then the
 displayed label, so the internal form keeps a user theme independent of the radio language.
 While the box lists the reasons arming is blocked, the order is the other way round: that text
 first, then the internal name (`DISARMED` while the model is not armed). A

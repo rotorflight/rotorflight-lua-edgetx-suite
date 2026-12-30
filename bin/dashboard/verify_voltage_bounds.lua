@@ -134,6 +134,38 @@ do
     end
   end
 end
+-- A call that ends at the instruction limit anywhere while the bounds move: the pass behind it holds the new ones and has the
+-- scene built anew, so that no gauge keeps the scale of the old ones.
+do
+  Stubs.install(ROOT)
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  local widget = assert(loadfile(runtimePath))().new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  widget.state.voltage, widget.state.batteryCellCount = 24, 6
+  widget:reload(false)
+  local update = assert(inner(inner(widget.reload, "reloadActiveTheme") or widget.reload, "updateVoltageThemeConfig"))
+  local at, stopped, kept = 0, true, 0
+  while stopped do
+    at = at + 1
+    _G.rfsuite.session.batteryConfig = nil
+    widget.state.themeConfig = { v_min = 19.8, v_max = 25.2, _boundsCells = 6 }
+    _G.rfsuite.session.batteryConfig = { vbatmincellvoltage = 350, vbatmaxcellvoltage = 430 }
+    widget.built = true
+    stopped = not pcall(function()
+      debug.sethook(function() debug.sethook(); error("CPU limit") end, "", at)
+      update(widget)
+      debug.sethook()
+    end)
+    debug.sethook()
+    update(widget)
+    if widget.built ~= false or not near(widget.state.themeConfig.v_min, 21) then kept = kept + 1 end
+  end
+  if kept > 0 or at < 100 then
+    failures = failures + 1
+    print(string.format("FAIL: a stop while the bounds move leaves the old scale: %d of %d places", kept, at - 1))
+  end
+end
 -- The pair of the defaults, made from 3.0 / 4.2 V: with the count and the pack gone it is not waited for a second time.
 do
   Stubs.install(ROOT)
@@ -153,5 +185,5 @@ do
   end
 end
 Stubs.releaseCard()
-print(string.format("%d cases, %d failures", #cases + #steps + 1, failures))
+print(string.format("%d cases, %d failures", #cases + #steps + 2, failures))
 os.exit(failures == 0 and 0 or 1)

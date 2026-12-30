@@ -186,6 +186,22 @@ for _, theme in ipairs({ "rfstatus", "deck", "grid", "urban", "@kse4" }) do
   expect(w.state.governorSeen == true and (saysOff() ~= nil or theme == "grid"), theme .. ": and off as soon as it is read", table.concat(texts(), "|"))
 end
 
+-- The governor's state counts as read only once its value stands: a call may be stopped in between, and the value before it can
+-- be another model's.
+do
+  local w, noted = dashboard("grid", 1, 0), nil
+  expect(getmetatable(w.state) == nil, "control: the state is a plain table")
+  w.state.governor, w.state.governorSeen = 0, nil
+  setmetatable(w.state, { __newindex = function(t, k, v)
+    if k == "governorSeen" and v == true and noted == nil then noted = t.governor end
+    rawset(t, k, v)
+  end })
+  Stubs.sensors["Gov"] = 4
+  run(w, 330)
+  setmetatable(w.state, nil)
+  expect(noted == 4, "the governor's state counts as read behind its value, not before", noted)
+end
+
 -- Another flight controller: what stood in the way of arming the one before is not said of it.
 do
   local w = dashboard("grid", 0, 128)
@@ -218,6 +234,9 @@ do
   local UD = assert(packaged("core/widgets/dashboard/themes/deck/common.lua"))()
   local state = { rfConnected = true, armed = true, armedTaken = false, armDisableSeen = true, throttlePercent = 50, themeConfig = {} }
   expect(UD.armedText(state)() == "Armed" and UD.throttleText(state)() == "50%", "a refused reading: the model stays armed", UD.armedText(state)())
+  expect(UD.armKnown(state) == true, "and the status pages say so as well")
+  state.armed = false
+  expect(UD.armKnown(state) == false and UD.readyKnown(state) == false, "a refused reading of a model that is not known to be armed says nothing")
   local Utils, Box = _G.rfsuite.require("widgets/dashboard/objects/common.lua"), _G.rfsuite.require("widgets/dashboard/objects/text/governor.lua")
   state = { armed = false, armFlags = 0, armDisableFlags = 0, governor = 0, armedTaken = false, armDisableSeen = false }
   local nodes = {}

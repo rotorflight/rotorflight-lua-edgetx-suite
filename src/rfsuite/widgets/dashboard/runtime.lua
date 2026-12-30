@@ -4549,9 +4549,10 @@ readTelemetry = function(state, audioState)
     state.armDisableSeen = true
   end
   local governorValue = getSensor("governor")
-  -- Whether it was read at all: 0 is a state of the governor, throttle off, only then.
-  if type(governorValue) == "number" then state.governorSeen = true end
   setField("governor", roundInt(governorValue or state.governor, state.governor or 0))
+  -- Whether it was read at all: 0 is a state of the governor, throttle off, only then. Behind the value, as a pass can be
+  -- stopped in between and the value before it may be another model's.
+  if type(governorValue) == "number" then state.governorSeen = true end
   -- The rescue state (rotorflight-firmware flight/rescue.h, 0 = off), for lib/audio.lua. The
   -- last reading, taken about TELEMETRY_READ_SECONDS (0.5 s) ago, on the ground one call more, because this runs
   -- only when a read is due, and nil while nothing answers. Assigned rather than set through setField,
@@ -5175,8 +5176,6 @@ function Runtime.new(zone, options)
     local nextMin = tonumber(nextConfig and nextConfig.v_min)
     local nextMax = tonumber(nextConfig and nextConfig.v_max)
 
-    self.state.themeConfig = nextConfig
-
     local changed = (
       type(prevMin) ~= "number" or type(prevMax) ~= "number" or
       type(nextMin) ~= "number" or type(nextMax) ~= "number" or
@@ -5192,6 +5191,8 @@ function Runtime.new(zone, options)
       -- throttle computed the real key. Opening it keys the scene on the new bounds in this pass.
       self._lastUIRefresh = 0
     end
+    -- Last: a pass that is stopped before it finds the old bounds again, and marks the scene again.
+    self.state.themeConfig = nextConfig
   end
 
   local function logVoltageThemeDecision(self, reason, cells, inMin, inMax, outMin, outMax)
