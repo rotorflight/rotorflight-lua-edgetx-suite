@@ -234,8 +234,8 @@ end
 -- flight it does not replace a higher count while the voltage reads that of one cell or none for a moment.
 --
 -- `unsure`: true where the arm sensor says disarmed and is not believed yet, false where its reading was taken, nil without
--- one. Nothing is given up on an unsure pass, but a pack that is off on it is remembered until a reading is taken: taken off
--- if the craft is disarmed then, a gap in flight if not.
+-- one. Nothing is given up on an unsure pass, but where the craft is not known to be armed a pack that is off on it is
+-- remembered until a reading is taken: taken off if the craft is disarmed then, a gap in flight if not.
 function M.resolve(sensed, voltage, held, source, armed, unsure)
   local session = _G.rfsuite and _G.rfsuite.session or nil
   local config = session and (session.batteryConfig or session.battery_config) or nil
@@ -244,8 +244,8 @@ function M.resolve(sensed, voltage, held, source, armed, unsure)
   local there = not measured or packThere(voltage, config)
   local off = not there
   if unsure then
+    if off and not armed and session then session.packOffUnsure = true end
     armed = true
-    if off and session then session.packOffUnsure = true end
   elseif unsure == false and session and session.packOffUnsure then
     off = true
   end

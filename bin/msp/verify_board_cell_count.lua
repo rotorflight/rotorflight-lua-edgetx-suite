@@ -579,6 +579,7 @@ do
 end
 -- A dashboard that is new in flight, its first readings a moment without a pack and an arm sensor that says "disarmed" while
 -- the MSP runtime still says armed: that reading is refused, and the count stays.
+local landings = 0
 for _, at in ipairs({ 1, 6 }) do -- the passes on which the telemetry is read
   newWorld({ max = 420 })
   local widget = newWidget()
@@ -598,6 +599,25 @@ for _, at in ipairs({ 1, 6 }) do -- the passes on which the telemetry is read
   check(widget.state.batteryCellCount == 6 and widget.state.batteryCellSource == "board", "new in flight, pass " .. at .. ": the count stays",
     tostring(widget.state.batteryCellCount) .. " from " .. tostring(widget.state.batteryCellSource))
 end
+-- The same refused reading at a landing the dashboard has seen the flight of: it knows that the model was armed, so a moment
+-- without a pack voltage on that pass is a gap in flight, and the count is neither given up nor asked for again.
+for phase = 0, 4 do -- one of five passes reads the telemetry; `refused` says that the reading fell on the landing's first one
+  newWorld({ max = 420 })
+  local widget = newWidget()
+  w.cv = 6 * 370
+  passes(400, widget, false)
+  passes(60 + phase, widget, true)
+  local asked = #w.asked
+  w.cv = 290
+  pass(widget, false)
+  local refused = widget.state.armed == true and widget.state.armedTaken == false
+  w.cv = 6 * 370
+  passes(60, widget, false)
+  if refused then landings = landings + 1 end
+  check(#w.asked == asked and widget.state.batteryCellCount == 6 and widget.state.batteryCellSource == "board",
+    "a gap on the landing's first pass, phase " .. phase .. ": the count stays", #w.asked - asked .. " times asked again")
+end
+check(landings == 1, "a gap on the landing's first pass: one of them fell on a refused reading (control)", landings)
 -- What is remembered of such a pass waits for an arm reading that is taken: one without any decides nothing, one in flight
 -- forgets it.
 do
@@ -609,6 +629,7 @@ do
   session.boardCells = 6
   check(pack(0, false, true) == 6 and pack(22.2, false, nil) == 6, "remembered: a pass without an arm reading decides nothing", session.boardCells)
   check(pack(22.2, true, false) == 6 and pack(22.2, false, false) == 6, "remembered: in flight it was a gap, also for the landing behind it", session.boardCells)
+  check(pack(0, true, true) == 6 and pack(22.2, false, false) == 6, "remembered: not where the model is known to be armed", session.boardCells)
   pack(0, false, true)
   check(pack(22.2, false, false) == nil, "remembered: disarmed, it was the pack", session.boardCells)
 end
