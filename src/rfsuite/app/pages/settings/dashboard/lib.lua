@@ -563,9 +563,9 @@ function M.getThemeIdByPath(themes, path, fallbackId)
   return fallbackId
 end
 
--- An installed theme in the place of a shipped one says so.
+-- An installed theme in the place of a shipped one says so, for as long as it stands there: the list is kept between visits.
 local function listedName(theme)
-  if not theme.installed then return theme.name end
+  if not theme.installed or not installedInPlace(theme.path) then return theme.name end
   return theme.name .. " (" .. "@i18n(app.pages.settings_dashboard_theme.theme_installed)@" .. ")"
 end
 

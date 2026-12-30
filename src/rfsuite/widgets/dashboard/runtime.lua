@@ -4323,7 +4323,7 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
   -- Where a phase has a theme of its own, all of them are asked of the card here, with the first answer for these settings,
   -- which is on the ground: none is left for the pass that begins the flight.
   if dashboard and dashboard.theme_per_phase == true
-      and (themePathMemo.asked ~= dashboard or themePathMemo.askedModel ~= modelDashboard) then
+      and (utils.askedFor ~= dashboard or utils.askedForModel ~= modelDashboard) then
     for _, from in ipairs({ dashboard, modelDashboard }) do
       for _, name in ipairs({ "theme_inflight", "theme_postflight", "model_theme_inflight", "model_theme_postflight" }) do
         local path = selectedThemePath(from[name])
@@ -4331,7 +4331,7 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
       end
     end
     -- Behind it: a call that is stopped on the way has the next one ask the rest.
-    themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard
+    utils.askedFor, utils.askedForModel = dashboard, modelDashboard
   end
 
   logGv("resolveTheme: mode=%s, modelOverride=%s, modelPreflight=%s, globalPreflight=%s, modelKey=%s, modelValue=%s, globalKey=%s, globalValue=%s => chosen=%s (%s)",

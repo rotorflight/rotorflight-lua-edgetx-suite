@@ -514,6 +514,7 @@ local function listChecks()
     read and read.configurePath)
   -- One that has given its place back: the shipped one alone, and no second entry for it.
   _G.rfsuite.require("widgets/dashboard/theme_api.lua").giveUp("user/urban")
+  check(Lib.buildThemeOptions(themes)[2].label == "Urban", "one that has given its place back is not called installed in a list read before", Lib.buildThemeOptions(themes)[2].label)
   themes = Lib.listThemes(true)
   local at = Lib.getThemeByPath(themes, "user/urban")
   check(#themes == 4 and at == themes[2] and at.path == "system/urban" and not at.installed and Lib.readTheme("system/urban").installed == nil,
@@ -544,9 +545,9 @@ if selfTest then
     { "dashboard", "its init.lua read again in full screen", RUNTIME, "if utils.themeGivenUp then self.themePath = nil end", "" },
     { "dashboard", "the installed Default taken for the shipped one", RUNTIME, "if utils.themeGivenUp then self.themePath = nil end", 'if utils.themeGivenUp then self.themePath = "system/default" end' },
     { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not inPlace then", "if true then" },
-    { "dashboard", "noted as asked ahead of the asking", RUNTIME, "    for _, from in ipairs({ dashboard, modelDashboard }) do", "    themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard\n    for _, from in ipairs({ dashboard, modelDashboard }) do" },
+    { "dashboard", "noted as asked ahead of the asking", RUNTIME, "    for _, from in ipairs({ dashboard, modelDashboard }) do", "    utils.askedFor, utils.askedForModel = dashboard, modelDashboard\n    for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, 'if path then utils.themePath("files", path) end', "" },
-    { "dashboard", "asked for once and not for new settings", RUNTIME, "(themePathMemo.asked ~= dashboard or themePathMemo.askedModel ~= modelDashboard)", "themePathMemo.asked == nil" },
+    { "dashboard", "asked for once and not for new settings", RUNTIME, "(utils.askedFor ~= dashboard or utils.askedForModel ~= modelDashboard)", "utils.askedFor == nil" },
     { "dashboard", "the files' path kept with the choice", RUNTIME, 'return utils.themePath("files", themePathMemo.chosen), ', "return themePathMemo.chosen, " },
     { "list", "the model's page by the old path", LIB, "local path = M.canonicalPath(M.resolveThemePath(dashboard, modelDashboard, PHASES[i]))", "local path = M.resolveThemePath(dashboard, modelDashboard, PHASES[i])" },
     { "list", "the Theme page by the old path", "app/pages/settings/dashboard/theme/page.lua", "isSelection(src.theme_preflight) and DashboardLib.canonicalPath(src.theme_preflight)", "isSelection(src.theme_preflight) and src.theme_preflight" },
@@ -555,7 +556,8 @@ if selfTest then
     { "list", "the entry of before not found", LIB, "  if other ~= wanted then return M.getThemeByPath(themes, other) end\n", "" },
     { "list", "listed beside the shipped one", LIB, "if shipped and M.canonicalPath(theme.path) == shipped.path then", "if false then" },
     { "list", "listed as installed behind the place given back", LIB, "if installedInPlace(shipped.path) then", "if true then" },
-    { "list", "the entry does not say so", LIB, "if not theme.installed then return theme.name end", "if true then return theme.name end" },
+    { "list", "the entry does not say so", LIB, "if not theme.installed or not installedInPlace(theme.path) then return theme.name end", "if true then return theme.name end" },
+    { "list", "an old list says so for ever", LIB, "if not theme.installed or not installedInPlace(theme.path) then", "if not theme.installed then" },
     { "list", "a copy put in the shipped one's place", LIB, "if shipped and M.canonicalPath(theme.path) == shipped.path then", "if shipped then" },
     { "list", "the shipped one's settings page", LIB, 'source == "system" and installedInPlace(wanted) and USER_THEMES_LOAD_PATH or src.load', "src.load" },
     { "list", "listed by the path its files have", LIB, 'theme.id, theme.path, theme.installed = shipped.id, shipped.path, true', 'theme.id, theme.installed = shipped.id, true' },
