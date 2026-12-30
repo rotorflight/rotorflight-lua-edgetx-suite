@@ -5614,6 +5614,10 @@ function Runtime.new(zone, options)
         if CellsNotice then CellsNotice.noteTheme(self, selectedTheme, declares.contract) end
       end
     end
+    -- A word that still waited, with no line made for it: nobody else lets its file go.
+    if newer ~= nil and self._newerTheme == nil and self._cellsTile == nil and _G.rfsuite.clearModule then
+      _G.rfsuite.clearModule("widgets/dashboard/cells_notice.lua")
+    end
     local failedBefore = utils.themeFailRepeat
     utils.themeFailRepeat = nil
     self._themeFailedFor = (self.theme == nil) and failKey or nil
