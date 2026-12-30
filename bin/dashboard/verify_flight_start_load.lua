@@ -73,7 +73,7 @@ local function fly(theme, files, before, ground)
   end
   local function pass(n) for _ = 1, n do clock = clock + 10; main.refresh(outer, nil, nil); w = outer.createdLater or outer end end
   pass(300)
-  if ground then ground(w) end
+  if ground then ground(w, pass) end
   local r = { ground = w.flightMode, shownBefore = w._themeShown, faults = next(w._jobFaults) ~= nil }
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 1, 2, 900, 20
   pass(50)
@@ -86,6 +86,7 @@ local function fly(theme, files, before, ground)
   r.mode, r.shown, r.built, r.files = w.flightMode, w._themeShown, w.built, table.concat(read, " ")
   r.loads, r.builds, r.other, r.newAlerts = (LOADS.one or 0) - loads, BUILDS - builds, LOADS.other or 0, w.state.alerts ~= alerts
   r.faultsLeft, r.settled = next(w._jobFaults) ~= nil, w._partsFailedAtLoad == _G.rfsuite.partsFailed
+  r.low = w.state.themeConfig.v_min
   r.sources, r.key = table.concat(w.boxSources or {}, ","), w.state.themePhase
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 0, 0, 0, 0
   pass(80)
@@ -200,6 +201,23 @@ end
 r = fly("system/deck", {}, nil, function(w) w.background(w) end)
 control(r, "a pass off the screen", "system/deck")
 check(r.files ~= "" and r.settled, "a pass off the screen: the start of the flight loads, and the next one need not", r.files .. " " .. tostring(r.settled))
+
+-- The cell limits were not known as the theme was loaded, and were read since: 3.5 V for the lowest cell instead of the fallback's 3.3 V.
+for _, limit in ipairs({ 3.3, 3.5 }) do
+  local before
+  r = fly("system/urban", {}, nil, function(w, pass)
+    local config = { batteryCellCount = 6, vbatmincellvoltage = 3.3, vbatmaxcellvoltage = 4.2 }
+    _G.rfsuite.session.batteryConfig, _G.rfsuite.session.battery_config = config, config
+    w._themeReloadPending = true
+    pass(30)
+    before = w.state.themeConfig.v_min
+    config.vbatmincellvoltage = limit
+  end)
+  local name = "a lowest cell of " .. limit .. " V read after the load"
+  control(r, name, "system/urban")
+  check(math.abs(before - 19.8) < 0.01 and math.abs(r.low - 6 * limit) < 0.01, name .. ": the flight has the bounds of it", before .. " " .. r.low)
+  check((r.files == "") == (limit == 3.3), name .. ": loaded where they moved, and only there", r.files)
+end
 
 -- A view whose readings could not be asked for.
 r = fly("system/deck", {}, nil, function(w)
