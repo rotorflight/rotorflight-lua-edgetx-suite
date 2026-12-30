@@ -255,8 +255,9 @@ local function dashboardChecks()
     tostring(viewed) .. " " .. tostring(w._zoneViews))
 
   -- Nothing the installed theme has made is left behind the place given back: each of its files notes its table and a function
-  -- in a weak list. In full screen first, with a view there, one in the widget and a key bound; then the failure outside of it.
-  for _, name in ipairs({ "urban", "default" }) do
+  -- in a weak list. In full screen first, with a view there, one in the widget and a key bound; then the failure outside of it, and once within.
+  for _, case in ipairs({ { "urban" }, { "default" }, { "urban", 0 } }) do
+    local name, event = case[1], case[2]
     local NOTE = 'local suite = ... local H = suite.load("helper.lua") _G.alive[H] = "helper" '
     local BUILD = 'build = function(%s) if ctx and ctx.keys then local key = function() return H end _G.alive[key] = "key" ctx.keys.sys = key end '
     newWorld(true, { [name .. "/installed.json"] = "{}",
@@ -271,6 +272,7 @@ local function dashboardChecks()
     settle(w, "preflight")
     pass(w, 60, 0)
     pass(w, 200)
+    if event then pass(w, 60, event) end
     local function living()
       collectgarbage() collectgarbage()
       local out = {}
@@ -280,12 +282,11 @@ local function dashboardChecks()
     end
     local before = living()
     fly()
-    settle(w, "inflight")
-    pass(w, 60)
+    pass(w, 600, event)
     local behind = living()
     check(string.find(before, "ground", 1, true) and string.find(before, "helper", 1, true) and string.find(before, "key", 1, true)
       and string.find(before, "openWhen", 1, true) and string.find(before, "view", 1, true), "control: the installed " .. name .. " is in memory", before)
-    check(w.themePath == "system/" .. name and w._themeShown == w.themePath and behind == "", "nothing of the installed " .. name .. " is left", behind)
+    check(w.themePath == "system/" .. name and w._themeShown == w.themePath and behind == "", "nothing of the installed " .. name .. " is left" .. (event and ", in full screen" or ""), behind)
   end
   _G.alive = nil
 
@@ -526,10 +527,11 @@ if selfTest then
     { "dashboard", "an init.lua asked for again", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace and not (again and (utils.themeStopped or not initTable)) then" },
     { "dashboard", "the place given back for the choice and not for the files", API, "_G.rfsuite.themeFiles[path], _G.rfsuite.themeFiles[system] = system, system", "_G.rfsuite.themeFiles[path] = system" },
     { "dashboard", "a scene built while the place goes back", RUNTIME, "if staged and (switching or utils.themeGivenUp) then", "if staged and switching then" },
-    { "dashboard", "its init.lua read again in full screen", RUNTIME, "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self._viewRegistry, self._viewCtx, self._declaredKeys = nil" },
-    { "dashboard", "the installed Default taken for the shipped one", RUNTIME, "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", 'self.themePath, self._viewRegistry, self._viewCtx = "system/default"' },
-    { "dashboard", "its keys in full screen kept", RUNTIME, "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._viewRegistry = nil" },
-    { "dashboard", "its views in full screen kept", RUNTIME, "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._viewCtx, self._declaredKeys = nil" },
+    { "dashboard", "its init.lua read again in full screen", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil" },
+    { "dashboard", "the installed Default taken for the shipped one", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", 'self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx = "system/default"' },
+    { "dashboard", "its keys in full screen kept", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry = nil" },
+    { "dashboard", "its views in the widget kept under full screen", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil" },
+    { "dashboard", "its views in full screen kept", RUNTIME, "self.themePath, self._zoneViews, self._zoneView, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._zoneViews, self._zoneView, self._viewCtx, self._declaredKeys = nil" },
     { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not inPlace then", "if true then" },
     { "dashboard", "noted as asked ahead of the asking", RUNTIME, "    for _, from in ipairs({ dashboard, modelDashboard }) do", "    themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard\n    for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, 'if path then utils.themePath("files", path) end', "" },
