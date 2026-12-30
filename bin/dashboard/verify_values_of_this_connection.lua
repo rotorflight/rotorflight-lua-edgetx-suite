@@ -39,16 +39,19 @@ local function list(folder, pattern)
 end
 local apiFiles = list(API_DIR, "%.lua$")
 
--- Two themes of a pilot that differ in the version of the contract alone.
+-- Two themes of a pilot that differ in the version of the contract alone, and one whose page behind the flight does not load.
 local OWN = {}
 for id, contract in pairs({ one = "", two = "contract = 2, " }) do
   OWN[USER .. id .. "/init.lua"] = "return { name = 'Own', version = 1, " .. contract
     .. "preflight = 'p.lua', inflight = 'p.lua', postflight = 'p.lua' }"
 end
+OWN[USER .. "broken/init.lua"] = "return { name = 'Own', version = 1, preflight = 'p.lua', inflight = 'p.lua', postflight = 'q.lua' }"
+OWN[USER .. "broken/q.lua"] = "error('broken')"
 OWN[USER .. "one/p.lua"] = [[return { build = function(zone, state)
   local first = state.voltage > 0 and "volts" or "none"
   return { { type = "label", text = first }, { type = "label", text = function()
     return string.format("%d rpm %d A", state.rpm, state.current) .. " " .. state.escTemp .. " C " .. tostring(state.consumedMah) end } } end }]]
+OWN[USER .. "broken/p.lua"] = OWN[USER .. "one/p.lua"]
 OWN[USER .. "two/p.lua"] = [[return { build = function(zone, state)
   return { { type = "label", text = function() return "two " .. tostring(state.rpm) .. " " .. tostring(state.escTemp) end } } end }]]
 
@@ -367,11 +370,19 @@ do
         w.board = board
         set(NEW)
         back()
+        -- SmartFuel hands its count over; it has no sensor of its own.
+        if shift % 2 == 1 then
+          Stubs.sensors["Capa"] = nil
+          _G.rfsuite.session.smartfuel = { consumption = 77 }
+        end
         local had, count, fell = {}, 0, nil
         for _ = 1, 150 do
           pass()
-          for field, name in pairs(READINGS) do
-            if rawget(w.widget.state, field) == NEW[name] then
+          if shift % 2 == 1 then _G.rfsuite.session.smartfuel = { consumption = 77 } end
+          -- No sensor gives the power: it is voltage times current.
+          for field, want in pairs({ rpm = 333, current = 7, bec_voltage = 8.4, escTemp = 33, mcuTemp = 34, throttlePercent = 9, altitude = 3.3,
+            consumedMah = 77, voltage = 24.1, lq = 77, rss1 = -71, rss2 = -72, watts = 24.1 * 7 }) do
+            if rawget(w.widget.state, field) == want then
               if not had[field] then had[field], count = true, count + 1 end
             elseif had[field] then
               fell = field .. " " .. tostring(rawget(w.widget.state, field))
@@ -379,7 +390,7 @@ do
           end
         end
         local where = string.format("back: %.1f s without a link, %s helicopter, %d passes in", seconds, board == 0 and "the same" or "another", shift)
-        expect(count == 12, "control: " .. where .. ": all are read", count)
+        expect(count == 13, "control: " .. where .. ": all are read", count)
         expect(fell == nil, where, fell)
       end
     end
@@ -417,6 +428,58 @@ do
     end
     expect(raises == nil, "outside: " .. table.concat(order, ", ") .. ": no function raises", raises)
   end
+end
+
+-- outside: a 0 that is sent is kept as one, also for the suite's own page behind it, where the link is gone and nothing is read again.
+do
+  world("user/one", { ["Vbat"] = true, ["RQly"] = true, ["1RSS"] = true, ["2RSS"] = true, ["ARM"] = true, ["ARMD"] = true, ["Cel#"] = true, ["Hspd"] = true })
+  expect(rawget(w.widget.state, "rpm") == 0, "outside: a headspeed of 0 that is sent is a reading", rawget(w.widget.state, "rpm"))
+end
+-- outside: the page behind the flight does not load and Default stands in for it. The theme's own views still ask the state.
+do
+  world("user/broken", FEW)
+  local prefs = w.widget.preferences.dashboard
+  prefs.theme_inflight, prefs.theme_postflight = "user/broken", "user/broken"
+  set({ ["ARM"] = 1 })
+  moving(2)
+  Stubs.sensors["Gov"] = 4
+  _G.rfsuite.require("lib/sensors.lua").reset()
+  moving(6)
+  set({ ["ARM"] = 0 })
+  run(4)
+  expect(w.widget.flightMode == "postflight" and w.widget._themeShown == "system/default", "control: Default stands in behind the flight",
+    tostring(w.widget.flightMode) .. ", " .. tostring(w.widget._themeShown))
+  expect(w.widget.state.rpm == 0, "outside: a value not read is 0 with Default standing in", w.widget.state.rpm)
+end
+-- outside: the load of such a theme cut off at the radio's instruction limit, wherever that is.
+do
+  local first, stops, loadedAll = nil, 0, false
+  for at = 1, 200 do
+    world("system/deck", FEW)
+    local Preferences = _G.rfsuite.require("lib/preferences.lua")
+    local prefs = Preferences.load()
+    prefs.dashboard = prefs.dashboard or {}
+    prefs.dashboard.theme_preflight, prefs.dashboard.standby_intro_seen = "user/one", true
+    assert(Preferences.save(prefs))
+    w.widget.preferences.dashboard.theme_preflight = "user/one"
+    local left = at * 100
+    debug.sethook(function()
+      left = left - 1
+      if left == 0 then debug.sethook() error("CPU limit", 0) end
+    end, "", 1)
+    pcall(w.widget.reload, w.widget, true)
+    debug.sethook()
+    if left > 0 then loadedAll = true break end
+    stops = stops + 1
+    for _ = 1, 40 do
+      pcall(pass)
+      local _, raised = screen()
+      first = first or raised[1] and (at * 100 .. " instructions in: " .. raised[1])
+    end
+    if w.widget.themePath == "user/one" and w.widget.state.rpm ~= 0 then first = first or at * 100 .. " instructions in: nil" end
+  end
+  expect(loadedAll and stops > 20, "control: the load is cut off at every place", stops)
+  expect(first == nil, "outside: a load cut off at the instruction limit", first)
 end
 
 print(string.format("%d checks, %d failed", checks, failures))

@@ -4411,6 +4411,8 @@ do
 local sensorCache = {}
 local telemetryTarget = nil
 local telemetryChanged = false
+-- The fields that have come since the link was lost last, kept on the state (utils.forgetReadings).
+local telemetryHeard = nil
 
 -- What the flight record has already read this pass.
 --
@@ -4450,7 +4452,10 @@ local function getSensor(name)
 end
 
 local function setField(field, value)
-  if value ~= nil and value ~= telemetryTarget[field] then
+  if value == nil then return end
+  telemetryHeard[field] = true
+  -- What is stored, not what a theme reads for a value not read (stateCompatMeta): a 0 that is sent is a reading.
+  if value ~= rawget(telemetryTarget, field) then
     telemetryTarget[field] = value
     telemetryChanged = true
   end
@@ -4513,7 +4518,7 @@ readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
   -- Asked for again after a load that failed: without it there is no cell count, and so no low-voltage alert.
   PackCells = PackCells or requireModule("lib/pack_cells.lua")
-  telemetryTarget = state
+  telemetryTarget, telemetryHeard = state, state.heard
   telemetryChanged = false
   for name in pairs(sensorCache) do sensorCache[name] = nil end
 
@@ -4729,10 +4734,10 @@ readTelemetry = function(state, audioState)
   state.cellsUnclear = PackCells ~= nil and PackCells.unclearNow(state, audioState)
   state.cellsCounted = PackCells and PackCells.countNow(state, audioState, cellsSensed) or nil
 
-  local rss1 = readFirstNumber(RSS1_SOURCES, state.rss1)
+  local rss1 = readFirstNumber(RSS1_SOURCES, nil)
   -- Read past lib/sensors.lua, which takes no 0 from a stream that has ended for an answer.
   if rss1 ~= 0 or not Sensors.streamEnded() then setField("rss1", rss1) end
-  local rss2 = readFirstNumber(RSS2_SOURCES, state.rss2)
+  local rss2 = readFirstNumber(RSS2_SOURCES, nil)
   if rss2 ~= 0 or not Sensors.streamEnded() then setField("rss2", rss2) end
   -- The transmitter's power, which only lib/audio.lua's TX power alert uses: read only while that
   -- alert is on (`txPowerWanted`, set by lib/audio.lua), so a radio that never switches it on pays
@@ -4837,31 +4842,30 @@ function utils.takeDisarm(state, flags, due)
 end
 end -- of the block scoping the telemetry read's helpers
 
--- The readings that have no mark beside them saying whether they were read: the sensor each one comes from, and `true`
--- where the read rounds it. Not read is nil, which the suite draws as a dash.
+-- The readings that have no mark beside them saying whether they were read, each with what version 1 of the theme contract
+-- says it is until then (stateCompatMeta). Not read is nil, which the suite draws as a dash. `consumedMah` is one more: that
+-- version lets it be nil.
 utils.READINGS = {
-  rpm = { "rpm" }, current = { "current" }, watts = { "watts" }, throttlePercent = { "throttle_percent", true },
-  voltage = { "voltage" }, bec_voltage = { "bec_voltage" }, consumedMah = { "smartconsumption" },
-  escTemp = { "temp_esc", true }, mcuTemp = { "temp_mcu", true }, altitude = { "altitude" },
-  lq = { "link" }, rss1 = { RSS1_SOURCES }, rss2 = { RSS2_SOURCES },
+  rpm = 0.0, current = 0.0, watts = 0.0, throttlePercent = 0, voltage = 0.0, bec_voltage = 0.0,
+  escTemp = 0, mcuTemp = 0, altitude = 0.0, lq = 0.0, rss1 = 0.0, rss2 = 0.0,
 }
 
 --- Forgets what the connection before has sent, at the start and with each new session: only what this one sends is shown.
---- `read` asks a sensor, for each figure that stands: what has come since the link is up stays. The four numbers with a mark beside them are 0 until the
---- mark says that they were read, as the flight phase and the announcements reckon with them. Not at a link lost in
---- flight: that flight goes on, with its figures.
-function utils.forgetReadings(state, read)
-  -- The last pack's voltage stays for one use alone: the count the voltage bounds are guessed by until this one is read.
-  state.voltageBefore = state.voltage or state.voltageBefore
-  for field, from in pairs(utils.READINGS) do
-    local value = nil
-    if read and state[field] ~= nil then
-      if type(from[1]) == "table" then value = readFirstNumber(from[1], nil) else value = read(from[1]) end
-    end
-    if type(value) ~= "number" then value = nil elseif from[2] then value = roundInt(value, nil) end
-    state[field] = value
+--- What has come since the link is up (`state.heard`) stays. The four numbers with a mark beside them are 0 until the mark
+--- says that they were read, as the flight phase and the announcements reckon with them. Not at a link lost in flight:
+--- that flight goes on, with its figures.
+function utils.forgetReadings(state)
+  local heard = state.heard
+  if not heard.voltage then
+    -- The last pack's voltage stays for one use alone: the count the voltage bounds are guessed by until this one is read.
+    state.voltageBefore = rawget(state, "voltage") or state.voltageBefore
   end
-  state.lqSource, state.escLoad = nil, nil
+  for field in pairs(utils.READINGS) do
+    if not heard[field] then state[field] = nil end
+  end
+  if not heard.consumedMah then state.consumedMah = nil end
+  if not heard.lq then state.lqSource = nil end
+  if not heard.current then state.escLoad = nil end
   state.profile, state.rateProfile, state.batteryProfile = nil, nil, nil
   state.lastFlightEndingVoltage, state.lastFlightEndingCells = nil, nil
   state.armFlags = 0
@@ -4983,12 +4987,7 @@ end
 local stateCompatMeta = {
   __index = function(state, key)
     local entry = compatNames[key]
-    if entry == nil then
-      -- Not for `consumedMah`, which version 1 of the contract lets be nil already.
-      local from = utils.READINGS[key]
-      if from and key ~= "consumedMah" and rawget(state, "unreadIsZero") then return from[2] and 0 or 0.0 end
-      return nil
-    end
+    if entry == nil then return rawget(state, "unreadIsZero") and utils.READINGS[key] or nil end
     local flight = rawget(state, "flight")
     local record = flight and flight[entry[1]]
     return record and record[entry[2]]
@@ -5074,6 +5073,7 @@ function Runtime.new(zone, options)
       -- always had, because lib/audio.lua and the time objects read them here.
       flight = nil,
       flights = 0,
+      heard = {},
       fuel = 0.0,
       batteryCellCount = 0,
       flightSeconds = 0,
@@ -5571,7 +5571,19 @@ function Runtime.new(zone, options)
     -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
-    utils.themeReadsZero(self, utils.themeFellBack and "system/default" or selectedTheme, declares)
+    -- A theme of the pilot's own may read the flight record under the names it carried before it
+    -- moved to the session table. The mapping goes on HERE -- with the theme, in the same call,
+    -- ahead of the build below that is the first thing to read it -- rather than on a later pass,
+    -- where that first build would see nothing. A radio running the shipped themes never reaches
+    -- this: the mapping answers every read of a key the state table does not hold, which is not
+    -- free, and no shipped theme asks for one.
+    if not self.flightCompat and parseThemePath(selectedTheme) ~= "system" then
+      buildCompatNames()
+      setmetatable(self.state, stateCompatMeta)
+      self.flightCompat = true
+    end
+    -- By the theme that was chosen, also where Default stands in for its module: its own views go on asking the state.
+    utils.themeReadsZero(self, selectedTheme, declares)
     self.theme, self.themeStateKey = module, stateKey
     if module ~= nil then self._startLoad = nil end
     -- A theme that says it shows a link lost in flight itself, with a module of its own that can: boxes cannot, and
@@ -5596,18 +5608,6 @@ function Runtime.new(zone, options)
     elseif self._shmOn then
       Log.emitf("rfsuite.widget.theme", "debug", "theme %s, phase module %s, lua %d kB",
         tostring(selectedTheme), tostring(self.themeStateKey), utils.luaKb(self))
-    end
-
-    -- A theme of the pilot's own may read the flight record under the names it carried before it
-    -- moved to the session table. The mapping goes on HERE -- with the theme, in the same call,
-    -- ahead of the build below that is the first thing to read it -- rather than on a later pass,
-    -- where that first build would see nothing. A radio running the shipped themes never reaches
-    -- this: the mapping answers every read of a key the state table does not hold, which is not
-    -- free, and no shipped theme asks for one.
-    if not self.flightCompat and parseThemePath(selectedTheme) ~= "system" then
-      self.flightCompat = true
-      buildCompatNames()
-      setmetatable(self.state, stateCompatMeta)
     end
 
     if not starting then self.built, self.renderKey = false, nil end
@@ -5894,9 +5894,7 @@ function Runtime.new(zone, options)
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
       self.state.armedTaken = false
-      -- Ahead of the reset of the sensors below: until they are found again, a second or two, no figure this connection has
-      -- sent already goes back to a dash, and the cell count is guessed from this pack's voltage.
-      utils.forgetReadings(self.state, Sensors and Sensors.getValue)
+      utils.forgetReadings(self.state)
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:
@@ -5968,6 +5966,13 @@ function Runtime.new(zone, options)
       self._cachedRenderKey = nil
       self._renderKeyCached = nil
       self._job = nil
+      -- The read has left this call to the answer that found the flight controller. The pack voltage is still taken here,
+      -- because the reset below forgets the sensors: until they are found again, a second or two, there would be none, and the
+      -- cell count would be guessed from the last pack's.
+      if not readThisPass and Sensors and type(Sensors.getValue) == "function" then
+        local voltage = Sensors.getValue("voltage")
+        if type(voltage) == "number" then self.state.voltage = voltage end
+      end
       if Sensors and type(Sensors.reset) == "function" then
         Sensors.reset()
       end
@@ -5999,6 +6004,7 @@ function Runtime.new(zone, options)
       self.state.packNotFull = nil
       self.state.cellsUnclear = nil
       self.state.cellsCounted = nil
+      self.state.heard = {}
       self.state.previousSessionFuel = self.state.fuel
       self.state.fuel = 0.0
       -- "link_lost" keeps the model's slot walk: the sensor table has not changed, and a walk two
