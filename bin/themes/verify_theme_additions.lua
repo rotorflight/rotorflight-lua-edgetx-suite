@@ -501,7 +501,172 @@ local function heldChecks()
   check(not checker("state.inflight and state.nothing.there"), "checker: and while the tuning is open")
 end
 
-local GROUPS = { held = heldChecks, zone = zoneChecks, tile = tileChecks, settings = settingsChecks, log = logChecks, look = lookChecks, picture = pictureChecks }
+-- ---------------------------------------------------------------------------
+-- A theme written for a newer suite: loaded, and the pilot told
+-- ---------------------------------------------------------------------------
+
+local LONG, SHORT = "This theme is written for a newer RFSuite.", "Theme for a newer RFSuite"
+
+local function newerTheme(contract, body)
+  _G.mkdir(USER .. "mine")
+  put(USER .. "mine/init.lua", 'return { name = "Mine", contract = ' .. contract .. ', preflight = "widget.lua", inflight = "flight.lua", postflight = "widget.lua" }')
+  local text = "return { build = function() " .. (body or "") .. ' return { { type = "label", x = 0, y = 0, text = "the scene" } } end }'
+  put(USER .. "mine/widget.lua", text)
+  put(USER .. "mine/flight.lua", text)
+end
+local function told()
+  local n = 0
+  for _, entry in ipairs(_G.rfsuite.log_history) do if string.find(entry.msg, "newer than this suite's", 1, true) then n = n + 1 end end
+  return n
+end
+-- For how many hundredths of a second the word stands, over at most `ticks` passes.
+local function stands(w, ticks)
+  local first, last = nil, nil
+  for _ = 1, ticks do
+    pass(w)
+    if shows(LONG) then
+      first = first or _G.getTime()
+      last = _G.getTime()
+    end
+  end
+  return first and last - first or 0
+end
+
+local function newerChecks()
+  newWorld()
+  newerTheme(9)
+  local w = newWidget("user/mine")
+  check(settle(w, "preflight") and shows("the scene") and w._themeShown == "user/mine", "a theme that asks for more is loaded", w._themeShown)
+  local shown = stands(w, 300)
+  check(shown > 800 and shown <= 1000, "the pilot is told for ten seconds, some of them gone by now", shown)
+  check(told() == 1, "and one line stands in the log", told())
+  check(w._newerTheme == nil and w._cellsTile == nil, "nothing is kept of it behind that")
+  w.theme, w.themePath = nil, nil   -- as a saved setting does it
+  check(stands(w, 300) == 0 and told() == 1, "not again when the theme is loaded again", told())
+  local other = newWidget("user/mine")
+  settle(other, "preflight")
+  check(stands(other, 300) == 0, "nor in another dashboard while the radio is on")
+
+  -- Armed while it stands, and armed before it could be shown.
+  newWorld()
+  newerTheme(9)
+  w = newWidget("user/mine")
+  settle(w, "preflight")
+  for _ = 1, 100 do pass(w) if shows(LONG) then break end end
+  check(shows(LONG), "control: it stands")
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 1, 4, 40
+  for _ = 1, 40 do pass(w) if w.state.armed then break end end
+  check(w.state.armed == true and not shows(LONG), "gone as the model is armed")
+  check(stands(w, 200) == 0 and w.flightMode == "inflight", "and not in flight", w.flightMode)
+  newWorld()
+  newerTheme(9)
+  w = newWidget("user/mine")
+  Stubs.sensors["ARM"] = 1
+  settle(w, "armed")
+  check(stands(w, 200) == 0, "not while the model is armed from the start")
+
+  for _, contract in ipairs({ "2", "1", "nil", "'9'", "{}" }) do
+    newWorld()
+    newerTheme(contract)
+    w = newWidget("user/mine")
+    settle(w, "preflight")
+    check(stands(w, 60) == 0 and told() == 0 and _G.rfsuite.newerThemes == nil, "contract = " .. contract .. ": nothing is said, nothing kept")
+  end
+
+  -- One that raises gives its place to Default, as before.
+  newWorld()
+  newerTheme(9)
+  put(USER .. "mine/widget.lua", "error('no such thing here', 0)")
+  w = newWidget("user/mine")
+  settle(w, "preflight")
+  check(w._themeShown == "system/default", "one that raises: Default in its place", w._themeShown)
+end
+
+-- The words in the widget at the sizes a radio has, by the widths of EdgeTX's fonts: whole, inside, and the short ones only
+-- where the long ones find no room.
+local function fitChecks()
+  newWorld()
+  _G.STDSIZE, _G.TINSIZE, _G.SMLSIZE = 0, 0x100, 0x200
+  local Widths, NAMES = dofile("bin/dashboard/edgetx_font_widths.lua"), { [0] = "STD", [0x100] = "XXS", [0x200] = "XS" }
+  local Notice = assert(loadScript(CORE .. "widgets/dashboard/cells_notice.lua"))()
+  local set
+  local plain = lcd.sizeText
+  lcd.sizeText = function(text, font)
+    local widths, w = set[NAMES[font or 0]], 0
+    for _, code in utf8.codes(text) do w = w + widths[code] end
+    return w, widths.line
+  end
+  for _, language in ipairs({ "en", "de" }) do
+    local strings = assert(loadfile(SRC .. "i18n/" .. language .. ".lua"))().widgets.dashboard
+    local function t(key) return strings[string.match(key, "[^.]+$")] end
+    for _, zone in ipairs({ { "std", 480, 272 }, { "std", 390, 222 }, { "std", 225, 98 }, { "std", 180, 70 }, { "std", 480, 320 }, { "std", 225, 122 },
+        { "lrg", 800, 480 }, { "lrg", 380, 180 }, { "lrg", 260, 120 } }) do
+      set = Widths[zone[1]]
+      _G.rfsuite.newerThemes = {}
+      local w = { zone = { w = zone[2], h = zone[3] }, i18n = { t = t }, preferences = {}, state = { armedTaken = true }, _newerTheme = { path = "user/mine" } }
+      Notice.make(w)
+      local nodes, words, inside = w._cellsTile.nodes or {}, {}, true
+      for _, node in ipairs(nodes) do
+        inside = inside and node.x >= 0 and node.y >= 0 and node.x + node.w <= zone[2] and node.y + node.h <= zone[3]
+        if node.type == "label" then
+          words[#words + 1] = node.text
+          inside = inside and lcd.sizeText(node.text, node.font) <= node.w
+        end
+      end
+      local text = table.concat(words, " ")
+      local where = string.format("%s %dx%d", language, zone[2], zone[3])
+      check(#words > 0 and inside, where .. ": the words stand inside", text)
+      check(text == strings.theme_newer or text == strings.theme_newer_short, where .. ": and whole", text)
+      if verbose then print("     " .. where .. ": " .. (text == strings.theme_newer and "long" or "short") .. ", " .. #words .. " rows") end
+    end
+  end
+  -- The two lines about the cell count come first, and an arm state that has not been read is none.
+  for label, state in pairs({ ["the doubt about the cell count"] = { armedTaken = true, cellsUnclear = true }, ["the cell count"] = { armedTaken = true, cellsCounted = { cells = 6 } },
+      ["an arm state not read"] = { armedTaken = false }, ["the model armed"] = { armedTaken = true, armed = true } }) do
+    set, _G.rfsuite.newerThemes = Widths.lrg, {}
+    local w = { zone = { w = 800, h = 458 }, preferences = {}, state = state, _newerTheme = { path = "user/mine" } }
+    Notice.make(w)
+    local text = w._cellsTile and w._cellsTile.nodes[2].text or ""
+    check(string.find(text, "newer", 1, true) == nil and _G.rfsuite.newerThemes["user/mine"] == nil, "it waits behind " .. label, text)
+  end
+  lcd.sizeText = plain
+end
+
+-- The words where the theme is chosen.
+local function chooserChecks()
+  newWorld()
+  _G.rfsuite.preferences = { general = {}, dashboard = {} }
+  local Lib = assert(loadScript(CORE .. "app/pages/settings/dashboard/lib.lua"))()
+  newerTheme(9)
+  _G.mkdir(USER .. "plain")
+  put(USER .. "plain/init.lua", 'return { name = "Plain", contract = 2, preflight = "widget.lua" }')
+  local themes = { Lib.readTheme("user/mine"), Lib.readTheme("user/plain"), Lib.readTheme("system/default") }
+  check(#themes == 3, "control: the themes are read", #themes)
+  local function asked(path, second)
+    return Lib.newerThemeChosen(themes, { theme_preflight = path, theme_inflight = second }, { "theme_preflight", "theme_inflight" })
+  end
+  check(asked("user/mine") == true, "the chosen theme asks for more")
+  check(asked("user/plain") == false and asked("system/default") == false and asked("user/gone") == false and asked(nil) == false, "the others do not")
+  check(asked("system/default", "user/mine") == true, "one for a phase does")
+  -- On the page itself.
+  for path, right in pairs({ ["user/mine"] = true, ["user/plain"] = false }) do
+    local page = assert(loadScript(CORE .. "app/pages/settings/dashboard/theme/page.lua"))()
+    local prefs = { general = {}, dashboard = { theme_preflight = path } }
+    local view
+    for _ = 1, 60 do
+      view = page.getViewState(function() end, nil, nil, prefs, false)
+      if not view then break end
+      page.wakeup()
+    end
+    local children = {}
+    page.build({ children = children, x = 0, y = 0, w = 800, h = 400, preferences = prefs })
+    local found = false
+    for _, node in ipairs(children) do found = found or type(node.text) == "string" and string.find(node.text, "theme_newer", 1, true) ~= nil end
+    check(not view and #children > 5 and found == right, "the Theme page with " .. path .. (right and ": says so" or ": says nothing"), #children)
+  end
+end
+
+local GROUPS = { newer = newerChecks, fit = fitChecks, chooser = chooserChecks, held = heldChecks, zone = zoneChecks, tile = tileChecks, settings = settingsChecks, log = logChecks, look = lookChecks, picture = pictureChecks }
 
 if selfTest then
   local API = "widgets/dashboard/theme_api.lua"
@@ -516,6 +681,7 @@ if selfTest then
     { "log", "no question whether there is a log", API, "    if not Log then return end\n", "" },
   }
   local FORM, OPTIONS = "app/pages/settings/dashboard/fields_form.lua", "app/pages/settings/dashboard/theme_options.lua"
+  local NOTICE = "widgets/dashboard/cells_notice.lua"
   local PALETTE, RUNTIME = "ui/palette.lua", "widgets/dashboard/runtime.lua"
   local DERIVED = "widgets/dashboard/derived.lua"
   local DETAIL = "widgets/dashboard/theme_views/detail.lua"
@@ -539,6 +705,17 @@ if selfTest then
     { "zone", "the page's key not asked", RUNTIME, "if entry.pages ~= nil then return viewsModule().viewKey(self, entry, entry.id) end", 'if entry.pages ~= nil then return "" end' },
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
     { "held", "the menu's key without the held writes", "widgets/dashboard/fullscreen_menu.lua", '(state.writesHeld == true and "h" or "")', '""' },
+    { "newer", "every theme taken for a newer one", API, "contract > CONTRACT", "contract > 0" },
+    { "newer", "told at each load", NOTICE, "  if newer then _G.rfsuite.newerThemes[newer] = true end\n", "" },
+    { "fit", "whatever the arm state is", NOTICE, "state.armedTaken == true and state.armed ~= true and newer or nil", "newer" },
+    { "newer", "without an end", NOTICE, "if newer.till and getTime() >= newer.till then", "if false then" },
+    { "newer", "no line in the log", RUNTIME, 'Log.emitf("rfsuite.widget.theme", "info", "%s is written for version', 'Log.emitf("rfsuite.widget.theme", "debug", "%s is written for version' },
+    { "newer", "nobody asks", RUNTIME, "          or self._newerTheme ~= nil and self.state.armed ~= true)", "          )" },
+    { "fit", "the short words not tried", NOTICE, "or short and Notice.append(nodes, x, 0, w, room, short, {}, colors)", "or false" },
+    { "fit", "ahead of the cell count", NOTICE, "if state.cellsCounted or newer == nil then", "if newer == nil then" },
+    { "fit", "ahead of the warning", NOTICE, "  if state.cellsUnclear then return UNCLEAR end\n  if state.cellsCounted or newer == nil then return state.cellsCounted end", "  if newer == nil then return state.cellsUnclear and UNCLEAR or state.cellsCounted end" },
+    { "chooser", "the version not kept in the list", "app/pages/settings/dashboard/lib.lua", "    contract = initTable.contract\n", "" },
+    { "chooser", "the page says nothing", "app/pages/settings/dashboard/theme/page.lua", "if DashboardLib.newerThemeChosen(", "if false and DashboardLib.newerThemeChosen(" },
     { "picture", "read for every theme", DERIVED, "if sized then snap", "if true then snap" },
     { "picture", "read with every reading", DERIVED, "  if file == sizedFile then return size end\n", "" },
     { "picture", "one picture's size for all", DERIVED, "if file == sizedFile", "if sizedFile" },
@@ -564,7 +741,7 @@ if selfTest then
   os.exit(missed == 0 and 0 or 1)
 end
 
-for _, name in ipairs({ "log", "look", "picture", "settings", "tile", "zone", "held" }) do GROUPS[name]() end
+for _, name in ipairs({ "log", "look", "picture", "settings", "tile", "zone", "held", "newer", "fit", "chooser" }) do GROUPS[name]() end
 dropFolder()
 Stubs.releaseCard()
 print(string.format("theme additions: %d checks, %d failures", checks, failures))

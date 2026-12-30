@@ -4698,6 +4698,8 @@ return {
       cells_unclear = "Zellenzahl unklar, bitte Akku-Einstellungen prüfen",
       cells_detected = "%dS erkannt",
       cells_estimated = "etwa %dS, geschätzt",
+      theme_newer = "Dieses Theme ist für eine neuere RFSuite gemacht. Manches funktioniert vielleicht nicht.",
+      theme_newer_short = "Theme für eine neuere RFSuite",
       connected_starting = "Verbunden, Dashboard wird gestartet...",
       connected_partial_telemetry = "Verbunden mit teilweiser Telemetrie",
       build_failed = "Dashboard-Fehler",

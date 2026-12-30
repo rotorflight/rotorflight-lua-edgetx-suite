@@ -59,7 +59,7 @@ the widget to find the module for the phase it is in.
 | `standalone` | boolean | `true` keeps the theme off the *Dashboard* → *Settings* page even if it declares `configure`. |
 | `fullscreen` | string | Optional. `"theme"` makes fullscreen show this theme at the fullscreen size instead of the quick menu. See [A theme that takes fullscreen](#a-theme-that-takes-fullscreen). Omit it and fullscreen is what it has always been. |
 | `keys` | table | Optional fullscreen bindings for `pageDown`, `pageUp`, `mdl`, `sys`, `tele`, and `exit` (short RTN with the theme itself showing). Host shortcut actions (`widgets/dashboard/keys.lua`): `"none"`, `"openView:menu"`, `"openTool"`, `"openTool:tools_flight_log_page"`, `"exitFullscreen"`; theme views and [the views in detail](#the-views-in-detail) can use `"openView:<id>"` (see [actions](dashboard-views.md#what-follows-a-press)). A non-Theme choice on the global Keys page wins, including the PAGE/SYS/TELE defaults; on Theme, base-layer resolution is `ctx.keys[key]`, then `init.keys[key]`, then nothing. No shipped theme declares this table. |
-| `contract` | number | Optional. The version of the [contract](#the-version-of-the-contract) the theme is written for. Nothing in the suite reads it yet. |
+| `contract` | number | Optional. The version of the [contract](#the-version-of-the-contract) the theme is written for. The pilot is told where it is higher than the suite's, and what a view in the widget is handed goes by it. |
 | `fullscreenExit` | string | Optional, read only by `bin/themes/validate.lua`. `"longRtn"` declares that the theme binds no control that leaves fullscreen and relies on a long press on RTN. |
 | `look` | string | Optional. File name of the theme's look for [the views in detail](#the-views-in-detail). |
 | `details` | string | Optional, for a free-form theme that has views in detail of its own: what their ids start with. See [the views in detail](#the-views-in-detail). |
@@ -124,8 +124,11 @@ written for, `contract = 2`.
 
 The number rises when a theme can rely on something more, or on something else, and not with a
 release. A suite serves themes of every lower number as well, so a theme that finds a higher one than
-its own has nothing to do. One that finds a lower one is on a suite too old for it: nothing stops it
-there yet, so where it can do without what is missing, it asks for the number before it uses it.
+its own has nothing to do. One that finds a lower one is on a suite too old for it. From version 2 on
+the suite loads it all the same and tells the pilot that some of it may not work: beside the choice of
+the theme, and on the dashboard once for each theme while the radio is on, for ten seconds and only
+while the model is known to be disarmed. So where a theme can do without what is missing, it asks for
+the number before it uses it, `suite.contract >= 2`.
 Something that is to go is announced here a release before it does.
 
 | Version | What a theme can rely on from it on |

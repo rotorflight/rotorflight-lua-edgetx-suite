@@ -258,6 +258,22 @@ function utils.log(self, msg, level)
   end
 end
 
+--- Notes that the theme at `path` asks for version `contract` of the theme contract, newer than this suite's: a line in the
+--- log, and the notice on the dashboard, once for each theme while the radio is on.
+function utils.noteNewerTheme(self, path, contract)
+  local told = _G.rfsuite.newerThemes
+  if told == nil then
+    told = {}
+    _G.rfsuite.newerThemes = told
+  end
+  if told[path] == nil then
+    told[path] = false
+    Log.emitf("rfsuite.widget.theme", "info", "%s is written for version %s of the theme contract, newer than this suite's", path,
+      tostring(contract))
+  end
+  if told[path] == false then self._newerTheme = { path = path } end
+end
+
 --- A milestone: one info line that ends with what this Lua state and the radio have left. Asked
 --- first, so with nobody recording it builds nothing and pushes no Session Logs entry out. For
 --- rare events only: creation, a phase, a theme, the connection.
@@ -5537,6 +5553,11 @@ function Runtime.new(zone, options)
     end
     self.themeStateKeys = themeStateKeys(declares)
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
+    -- A theme written for a newer suite is loaded like any other, and the pilot is told once (cells_notice.lua).
+    self._newerTheme = nil
+    if declares ~= nil and declares.contract ~= nil and ThemeApi and ThemeApi.newer(declares.contract) then
+      utils.noteNewerTheme(self, selectedTheme, declares.contract)
+    end
     local failedBefore = utils.themeFailRepeat
     utils.themeFailRepeat = nil
     self._themeFailedFor = (self.theme == nil) and failKey or nil
@@ -6944,13 +6965,18 @@ function Runtime.new(zone, options)
       if jobKind ~= "fs_theme" then self._fullscreenBarControls = nil end
     end
 
-    -- The cell count in use, or the notice that it is unclear, over the scene once that is up.
-    if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil)
+    -- The cell count in use, the notice that it is unclear or the one for a theme of a newer suite, over the scene once that
+    -- is up.
+    if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil
+          or self._newerTheme ~= nil and self.state.armed ~= true)
         and self._job == nil and self.built and jobKind == "scene" then
       local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
       if CellsNotice then CellsNotice.step(self)
-      -- Its file did not load: not asked for on every pass, but over for this connection.
-      elseif self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
+      else
+        -- Its file did not load: not asked for on every pass, but over for this connection.
+        self._newerTheme = nil
+        if self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
+      end
     end
 
     -- The battery prompt's own work, last and only into a free slot: the registry read and the

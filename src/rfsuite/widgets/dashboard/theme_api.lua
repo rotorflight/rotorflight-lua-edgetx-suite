@@ -82,6 +82,12 @@ local function newSuite(folder, modules)
   return suite
 end
 
+--- Whether a theme whose init.lua says `contract` is written for a newer suite than this one. It is loaded all the same, and
+--- the pilot is told.
+function M.newer(contract)
+  return type(contract) == "number" and contract > CONTRACT
+end
+
 -- When the battery turns yellow and red where the pilot has set nothing, in percent of the battery reading. The runtime's
 -- first state (Runtime.new) and the suite's percentage arcs (objects/gauge.lua) carry the same pair.
 M.FUEL_LOW, M.FUEL_CRITICAL = 30, 15

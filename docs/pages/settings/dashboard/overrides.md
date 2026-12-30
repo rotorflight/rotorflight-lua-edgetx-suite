@@ -50,7 +50,7 @@ it.
 | Setting | What it does |
 | --- | --- |
 | Own settings for this model | Turns the model's own theme and theme settings on. Off, the model shows the standard; what it stored is kept. |
-| Theme | Only while *Own settings for this model* is on. The model's theme for the whole flight; *Disabled* keeps the standard theme. A stored theme that is not installed reads as its folder name and *(not installed)*, and stays stored until another theme is picked or *Reset all* clears it. |
+| Theme | Only while *Own settings for this model* is on. The model's theme for the whole flight; *Disabled* keeps the standard theme. A stored theme that is not installed reads as its folder name and *(not installed)*, and stays stored until another theme is picked or *Reset all* clears it. For a theme written for a newer RFSuite a line under the selects says that some of it may not work. |
 | Inflight Override, Postflight Override | Only while *Per-Phase Themes* is on, on *Theme*. A different theme for that phase; *Use theme above* is the model's theme where it has one, and otherwise the radio's theme for that phase. |
 | *(one row per theme the model draws)* | Under *Edit for this model*. The flight phases the theme is drawn in and a button with the theme's name that opens its settings for this model, under the same coloured bar. A theme of the pilot's own whose settings cannot be edited for a model that is not connected reads *Only with this model connected* instead. |
 | *(one row per setting)* | Under *Different from standard*. The theme, the setting and the model's value, followed by the standard value it replaces — *standard* and the radio's value, or *theme default* where the radio has none. |
