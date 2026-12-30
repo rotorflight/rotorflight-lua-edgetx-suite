@@ -4058,6 +4058,10 @@ local function zoneViewTick(self)
   if view ~= self._zoneView then
     -- What it had of the suite's pages (`ctx.page`) goes with it, their code as well.
     if self._zoneView ~= nil then self._zoneView.pages = nil end
+    if self._traceOn then
+      Log.emitf("rfsuite.widget.view", "trace", "in the widget: %s, before it %s%s", view and view.id or "the theme",
+        self._zoneView and self._zoneView.id or "the theme", self._zoneViews.details and ", the suite's page let go" or "")
+    end
     self._zoneViews.details = nil
     self._zoneView = view
     self._zoneViewKey = nil

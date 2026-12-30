@@ -111,6 +111,8 @@ local function imageSize(file)
   sizedFile, size = file, nil
   local ok, w, h = pcall(function() return Bitmap.getSize(Bitmap.open(file)) end)
   if ok and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then size = { w = w, h = h } end
+  local Log = _G.rfsuite.Log
+  if Log then Log.emitf("rfsuite.widget", "debug", "picture %s read for its size: %s", file, size and w .. "x" .. h or "none") end
   return size
 end
 

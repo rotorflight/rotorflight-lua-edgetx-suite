@@ -390,15 +390,13 @@ end
 -- ---------------------------------------------------------------------------
 
 -- A theme that shows a page of the suite's in the widget while `_G.viewOpen`. `head` stands ahead of the view's build.
-local function pageTheme(contract, head, rest)
+local function pageTheme(contract, head)
   _G.mkdir(USER .. "mine")
   put(USER .. "mine/init.lua", 'return { name = "Mine", contract = ' .. contract .. ', preflight = "widget.lua", inflight = "widget.lua", '
     .. 'views = { { id = "v", module = "view.lua", where = "zone", openWhen = function() return _G.viewOpen == true end } } }')
   put(USER .. "mine/widget.lua", 'return { build = function() return { { type = "label", x = 0, y = 0, text = "the scene" } } end }')
-  put(USER .. "mine/view.lua", [[return { ]] .. (rest or "") .. [[ build = function(children, zone, state, ctx)
-    _G.built = (_G.built or 0) + 1
-    _G.given = ctx
-    ]] .. head .. [[
+  put(USER .. "mine/view.lua", "return { build = function(children, zone, state, ctx) _G.built, _G.given = _G.built + 1, ctx\n" .. head .. [[
+
     children[1] = { type = "label", x = 0, y = 0, text = "the view" }
     for _, row in ipairs(page and page.rows or {}) do
       children[#children + 1] = { type = "label", x = 0, y = 0, text = function() return row.id .. "=" .. row.value() .. row.unit end }

@@ -118,6 +118,10 @@ function M.new(folder, phases, actions)
         keyOptions[#keyOptions + 1], taken[action.value] = action, true
       end
     end
+    local Log = _G.rfsuite.Log
+    if Log then
+      Log.emitf("rfsuite.settings.theme", "debug", "%s: %d key actions of its own, %d taken", folder, #actions, #keyOptions - #GlobalKeys.THEME_OPTIONS)
+    end
   end
   local form = { folder = folder, phases = phases or {}, rows = nil, phase = nil, values = {} }
 

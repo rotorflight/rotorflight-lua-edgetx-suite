@@ -308,7 +308,11 @@ function M.newerThemeChosen(themes, config, keys)
     if theme and theme.contract ~= nil then
       local path = "widgets/dashboard/theme_api.lua"
       local ThemeApi = _G.rfsuite.require and _G.rfsuite.require(path) or assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
-      if ThemeApi.newer(theme.contract) then return true end
+      if ThemeApi.newer(theme.contract) then
+        refreshDebug()
+        debugLog("%s asks for version %s of the theme contract, newer than this suite's", theme.path, theme.contract)
+        return true
+      end
     end
   end
   return false
