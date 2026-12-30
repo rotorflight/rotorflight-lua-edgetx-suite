@@ -809,6 +809,18 @@ local function newerChecks()
   _G.loadScript = plainLoad
   Stubs.sensors["ARM"], Stubs.sensors["ARMD"] = 0, 0
   check(stands(w, 300) > 800 and not kept(), "and the word comes with it")
+  -- Another theme is chosen while the word waits.
+  newWorld()
+  newerTheme(9)
+  w = newWidget("user/mine")
+  Stubs.sensors["ARM"], Stubs.sensors["ARMD"] = nil, nil
+  settle(w, "preflight")
+  stands(w, 60)
+  local waited = kept() and w._newerTheme ~= nil and w._cellsTile == nil
+  w.preferences.dashboard = { theme_preflight = "system/default", standby_intro_seen = true }
+  w.theme, w.themePath = nil, nil
+  settle(w, "preflight")
+  check(waited and w._themeShown == "system/default" and not kept(), "a word that waited goes with its theme, and its file with it", tostring(waited) .. " " .. tostring(kept()))
 
   -- One that raises gives its place to Default, as before.
   newWorld()
@@ -1013,6 +1025,7 @@ if selfTest then
     { "newer", "taken away by a saved setting", RUNTIME, "if newer ~= nil and newer.path == selectedTheme then", "if false then" },
     { "newer", "kept over another theme", RUNTIME, "    local newer = self._newerTheme\n    self._newerTheme = nil\n", "    local newer = self._newerTheme\n" },
     { "newer", "its file kept behind a flight", NOTICE, "elseif tile == nil and widget._newerTheme == nil and _G.rfsuite.clearModule then", "elseif false then" },
+    { "newer", "its file kept behind a change of theme", RUNTIME, "if newer ~= nil and self._newerTheme == nil and self._cellsTile == nil and _G.rfsuite.clearModule then", "if false then" },
     { "newer", "its file read in each pass while it waits", NOTICE, "tile == nil and widget._newerTheme == nil and", "tile == nil and" },
     { "zone", "the page kept under the waiting screen", RUNTIME, "          utils.dropZonePages(self)\n", "" },
     { "zone", "its readings read on", RUNTIME, "if memo ~= nil and memo.inWidget then", "if false then" },
@@ -1030,7 +1043,7 @@ if selfTest then
     { "fit", "the short words not tried", NOTICE, "short and Notice.append(nodes, x, 0, w, room, short, {}, colors)", "false" },
     { "fit", "ahead of a cut save", NOTICE, "  if cut then return cut end\n", "" },
     { "fit", "the file let go while a cut save waits", NOTICE, "if not (saves and saves.cutByArm) then _G", "if true then _G" },
-    { "fit", "two lines without room in turns", NOTICE, "if cut then widget._cutTooBig = cut end", "widget._cutTooBig = cut" },
+    { "fit", "two lines without room in turns", NOTICE, "if cut then widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h } end", "widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h }" },
     { "fit", "ahead of the cell count", NOTICE, "if state.cellsCounted or newer == nil then", "if newer == nil then" },
     { "fit", "ahead of the warning", NOTICE, "  if state.cellsUnclear then return UNCLEAR end\n  if state.cellsCounted or newer == nil then return state.cellsCounted end", "  if newer == nil then return state.cellsUnclear and UNCLEAR or state.cellsCounted end" },
     { "chooser", "the version not kept in the list", "app/pages/settings/dashboard/lib.lua", "    contract = initTable.contract\n", "" },
