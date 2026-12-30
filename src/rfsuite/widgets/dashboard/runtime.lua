@@ -3797,6 +3797,8 @@ local function detailShared(self, registry)
     local ok, answer = false, reason
     if chunk then ok, answer = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/") end
     if ok and type(answer) == "function" then return answer end
+    -- Kept as missing until the registry is made anew, so the start of a flight is another try.
+    self.themeStateKeys.inflight = "inflight"
     Log.emitf("rfsuite.widget.view", "warn", "the look %s%s/%s is not used: %s", base, folder, file,
       ok and "it answers no function" or type(answer) == "string" and answer or "it raises")
     return nil

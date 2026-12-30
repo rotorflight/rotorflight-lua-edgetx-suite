@@ -159,6 +159,24 @@ end)
 control(r, "a view that did not load", "system/deck")
 check(refused.failed == true and r.files ~= "", "a view that did not load: the start of the flight is another try", tostring(refused.failed) .. " " .. r.files)
 
+-- So is the theme's look for the views in detail, for which the suite's own stands in.
+local tiles = files("one.lua", true)
+tiles["init.lua"] = string.gsub(tiles["init.lua"], "inflightStays = true", 'inflightStays = true, look = "look.lua", fullscreen = "theme"')
+for _, there in ipairs({ true, false }) do
+  tiles["look.lua"] = there and "return function() return {} end" or nil
+  local seen
+  r = fly("user/mine", tiles, nil, function(w)
+    local Views = _G.rfsuite.require("widgets/dashboard/views.lua")
+    w.refresh(w, 0, nil)
+    local entry = w._viewOnDemand(w, "detail_telemetry", Views.registry(w))
+    seen = entry ~= nil and entry.load() ~= nil
+  end)
+  local name = there and "a look that loads" or "a look that does not load"
+  control(r, name, "user/mine")
+  check(seen == true and (r.loads == 0) == there, name .. ": the start of the flight " .. (there and "loads nothing" or "is another try"),
+    tostring(seen) .. " " .. r.loads)
+end
+
 -- An open view's list of readings can have been stopped on the way, and is kept as it is until it is asked for again.
 local kept = {}
 r = fly("system/deck", {}, nil, function(w) w._viewSourcesMemo = kept end)
