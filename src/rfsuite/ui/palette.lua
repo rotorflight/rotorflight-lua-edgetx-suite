@@ -89,8 +89,9 @@ local ICON_SETS = {
   { "/widgets/dashboard/themes/", "/widgets/dashboard/theme_icons/" },
 }
 
---- The tile icon to draw for `file` in the current scheme. A picture from anywhere else -- a pilot's
---- own dashboard theme -- is drawn as it is, and so is one whose scheme picture is missing (a page
+--- The tile icon to draw for `file` in the current scheme. A pilot's own dashboard theme may have a
+--- second picture for the dark scheme beside the first, look_dark.png beside look.png. A picture from
+--- anywhere else is drawn as it is, and so is one whose scheme picture is missing (a page
 --- added without running bin/icons/make_scheme_icons.py): its own picture rather than a blank tile.
 --- The check is one fstat per picture and scheme; the answer is kept until the scheme changes.
 function palette.iconPath(file)
@@ -114,6 +115,11 @@ function palette.iconPath(file)
       end
       break
     end
+  end
+  local own = palette.scheme == "dark" and root.paths.user and root.paths.user .. "/dashboard/"
+  if own and type(fstat) == "function" and string.sub(file, 1, #own) == own then
+    local dark, png = string.gsub(file, "%.png$", "_dark.png")
+    if png == 1 and fstat(dark) ~= nil then result = dark end
   end
   iconCache[file] = result
   return result

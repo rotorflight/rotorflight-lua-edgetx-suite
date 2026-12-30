@@ -296,7 +296,34 @@ local function settingsChecks()
   check(ctx.fuelLevels.low == 45 and ctx.fuelLevels.critical == 20, "and as the pilot has chosen them", ctx.fuelLevels.low)
 end
 
-local GROUPS = { settings = settingsChecks, log = logChecks, look = lookChecks, picture = pictureChecks }
+-- ---------------------------------------------------------------------------
+-- A tile's picture for the dark scheme
+-- ---------------------------------------------------------------------------
+
+local function tileChecks()
+  newWorld()
+  local present, looked = { [USER .. "mine/icons/look_dark.png"] = true, ["/WIDGETS/mine/look_dark.png"] = true,
+    [CORE .. "app/pages/setup/newpage/icon_dark.png"] = true }, 0
+  _G.fstat = function(path) looked = looked + 1 if present[path] then return { size = 1 } end end
+  local Palette = _G.rfsuite.require("ui/palette.lua")
+  Palette.apply("light")
+  looked = 0
+  check(Palette.iconPath(USER .. "mine/icons/look.png") == USER .. "mine/icons/look.png" and looked == 0,
+    "the light scheme draws the first picture and looks for no other", looked)
+  Palette.apply("dark")
+  looked = 0
+  check(Palette.iconPath(USER .. "mine/icons/look.png") == USER .. "mine/icons/look_dark.png", "the dark one the second")
+  check(Palette.iconPath(USER .. "mine/icons/rows.png") == USER .. "mine/icons/rows.png", "and the first where there is no second")
+  Palette.iconPath(USER .. "mine/icons/look.png")
+  Palette.iconPath(USER .. "mine/icons/rows.png")
+  check(looked == 2, "looked for once for each picture", looked)
+  check(Palette.iconPath("/WIDGETS/mine/look.png") == "/WIDGETS/mine/look.png", "a picture from elsewhere is drawn as it is")
+  check(Palette.iconPath(CORE .. "app/pages/setup/newpage/icon.png") == CORE .. "app/pages/setup/newpage/icon.png", "and one of the suite's")
+  Palette.apply("light")
+  check(Palette.iconPath(USER .. "mine/icons/look.png") == USER .. "mine/icons/look.png", "back in the light scheme the first again")
+end
+
+local GROUPS = { tile = tileChecks, settings = settingsChecks, log = logChecks, look = lookChecks, picture = pictureChecks }
 
 if selfTest then
   local API = "widgets/dashboard/theme_api.lua"
@@ -311,6 +338,7 @@ if selfTest then
     { "log", "no question whether there is a log", API, "    if not Log then return end\n", "" },
   }
   local FORM, OPTIONS = "app/pages/settings/dashboard/fields_form.lua", "app/pages/settings/dashboard/theme_options.lua"
+  local PALETTE = "ui/palette.lua"
   local DERIVED = "widgets/dashboard/derived.lua"
   local DETAIL = "widgets/dashboard/theme_views/detail.lua"
   for _, m in ipairs({
@@ -322,6 +350,10 @@ if selfTest then
     { "settings", "one of the suite's words taken over", FORM, " and not taken[action.value] then", " then" },
     { "settings", "an entry without a value taken", FORM, 'type(action.value) == "string" and ', "" },
     { "settings", "the levels of no settings", OPTIONS, "ThemeApi.choices(at.preferences or _G.rfsuite.preferences)", "ThemeApi.choices(nil)" },
+    { "tile", "looked for in both schemes", PALETTE, 'palette.scheme == "dark" and root', "root" },
+    { "tile", "drawn without looking", PALETTE, "png == 1 and fstat(dark) ~= nil", "png == 1" },
+    { "tile", "any folder", PALETTE, "string.sub(file, 1, #own) == own", "true" },
+    { "tile", "looked for each time", PALETTE, "  iconCache[file] = result\n", "" },
     { "picture", "read for every theme", DERIVED, "if sized then snap", "if true then snap" },
     { "picture", "read with every reading", DERIVED, "  if file == sizedFile then return size end\n", "" },
     { "picture", "one picture's size for all", DERIVED, "if file == sizedFile", "if sizedFile" },
@@ -347,7 +379,7 @@ if selfTest then
   os.exit(missed == 0 and 0 or 1)
 end
 
-for _, name in ipairs({ "log", "look", "picture", "settings" }) do GROUPS[name]() end
+for _, name in ipairs({ "log", "look", "picture", "settings", "tile" }) do GROUPS[name]() end
 dropFolder()
 Stubs.releaseCard()
 print(string.format("theme additions: %d checks, %d failures", checks, failures))

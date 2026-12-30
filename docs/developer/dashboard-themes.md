@@ -70,6 +70,11 @@ Beside it, `icon.png` is the tile the theme selector draws. The path is built fr
 name and is not checked before use, so a theme without one shows an empty tile rather than an
 error.
 
+Since version 2 a theme in `RFSUITE/user/dashboard/` can bring each picture of its tiles a second time for the dark colour
+scheme, under the same name with `_dark` behind it: `icon_dark.png` beside `icon.png`, `icons/look_dark.png` beside
+`icons/look.png`. Where there is none the first is drawn in both. The shipped themes have their pictures for each scheme from
+the build.
+
 ```lua
 local init = {
   name = "Default",
@@ -126,7 +131,7 @@ Something that is to go is announced here a release before it does.
 | Version | What a theme can rely on from it on |
 | --- | --- |
 | 1 | What this page says without naming a version. |
-| 2 | `suite.log`; `ctx.fuelLevels` and own actions in `ctx.phasePages` in the settings module; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
+| 2 | `suite.log`; `ctx.fuelLevels` and own actions in `ctx.phasePages` in the settings module; [tile pictures](#the-manifest-initlua) for the dark scheme; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
 
 An older suite, from before the contract, hands over nothing: `suite` is `nil` there. A phase module
 that uses it without asking raises, and the widget draws the Default theme in its place.
