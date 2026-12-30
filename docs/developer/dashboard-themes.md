@@ -102,6 +102,7 @@ local Common = suite.load("common.lua")
 | `dir` | The theme's folder on the card, ending in `/`. |
 | `load(file)` | What `file`, a path inside the theme's folder, returned. It is run once, with the same `suite`, and kept: the phases, the views and a settings page opened from the dashboard then get the same value. Name a file the same way everywhere. A file that is missing or raises raises here too, and is not kept; one that returns nothing is run again at each call. |
 | `logo(scheme)` | The path of the suite's logo that can be read on a `"light"` or on a `"dark"` ground; anything else gives the light one. `suite.logo(state.scheme)` is the one for the scheme the pilot has chosen. |
+| `log(level, text, ...)` | Since version 2. A line in the suite's log under the theme's name; `...` is put into `text` as `string.format` does it, and only where the line is written. The levels are `"error"`, `"warn"`, `"info"`, `"debug"` and `"trace"`; another one is taken for `"debug"`. The log keeps the first three also while the pilot has it switched off, so a theme has twenty lines of them for each time it is loaded, and the last one says so. `debug` and `trace` cost about fifty instructions a call where they are off: not in a function that is asked on every frame. |
 
 So a theme names neither its own folder nor the suite's: a copy under another name loads its own
 files. What `load` keeps goes when the dashboard changes to another theme and no dashboard on the
@@ -113,14 +114,19 @@ have two, and one dashboard keeps its own through all phases.
 ### The version of the contract
 
 What this page promises a theme through `suite` and the context of its settings module has a version
-of its own, a whole number: `suite.contract`, today `1`. A theme says in `init.lua` which one it is
-written for, `contract = 1`.
+of its own, a whole number: `suite.contract`, today `2`. A theme says in `init.lua` which one it is
+written for, `contract = 2`.
 
 The number rises when a theme can rely on something more, or on something else, and not with a
 release. A suite serves themes of every lower number as well, so a theme that finds a higher one than
 its own has nothing to do. One that finds a lower one is on a suite too old for it: nothing stops it
 there yet, so where it can do without what is missing, it asks for the number before it uses it.
 Something that is to go is announced here a release before it does.
+
+| Version | What a theme can rely on from it on |
+| --- | --- |
+| 1 | What this page says without naming a version. |
+| 2 | `suite.log`. |
 
 An older suite, from before the contract, hands over nothing: `suite` is `nil` there. A phase module
 that uses it without asking raises, and the widget draws the Default theme in its place.

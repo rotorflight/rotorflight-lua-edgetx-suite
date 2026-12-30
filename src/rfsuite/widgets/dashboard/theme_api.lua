@@ -8,6 +8,7 @@
   | dir         | the theme's folder on the card, ending in "/"                               |
   | load(file)  | a file of the theme's own, run once with the same `suite` and kept           |
   | logo(scheme) | the path of the suite's logo for a "light" or a "dark" ground               |
+  | log(level, text, ...) | a line in the suite's log, `...` put into it as string.format does   |
 
   There is one `suite` per theme and Lua state, whoever runs the theme's files: the dashboard, a
   second one, the settings page. It is kept in the module cache under the theme's folder, and what
@@ -19,12 +20,17 @@
 -- The version of what docs/developer/dashboard-themes.md promises a theme. It rises when a theme can
 -- rely on something more or on something else, not with a release; one lower goes on being served.
 -- On a line of its own, as tools read it out of this file.
-local CONTRACT = 1
+local CONTRACT = 2
 
 local M = {}
 
 local paths = _G.rfsuite.paths
 local USER_THEMES, SYSTEM_THEMES = paths.user .. "/dashboard/", paths.core .. "/widgets/dashboard/themes/"
+
+-- The levels a theme may log at, true for those the log keeps at every setting. The log's list holds 60 lines, so a theme
+-- that writes one of these in each pass would push out all others: it has LOG_LINES of them for each time it is loaded.
+-- Debug and trace are written only where somebody has asked for them.
+local LOG_LEVELS, LOG_LINES = { error = true, warn = true, info = true, debug = false, trace = false }, 20
 
 local function newSuite(folder, modules)
   local user = string.sub(folder, 1, #USER_THEMES) == USER_THEMES
@@ -58,6 +64,19 @@ local function newSuite(folder, modules)
   -- The standard's logo for anything that is no scheme, as everywhere in the suite.
   function suite.logo(scheme)
     return _G.rfsuite.require("lib/color_schemes.lua").logo(scheme)
+  end
+
+  -- The text is put together only where the line is written (lib/log.lua, emitf).
+  local tag, left = "theme." .. suite.path, LOG_LINES
+  function suite.log(level, text, ...)
+    local Log, kept = _G.rfsuite.Log, LOG_LEVELS[level]
+    if not Log then return end
+    if kept then
+      if left == 0 then return end
+      left = left - 1
+    end
+    Log.emitf(tag, kept == nil and "debug" or level, text, ...)
+    if kept and left == 0 then Log.emitf(tag, "warn", "no more lines at info and above from this theme") end
   end
 
   return suite
