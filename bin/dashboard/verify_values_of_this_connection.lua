@@ -344,6 +344,14 @@ for _, seconds in ipairs({ 1, 3, 8 }) do
   back()
   for _ = 1, 100 do pass() look() end
   expect(w.widget.flightMode == "inflight" and #moved == 0, "kept: a link away for " .. seconds .. " s in flight", moved[1])
+  -- The flight controller is identified anew only behind the landing: that edge belongs to the same flight.
+  set({ ["Vbat"] = 22.9 })
+  run(2)
+  land()
+  run(6)
+  local state = w.widget.state
+  expect(state.fblConnected and state.lastFlightEndingVoltage == 22.9 and state.lastFlightEndingCells == 6 and w.widget.flightMode == "postflight",
+    "kept: the landing behind a link away for " .. seconds .. " s", tostring(state.lastFlightEndingVoltage) .. ", " .. tostring(w.widget.flightMode))
 end
 
 -- back
