@@ -191,7 +191,56 @@ local function lookChecks()
   check(not green and string.find(words, "tempColors = true", 1, true) ~= nil, "checker: steps there are none of", words)
 end
 
-local GROUPS = { log = logChecks, look = lookChecks }
+-- ---------------------------------------------------------------------------
+-- The size of the model's picture
+-- ---------------------------------------------------------------------------
+
+local function pictureChecks()
+  newWorld()
+  local pictures, opened, asked = { ["/IMAGES/Goblin.png"] = { 300, 180 }, ["/IMAGES/Broken.png"] = { 0, 0 } }, {}, 0
+  _G.Bitmap = {
+    open = function(path) opened[#opened + 1] = path return pictures[path] end,
+    getSize = function(picture) return picture[1], picture[2] end,
+  }
+  _G.fstat = function(path) if pictures[path] or path == "/IMAGES/Raises.png" then return { attrib = 0 } end end
+  local Utils = _G.rfsuite.require("widgets/dashboard/objects/common.lua")
+  local plain = Utils.mapTelemetrySource
+  Utils.mapTelemetrySource = function(name, state) if name == "model_image_size" then asked = asked + 1 end return plain(name, state) end
+  _G.rfsuite.session = { modelName = "Goblin" }
+  local Derived = _G.rfsuite.require("widgets/dashboard/derived.lua")
+  local state = {}
+  local function size(sources)
+    Derived.build(state, sources)
+    local s = state.derived.model_image_size
+    return s and s.w .. "x" .. s.h or "none"
+  end
+  check(size({ "rpm" }) == "none" and #opened == 0, "a theme that does not name it: no picture is read", #opened)
+  check(size({ "model_image_size" }) == "300x180", "the picture's width and height", state.derived.model_image)
+  local first = state.derived.model_image_size
+  size({ "model_image_size" })
+  check(#opened == 1 and state.derived.model_image_size == first, "read once, and no new table with each reading", #opened)
+  check(asked == 0, "it is not looked for among the sensors", asked)
+  for name, label in pairs({ Broken = "a picture without a size", Raises = "a file that is no picture" }) do
+    _G.rfsuite.session.modelName = name
+    check(size({ "model_image_size" }) == "none", label, state.derived.model_image)
+  end
+  _G.rfsuite.session.modelName = "Goblin"
+  check(size({ "model_image_size" }) == "300x180", "another model has its own")
+  _G.rfsuite.session.modelName, _G.Bitmap = "Broken", nil
+  check(size({ "model_image_size" }) == "none", "a radio that cannot tell")
+
+  if selfTest then return end
+  local function checker(sources, text)
+    return (judge({ ["init.lua"] = 'return { name = "T", contract = 2, preflight = "widget.lua" }',
+      ["widget.lua"] = "return { sources = { " .. sources .. " }, build = function(_, state) return { { type = \"label\", x = 0, y = 0, text = tostring("
+        .. text .. ") } } end }" }))
+  end
+  check(checker('"model_image_size"', "state.derived.model_image_size and state.derived.model_image_size.w + 1"), "checker: a theme that asks first is green")
+  check(not checker('"model_image_size"', "state.derived.model_image_size.w"), "checker: one that takes it for granted is red")
+  check(not checker("", 'state.derived.model_image_size and "" or error("none")'), "checker: one that does not name it gets none")
+end
+
+local GROUPS = { log = logChecks, look = lookChecks, picture = pictureChecks }
 
 if selfTest then
   local API = "widgets/dashboard/theme_api.lua"
@@ -205,11 +254,18 @@ if selfTest then
     { "log", "the theme not named", API, "\"theme.\" .. suite.path", "\"theme\"" },
     { "log", "no question whether there is a log", API, "    if not Log then return end\n", "" },
   }
+  local DERIVED = "widgets/dashboard/derived.lua"
   local DETAIL = "widgets/dashboard/theme_views/detail.lua"
   for _, m in ipairs({
     { "look", "the units always on", DETAIL, 'rawget(own, "units") ~= false and "on" or "off"', '"on"' },
     { "look", "nonsense for the units taken as off", DETAIL, 'rawget(own, "units") ~= false', '(rawget(own, "units") == nil or rawget(own, "units") == true)' },
     { "look", "the temperatures' steps not handed on", DETAIL, 'rawget(own, "tempColors")', "nil" },
+    { "picture", "read for every theme", DERIVED, "if sized then snap", "if true then snap" },
+    { "picture", "read with every reading", DERIVED, "  if file == sizedFile then return size end\n", "" },
+    { "picture", "one picture's size for all", DERIVED, "if file == sizedFile", "if sizedFile" },
+    { "picture", "a size of nothing", DERIVED, " and w > 0 and h > 0 then size", " then size" },
+    { "picture", "looked for as a sensor", DERIVED, 'if source == "model_image_size" then\n        sized = true\n      elseif',
+      'if source == "model_image_size" then\n        sized = true Utils.mapTelemetrySource(source, state)\n      elseif' },
   }) do MUTATIONS[#MUTATIONS + 1] = m end
   quiet = true
   for _, group in pairs(GROUPS) do group() end
@@ -229,7 +285,7 @@ if selfTest then
   os.exit(missed == 0 and 0 or 1)
 end
 
-for _, name in ipairs({ "log", "look" }) do GROUPS[name]() end
+for _, name in ipairs({ "log", "look", "picture" }) do GROUPS[name]() end
 dropFolder()
 Stubs.releaseCard()
 print(string.format("theme additions: %d checks, %d failures", checks, failures))

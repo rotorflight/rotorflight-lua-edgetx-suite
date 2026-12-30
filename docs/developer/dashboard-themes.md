@@ -126,7 +126,7 @@ Something that is to go is announced here a release before it does.
 | Version | What a theme can rely on from it on |
 | --- | --- |
 | 1 | What this page says without naming a version. |
-| 2 | `suite.log`; `units` and `tempColors` in a [look](#the-views-in-detail). |
+| 2 | `suite.log`; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
 
 An older suite, from before the contract, hands over nothing: `suite` is `nil` there. A phase module
 that uses it without asking raises, and the widget draws the Default theme in its place.
@@ -942,6 +942,7 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.flight` | The record of the current and the last flight with their highest and lowest values; see [Flight statistics](../reference/flight-statistics.md). The capacity used, for a page after the flight, is `state.flight.last.maxConsumedMah`: the highest count reached in that flight, not what the flight alone used, see there. |
 | `state.derived.model_name` | The name of the helicopter from the flight controller. Until that has been read in a connection, and where the flight controller has none, it is the name of the radio's model, or `"--"`. So a theme that remembers something for a helicopter does not take the first name it sees for it. |
 | `state.derived.model_image`, `state.derived.model_image_own` | The path of the model's picture. It always holds one: where the model has none it is the suite's logo for a dark ground. `model_image_own` is `true` for a picture of the model's own and `false` for the logo, so a theme can show something else then, or `suite.logo(state.scheme)`. |
+| `state.derived.model_image_size` | Since version 2. The size of the picture `model_image` names, in pixels: `w` and `h`, for a theme that places it by its shape. There while the phase module on screen, or a view open at full screen, names `model_image_size` in its `sources`; `nil` otherwise, and where the radio cannot read the file. The radio reads the whole picture for it, once for each file. Read only. |
 | `state.lastFlightSeconds` | How long the last flight was armed, in seconds. It is kept after the link is lost and goes back to 0 when a link comes up. |
 | `state.lastFlightEndingCells` | The cell count taken together with the landing voltage at the disarm; `nil` from the next arming on, and where no count was known. |
 | `state.hadArmedFlight` | `true` from the first arming on, until a flight controller connects again. A flight that went on over a lost link keeps it, unless the flight controller's id was unknown before the loss, or the id read after the landing is another one or does not come. |

@@ -42,7 +42,7 @@
 --     CONDITION_BUDGET instructions per call on any of them.
 --
 -- A free-form theme, whether it takes fullscreen or not, is also built in each phase with the facts that can be missing on
--- a radio -- the link's time, the transmitter's battery, a model picture, the ESC status --, without all of them and without
+-- a radio -- the link's time, the transmitter's battery, a model picture and its size, the ESC status --, without all of them and without
 -- each one. Every getter of these builds is asked once, since that is where a theme reads them. It is red where the module
 -- or a getter raises.
 --
@@ -272,6 +272,8 @@ local function addNamed(state, sources, lacks, zone)
   for _, name in ipairs(sources) do
     if name == "tx_battery" and lacks ~= "the transmitter's battery" then
       state.txBattery = { volts = 7.9, percent = 72, low = false }
+    elseif name == "model_image_size" and lacks ~= "the size of the model's picture" then
+      state.derived.model_image_size = { w = 192, h = 114 }
     elseif NAMED[name] ~= nil and lacks ~= "the ESC status" then
       state.derived[name] = NAMED[name]
       if zone == nil and PAIRS[name] then state.derived[PAIRS[name]] = NAMED[PAIRS[name]] end
@@ -536,7 +538,8 @@ end
 
 -- Builds one surface with every fact there, with none, and with each one missing by itself. `build(state, lacks)` runs the
 -- module as the widget does and answers the nodes. The first that fails is told, the others would mostly repeat it.
-local LACKS = { false, "everything", "the link's time", "the transmitter's battery", "the model's picture", "the ESC status" }
+local LACKS = { false, "everything", "the link's time", "the transmitter's battery", "the model's picture", "the size of the model's picture",
+  "the ESC status" }
 local function checkFacts(label, phase, shown, build)
   for _, lacks in ipairs(LACKS) do
     lacks = lacks or nil
