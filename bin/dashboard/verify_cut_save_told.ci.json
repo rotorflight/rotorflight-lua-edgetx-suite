@@ -1,0 +1,7 @@
+{
+  "id": "dashboard-cut-save-told",
+  "name": "The dashboard tells of a save that arming has cut",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_cut_save_told.lua"
+  ]
+}

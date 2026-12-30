@@ -880,6 +880,41 @@ local function fitChecks()
   check(card.visible() == true, "control: it is seen")
   first.state.armedTaken = false
   check(card.visible() == false, "not while the arm state is not known")
+  -- A save that arming has cut comes before all of them, and the word waits for it.
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local armed, current = false, true
+  Msp.armedReading = function() return armed, current end
+  _G.rfsuite.tasks = _G.rfsuite.tasks or {}
+  local saves = { cutByArm = { result = { sentAny = true, pageId = "pids" } } }
+  _G.rfsuite.tasks.savePipeline = saves
+  local function text(w) local tile = w._cellsTile return tile and tile.nodes and tile.nodes[2].text or "" end
+  _G.rfsuite.newerThemes = {}
+  local both = other()
+  both.state.fblConnected = true
+  Notice.make(both)
+  check(string.find(text(both), "Save cut short", 1, true) ~= nil and both._newerTheme ~= nil and both._newerTheme.till == nil
+    and _G.rfsuite.newerThemes["user/mine"] == nil, "a cut save first, and the word waits", text(both))
+  saves.cutByArm = nil
+  Notice.step(both)
+  Notice.step(both)
+  if both._job then both._job.step(both) end
+  check(string.find(text(both), "newer", 1, true) ~= nil and _G.rfsuite.newerThemes["user/mine"] == true, "and stands behind it", text(both))
+  -- One that waits for the arm state to be read: the file is not let go in each pass, only to be read again in the next.
+  saves.cutByArm, current = { result = {} }, false
+  local waits, cleared, plainClear = other(), 0, _G.rfsuite.clearModule
+  waits._newerTheme, waits.state.fblConnected = nil, true
+  _G.rfsuite.clearModule = function(...) cleared = cleared + 1 return plainClear(...) end
+  for _ = 1, 5 do Notice.step(waits) end
+  check(waits._cellsTile == nil and waits._job == nil and cleared == 0, "a cut save that waits keeps the file", cleared)
+  -- Room for neither the save nor the doubt about the count: each is tried once.
+  current = true
+  local tiny, made = { zone = { w = 90, h = 30 }, preferences = {}, state = { fblConnected = true, armedTaken = true, cellsUnclear = true } }, 0
+  for _ = 1, 20 do
+    Notice.step(tiny)
+    if tiny._job then tiny._job.step(tiny) tiny._job, made = nil, made + 1 end
+  end
+  check(made == 2 and tiny._cellsTile.nodes == nil, "two lines without room do not take turns", made)
+  _G.rfsuite.clearModule, _G.rfsuite.tasks.savePipeline = plainClear, nil
   lcd.sizeText = plain
 end
 
@@ -987,12 +1022,15 @@ if selfTest then
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
     { "held", "the menu's key without the held writes", "widgets/dashboard/fullscreen_menu.lua", '(state.writesHeld == true and "h" or "")', '""' },
     { "newer", "every theme taken for a newer one", API, "contract > CONTRACT", "contract > 0" },
-    { "newer", "told at each load", NOTICE, "  tile.nodes = nodes\n  if newer then _G.rfsuite.newerThemes[newer] = true end\n", "  tile.nodes = nodes\n" },
+    { "newer", "told at each load", NOTICE, "  tile.nodes = nodes\n  if newer then _G.rfsuite.newerThemes[newer.path] = true end\n", "  tile.nodes = nodes\n" },
     { "fit", "whatever the arm state is", NOTICE, "state.armedTaken == true and state.armed ~= true and newer or nil", "newer" },
     { "newer", "without an end", NOTICE, "if newer.till and getTime() >= newer.till or", "if false or" },
-    { "newer", "no line in the log", NOTICE, 'log("info",', 'log("debug",' },
-    { "newer", "nobody asks", RUNTIME, "          or self._newerTheme ~= nil and self.state.armed ~= true)", "          )" },
-    { "fit", "the short words not tried", NOTICE, "or short and Notice.append(nodes, x, 0, w, room, short, {}, colors)", "or false" },
+    { "newer", "no line in the log", NOTICE, 'log("info", "%s is written', 'log("debug", "%s is written' },
+    { "newer", "nobody asks", RUNTIME, "(saves and saves.cutByArm or self._newerTheme ~= nil) and", "(saves and saves.cutByArm) and" },
+    { "fit", "the short words not tried", NOTICE, "(short or lines[1]) and Notice.append(nodes, x, 0, w, room, short or text, {}, colors)", "lines[1] and Notice.append(nodes, x, 0, w, room, text, {}, colors)" },
+    { "fit", "ahead of a cut save", NOTICE, "  if cut then return cut end\n", "" },
+    { "fit", "the file let go while a cut save waits", NOTICE, "if not (saves and saves.cutByArm) then _G", "if true then _G" },
+    { "fit", "two lines without room in turns", NOTICE, "if cut then widget._cutTooBig = cut end", "widget._cutTooBig = cut" },
     { "fit", "ahead of the cell count", NOTICE, "if state.cellsCounted or newer == nil then", "if newer == nil then" },
     { "fit", "ahead of the warning", NOTICE, "  if state.cellsUnclear then return UNCLEAR end\n  if state.cellsCounted or newer == nil then return state.cellsCounted end", "  if newer == nil then return state.cellsUnclear and UNCLEAR or state.cellsCounted end" },
     { "chooser", "the version not kept in the list", "app/pages/settings/dashboard/lib.lua", "    contract = initTable.contract\n", "" },
