@@ -6,7 +6,7 @@ local M = {}
 --   RC           the number of the release candidate; 0 is the final release and is not shown
 -- In order: 2.4.0-RC1, 2.4.0-RC2, 2.4.0, 2.4.0.1-RC1, 2.4.0.1.
 M.MAJOR = 0
-M.MINOR = 3
+M.MINOR = 4
 M.PATCH = 1
 M.SUITE_PATCH = 0
 M.RC = 0

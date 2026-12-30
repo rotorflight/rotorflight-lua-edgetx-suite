@@ -14,6 +14,7 @@ end
 local Controls = loadModule("ui/controls.lua")
 local DashboardLib
 local ThemeSettings = loadModule("app/pages/settings/dashboard/theme_settings_io.lua")
+local BatteryLevels = loadModule("app/pages/settings/dashboard/battery_levels.lua")
 -- The radio-wide key choices, which decide whether a key is this theme's to bind at all.
 local GlobalKeys = loadModule("widgets/dashboard/keys.lua")
 -- Through the suite's module loader where there is one, as the theme's own modules load it: in the
@@ -74,7 +75,11 @@ local SCHEME_DEFAULT = Layout.DEFAULT_SCHEME
 -- and builds the host combo's option list from the two halves together. A value the labels do
 -- not cover falls back to the value itself: the page then reads oddly and works, which is the
 -- right way round.
-local SETTINGS = Layout.SETTINGS or {}
+-- The battery steps are left out: their rows are the suite's (BatteryLevels).
+local SETTINGS = {}
+for i = 1, #(Layout.SETTINGS or {}) do
+  if Layout.SETTINGS[i].values then SETTINGS[#SETTINGS + 1] = Layout.SETTINGS[i] end
+end
 local SETTINGS_LABELS = (type(Layout.settingsLabels) == "function") and Layout.settingsLabels() or {}
 local SETTINGS_VALID = {}
 local SETTINGS_OPTIONS = {}
@@ -84,8 +89,7 @@ for i = 1, #SETTINGS do
   local labels = SETTINGS_LABELS[entry.key] or {}
   local valueLabels = labels.values or {}
   local valid, options = {}, {}
-  -- A number row (`min` and `max`, no `values`) has no option list: its range is the check.
-  for j = 1, #(entry.values or {}) do
+  for j = 1, #entry.values do
     local value = entry.values[j]
     valid[value] = true
     options[j] = { label = valueLabels[value] or value, value = value }
@@ -138,6 +142,8 @@ local THEME_DEFAULTS = {
   arm_colors = ARM_COLORS_DEFAULT,
   scheme = SCHEME_DEFAULT,
   link_switch = LINK_SWITCH_DEFAULT,
+  fuel_low = "suite",
+  fuel_crit = "suite",
 }
 for i = 1, CARD_COUNT do
   THEME_DEFAULTS["card" .. i] = Layout.DEFAULT_CARDS[i]
@@ -195,37 +201,8 @@ end
 
 local ui = {
   loaded = false,
-  config = {},
-  -- The number rows that name a row they may not exceed, collected by loadConfig.
-  capped = {}
+  config = {}
 }
-
--- A number row's stored value as a whole number inside its range, or nil for anything that is not
--- a number. Out of range is pulled to the edge rather than thrown away, the way the theme reads it
--- (Common.percent), so the page shows the step the battery strip actually draws with.
-local function wholeNumber(entry, value)
-  local n = tonumber(value)
-  if n == nil or n ~= n then return nil end
-  if n < entry.min then n = entry.min end
-  if n > entry.max then n = entry.max end
-  return math.floor(n)
-end
-
--- Holds every `notAbove` pair of number rows in order: a row never stands above the row it names.
--- Run after a load and after every change, so the page can neither show nor save a red step above
--- the yellow one. It walks only the rows that name one, which loadConfig collects, because every
--- page of this theme opens with a load and most of them carry no such row.
-local function holdNotAbove()
-  local capped = ui.capped
-  for i = 1, #capped do
-    local entry = capped[i]
-    local cap = tonumber(ui.config[entry.notAbove])
-    local value = tonumber(ui.config[entry.key])
-    if cap and value and value > cap then
-      ui.config[entry.key] = tostring(cap)
-    end
-  end
-end
 
 local function loadConfig(prefs)
   if ui.loaded then return end
@@ -268,25 +245,18 @@ local function loadConfig(prefs)
   -- ones: they are stored as text, so a file written by hand -- or by a build of this theme
   -- that offered a value this one does not -- comes back as a string nothing on the page
   -- matches. Falling back to the default is the only answer that leaves the picture defined.
-  local capped = {}
   for i = 1, #SETTINGS do
     local entry = SETTINGS[i]
     local value = cfg[entry.key]
-    if entry.values == nil then
-      -- A number row: any number is met, pulled into its range; anything else is the default.
-      local n = wholeNumber(entry, value)
-      value = n and tostring(n) or entry.default
-      if entry.notAbove then capped[#capped + 1] = entry end
-    else
-      if type(value) == "number" then value = tostring(value) end
-      if type(value) ~= "string" or not SETTINGS_VALID[entry.key][value] then
-        value = entry.default
-      end
+    if type(value) == "number" then value = tostring(value) end
+    if type(value) ~= "string" or not SETTINGS_VALID[entry.key][value] then
+      value = entry.default
     end
     ui.config[entry.key] = value
   end
-  ui.capped = capped
-  holdNotAbove()
+  -- As they are stored: the rows read them the way the theme does.
+  ui.config.fuel_low, ui.config.fuel_crit = cfg.fuel_low, cfg.fuel_crit
+  ui.levels = BatteryLevels.common(prefs)
 
   -- A number, or a number as text where the preferences file hands it back that way; anything
   -- else is no choice made: no switch.
@@ -322,6 +292,7 @@ local function saveConfig(ctx)
     values[entry.key] = ui.config[entry.key] or entry.default
   end
   values.link_switch = tonumber(ui.config.link_switch) or LINK_SWITCH_DEFAULT
+  values.fuel_low, values.fuel_crit = ui.config.fuel_low, ui.config.fuel_crit
   for i = 1, #KEYS do
     local entry = KEYS[i]
     values[entry.pref] = ui.config[entry.pref] or entry.default
@@ -359,27 +330,7 @@ M.onSave = saveConfig
 local function appendSettings(children, x, cursorY, w, page)
   for i = 1, #SETTINGS do
     local entry = SETTINGS[i]
-    if entry.page == page and entry.values == nil then
-      -- A number row. Its upper bound can move with the row it may not exceed, which a field's
-      -- fixed range cannot follow, so the bound is held here: a value above the named row is
-      -- taken as that row's value, and raising or lowering any row pulls down every row that
-      -- names it. The field reads its value back through `get`.
-      local key = entry.key
-      cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w, SETTINGS_ROW_LABEL[key], {
-        min = entry.min,
-        max = entry.max,
-        suffix = (SETTINGS_LABELS[key] or {}).suffix,
-        get = function() return tonumber(ui.config[key]) or tonumber(entry.default) end,
-        set = function(value)
-          local n = wholeNumber(entry, value)
-          if n == nil then return end
-          local cap = entry.notAbove and tonumber(ui.config[entry.notAbove])
-          if cap and n > cap then n = cap end
-          ui.config[key] = tostring(n)
-          holdNotAbove()
-        end,
-      })
-    elseif entry.page == page then
+    if entry.page == page then
       local key = entry.key
       cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w,
         SETTINGS_ROW_LABEL[key], SETTINGS_OPTIONS[key], ui.config[key],
@@ -471,6 +422,8 @@ function M.build(ctx)
       end)
 
     cursorY = appendSettings(children, x, cursorY, w, "look")
+    cursorY = cursorY + BatteryLevels.append(Controls, children, x, cursorY, w, ui.config, "fuel_low", "fuel_crit",
+      { common = ui.levels })
   end
 
   if only == nil or only == "cards" then

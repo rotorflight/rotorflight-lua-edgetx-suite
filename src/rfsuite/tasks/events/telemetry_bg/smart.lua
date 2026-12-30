@@ -430,6 +430,8 @@ local function applyProfileCells(config, profile)
     local value = config[keys[profile]]
     if value ~= nil then config[field] = value end
   end
+  -- The flight controller counts the pack again for another profile, by that one's cell voltages.
+  if config.cellsProfile ~= nil then _G.rfsuite.session.boardCells = nil end
   config.cellsProfile = profile
 end
 
@@ -839,6 +841,9 @@ function Smart.wakeup()
       fuelPercent = computeCurrentMode(voltage, cellCount, batteryConfig, usableCapacity, stabilized, reserve)
     end
   end
+
+  -- Behind the last of the reads: where the stream has ended among them, the level handed over before stands.
+  if _G.rfsuite.streamGone then return end
 
   local percent = nil
   if type(fuelPercent) == "number" then

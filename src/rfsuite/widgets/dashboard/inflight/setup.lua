@@ -384,7 +384,11 @@ function M.radio()
     end,
 
     sensor = function(name)
-      return tonumber((callGlobal("getValue", name)))
+      local value = tonumber((callGlobal("getValue", name)))
+      -- Read past lib/sensors.lua, so the 0 behind the end of the telemetry stream is refused here: AdjV would show it
+      -- for the value of the step.
+      if value == 0 and _G.rfsuite.linkInPass and requireModule("lib/sensors.lua").streamEnded() then return nil end
+      return value
     end,
 
     -- The radio's own wall clock, as "HH:MM", or nil where the firmware does not offer one.

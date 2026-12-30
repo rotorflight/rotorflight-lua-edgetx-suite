@@ -1086,6 +1086,8 @@ local function settleIdentity(armed)
     return armed or same
   end
   if same then
+    -- On the link and not in `state`: whatever ends this link ends it with it (flightWentOn).
+    state.link.flight = { id = held.mcuId }
     state.identityRestored = true
     for i = 1, #IDENTITY_FIELDS do state.values[IDENTITY_FIELDS[i]] = held[IDENTITY_FIELDS[i]] end
     -- The session has had no settings since the loss. A table that stands there is an empty one a page has made for itself.
@@ -1497,6 +1499,9 @@ function Runtime.tick()
 
   local now = nowSeconds()
   local connected = lookAtLink()
+  -- For Sensors.streamEnded. The simulator has no stream, and its link counts as up without one.
+  local root = _G.rfsuite
+  root.linkInPass, root.streamGone = connected and not state.isSimulator, nil
 
   -- A loss this pass or another one saw (lookAtLink), also where the link is back by now.
   if not state.link.cleaned then
@@ -1704,6 +1709,22 @@ end
 function Runtime.passNews()
   return state.queue and state.queue.answersTaken or 0, state.link.id,
     state.lastArmed == true or (state.link.armedInPass or false) ~= false
+end
+
+--- Did a flight go on over this link? True where the link came back with the craft still armed and the flight controller
+--- is the one it had before; nil while it has not said yet who it is; false for any other link, also where the read of
+--- the id ended without one. Not timed as meantFor() is: the id is asked for only behind the landing, however long the
+--- flight. Stays true until the link is lost again: a pack changed on the ground comes in on a new one.
+--- A loss that was seen in the middle of a call is worked off by the next tick(). Until then the flight controller can
+--- still count as connected, and the answer is that of the link before: the new one knows nothing of the flight.
+function Runtime.flightWentOn()
+  local link = state.link
+  if not link.cleaned then link = link.before or link end
+  local flight, id = link.flight, link.id
+  if flight == nil or flight.id == nil then return false end
+  if id ~= nil then return id == flight.id end
+  if state.uidReadSettled then return false end
+  return nil
 end
 
 function Runtime.isFblConnected()

@@ -1,1 +1,0 @@
-- **In-flight tuning: the set-up on the flight controller waits up to five ticks for a quiet one before it makes its plan (`widgets/dashboard/inflight`)**

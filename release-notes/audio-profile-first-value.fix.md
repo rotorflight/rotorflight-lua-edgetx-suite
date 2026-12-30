@@ -1,1 +1,0 @@
-- **The PID and rate profile a model is on at connect or after a telemetry recovery are no longer announced; their tiles stay empty until the sensor answers (`lib/audio`)** (#694, #470)

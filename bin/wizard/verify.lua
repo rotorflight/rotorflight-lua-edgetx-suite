@@ -128,6 +128,7 @@ for _, name in ipairs({ "board_info","telemetry_config","status","boxnames","box
   local a = api(name); byCommand[a.command] = a
 end
 local defaultRx, rxSweep = fixtures[114], false
+local motorValues = {}
 local failCommand, legacy, legacyMixer = nil, false, false
 local function pump()
   local m = table.remove(q.messages,1); if not m then return end
@@ -135,6 +136,8 @@ local function pump()
     if m.errorHandler then m.errorHandler(m, "withheld") end
     return
   end
+  -- As the queue notes it: a value of a motor test counts from when it was handed over.
+  m.__sentAt = m.__sentAt or getTime() / 100
   q.sent[#q.sent+1] = m
   if m.command==99 then lockDisabled=m.payload[1]==1;fixtures[101]=status() end
   -- The arming block is held in the flight controller's RAM, so a restart ends it.
@@ -171,6 +174,18 @@ local function pump()
     local swept={};for i,v in ipairs(b) do swept[i]=v end
     for i=1,7,2 do swept[i],swept[i+1]=(rxSweep and 2000 or 1000)&255,(rxSweep and 2000 or 1000)>>8 end
     b=swept
+  end
+  -- The motor outputs follow the values, as on a flight controller.
+  if m.command==195 then motorValues[m.payload[1]]=m.payload[2]+256*m.payload[3] end
+  if m.command==104 and next(motorValues) then
+    local out={};for i,v in ipairs(b) do out[i]=v end
+    for index,value in pairs(motorValues) do
+      if value~=0 then
+        local us=value<0x8000 and 1000+value or value-1000
+        out[2*index+1],out[2*index+2]=us&255,us>>8
+      end
+    end
+    b=out
   end
   if q.reply then b=q.reply(m,b) or b end
   if m.processReply then m.processReply(m,b) end
@@ -395,6 +410,21 @@ for _,size in ipairs({{480,272},{480,320},{800,480}}) do
   local failure=view.new(historyPreview,{w=size[1],h=size[2]},diagrams)
   while not failure.done do failure:step() end
   exported[#exported+1]={step=0,name="status-error",task="status-error",width=size[1],height=size[2],children=resolve(failure.children)}
+  -- An ESC calibration cut off by an error: what to do about the ESC, then the reason, then Retry, each in a place of its own.
+  historyPreview.escStage="cut"
+  for _,reason in ipairs({{"status: stale",true},{"link",false},{"motor: max_retries",false}}) do
+    historyPreview.error,historyPreview.statusFailure=reason[1],reason[2]
+    local cut=view.new(historyPreview,{w=size[1],h=size[2]},diagrams)
+    while not cut.done do cut:step() end
+    local warning,why,retry,back
+    for _,node in ipairs(resolve(cut.children)) do
+      if node.text==L.fullThrottleInterrupted then warning=node elseif node.text==historyPreview:errorText() then why=node
+      elseif node.text==L.retry then retry=node elseif node.text==L.back then back=node end
+    end
+    check(warning and why and retry and warning.y+warning.h<=why.y and why.y+(why.h or 20)<=retry.y and retry.y+retry.h<=(back and back.y or size[2]),
+      "calibration cut off, "..reason[1]..": the ESC, the reason and Retry on "..size[1].."x"..size[2])
+  end
+  historyPreview.escStage=nil
   historyPreview.error,historyPreview.statusFailure=nil,nil
   -- The memory stop: with unsaved changes, without, and with a release not confirmed. Everything
   -- stays on the screen and its buttons end above the footer's Back.

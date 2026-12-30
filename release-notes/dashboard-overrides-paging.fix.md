@@ -1,1 +1,0 @@
-- **A model with many settings of its own opens in Per-Model Settings; its changed settings are shown five at a time (`settings/dashboard/overrides`)** (#1386)

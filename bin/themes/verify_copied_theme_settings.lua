@@ -250,6 +250,39 @@ for theme in pairs(THEMES) do
   check(bytes(w.radioPath) == before, label .. "nothing written")
 end
 
+-- A copy of Deck keeps the battery's two rows: they come out of the shipped theme's list, and its settings page saves plain
+-- numbers, which the theme draws as they are -- the pair every copy was saved with before the radio had one, too.
+do
+  newWorld("deck")
+  local lib = _G.rfsuite.require("app/pages/settings/dashboard/lib.lua")
+  local Common = _G.rfsuite.require("widgets/dashboard/themes/deck/common.lua")
+  local function rows()
+    local out = {}
+    for _, c in ipairs(build()) do if c.type == "numberEdit" then out[#out + 1] = c end end
+    return out
+  end
+  local function drawn()
+    local radio = w.Prefs.load()
+    local low, critical = Common.fuelSteps({ themeConfig = lib.getThemeConfig(radio, "user/mine", {}, nil), fuelLevels = { low = 60, critical = 50 } })
+    return low .. " " .. critical
+  end
+  check(drawn() == "60 50", "copied deck: with nothing stored it is drawn at the radio's battery levels", drawn())
+  open("standard", "look")
+  local fields = rows()
+  check(#fields == 2, "copied deck: the page has the battery's two rows", #fields)
+  if #fields == 2 then
+    fields[1].set(40) fields[2].set(25)
+    save()
+    check(#w.reports == 1 and w.reports[1].ok == true and drawn() == "40 25", "copied deck: the levels set there are drawn", drawn())
+    open("standard", "look")
+    fields = rows()
+    check(fields[1].get() == 40 and fields[2].get() == 25, "copied deck: and read back", fields[1].get() .. " " .. fields[2].get())
+    fields[1].set(20) fields[2].set(0)
+    save()
+    check(drawn() == "20 0", "copied deck: 20 % and 0 % are its own like any other pair", drawn())
+  end
+end
+
 -- The voltage range changed, another option stored first: the range is stored by the save that brings it.
 do
   newWorld("rfstatus")

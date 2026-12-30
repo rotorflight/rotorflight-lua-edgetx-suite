@@ -110,7 +110,7 @@ local function owns(pending, message)
     or page.link.id ~= id or (id == nil and link ~= page.link))) then return false end
   local owner = pending.owner
   if owner then return owner.link == link and owner.id == id and owner.page == page end
-  pending.owner = { link = link, id = id, page = page }
+  pending.owner = { link = link, id = id, page = page, version = session.apiVersion }
   return true
 end
 
@@ -185,6 +185,7 @@ local function finish(ui, visit, pending)
   -- The save has retired that record (retireRecord), for a new one that is the other profile's now.
   if pending.keep == "all" and pending.afterSave and spec.key then pending.msp.acceptRecord(spec.key, visit.record) end
   if pending.keep ~= "all" then
+    visit.readVersion = pending.owner and pending.owner.version -- first: `apply`, `base` and `show` may ask for it
     local record, why
     if spec.apply then record, why = spec.apply(ui, pending.records, pending.session, pending.owner, pending.accepted)
     else record = pending.records[ownRecord(spec)] end
@@ -211,7 +212,8 @@ local function finish(ui, visit, pending)
   redraw(visit)
   visit.readToken = pending.token
   visit.readPending = false
-  logf("debug", "read done page=%s kept=%s nothing to save=%s", tostring(spec.pageId), tostring(pending.keep), tostring(visit.nothingToSave))
+  logf("debug", "read done page=%s version=%s kept=%s nothing to save=%s", tostring(spec.pageId), tostring(visit.readVersion),
+    tostring(pending.keep), tostring(visit.nothingToSave))
 end
 
 local function giveUp(ui, visit, pending)
@@ -289,8 +291,10 @@ function M.admit(ui)
   if not pending or pending.complete or pending.failed or pending.step.message then return end
   local step, state = pending.step, pending.msp.getState()
   local queue = state.queue
-  -- Without a link, or armed, nothing is sent: the request stays owed.
-  if not queue or state.lastConnected == false or state.lastArmed == true then return end
+  -- Without a link, or armed, nothing is sent: the request stays owed. Nor before the flight controller has told its API version:
+  -- a page can be opened that early from a menu that was up over a lost link, and what it reads belongs to a version (M.apiVersion).
+  local version = state.values and state.values.apiVersion
+  if not queue or state.lastConnected == false or state.lastArmed == true or version == "0" or version == "" then return end
   local read = pending.reads[step.index]
   local api = M.api(ui, read.api)
   local part = read.payload ~= nil or read.count ~= nil or read.once == true
@@ -502,6 +506,13 @@ function M.profile(ui, spec)
   if not spec.profile then return nil end
   local Profile = req("lib/profile.lua")
   return spec.profile == "rate" and Profile.getActiveRateProfile(1) or Profile.getActivePidProfile(1)
+end
+
+--- The API version of the flight controller the values on the page were read from. The session's own is "0" while the link is
+-- away, and a page with a change stays up then: a list that depends on the version would be another one, under the same values.
+-- It goes by the page's own read, not by a record of a connect task (`connectReads`): no such page asks for it.
+function M.apiVersion(ui)
+  return ui.runtime and ui.runtime.readVersion
 end
 
 --- May the page be saved now? The second value is the reason the notice shows.

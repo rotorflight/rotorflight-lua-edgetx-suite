@@ -1,1 +1,0 @@
-- **Modes and Adjustments show and set a channel as the flight controller gets it; check ranges you set with a reversed output (`setup/controls`)**

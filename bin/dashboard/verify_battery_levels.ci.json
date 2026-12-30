@@ -1,0 +1,8 @@
+{
+  "id": "battery-levels",
+  "name": "When the battery turns yellow and red",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_battery_levels.lua",
+    "lua5.3 bin/dashboard/verify_battery_levels.lua --self-test"
+  ]
+}

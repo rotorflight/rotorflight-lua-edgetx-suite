@@ -201,6 +201,7 @@ local L = {
   battery = "@i18n(app.modules.helicopter_setup.battery)@",
   fullThrottleTitle = "@i18n(app.modules.helicopter_setup.fullThrottleTitle)@",
   fullThrottleInterrupted = "@i18n(app.modules.helicopter_setup.fullThrottleInterrupted)@",
+  motorTestInterrupted = "@i18n(app.modules.helicopter_setup.motorTestInterrupted)@",
   fullThrottleHint = "@i18n(app.modules.helicopter_setup.fullThrottleHint)@",
   fullThrottleShort = "@i18n(app.modules.helicopter_setup.fullThrottleShort)@",
   connectBattery = "@i18n(app.modules.helicopter_setup.connectBattery)@",

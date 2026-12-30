@@ -1386,7 +1386,7 @@ end
 -- true  the pack is not full: its voltage per cell is below the flight controller's full-cell
 --       voltage less `events.pack_not_full_margin` millivolts
 -- false the pack was judged full
--- nil   not judged yet
+-- nil   not judged yet, or not to be judged on this connection: the craft was armed first
 --
 -- Nothing is judged until everything it needs is there -- a pack voltage, a cell count and a
 -- battery configuration to take the full-cell voltage from -- so a missing piece costs a pass
@@ -1407,6 +1407,18 @@ function Audio.packNotFull(state, memo, events)
   if memo.packJudged == true then
     return memo.packNotFull
   end
+  -- Closed once the craft is armed or has been on this link (tasks/events/runtime.lua): a pack under load,
+  -- or flown for a while, says nothing about the one that was plugged in. This check first runs when the
+  -- caller's start-up is through, and a craft can have flown by then.
+  local session = _G.rfsuite and _G.rfsuite.session
+  if state and state.armed == true or session and session.armedOnLink then
+    -- First: a verdict that the instruction limit stopped halfway is none, and this can be stopped as well.
+    memo.packNotFull = nil
+    memo.packVoltage = nil
+    memo.packJudged = true
+    memo.seedPackCheck = nil
+    return nil
+  end
 
   local voltage = tonumber(state and state.voltage)
   if type(voltage) ~= "number" or voltage <= 0 then
@@ -1424,6 +1436,14 @@ function Audio.packNotFull(state, memo, events)
     return nil
   end
 
+  -- A count guessed from the pack voltage (lib/pack_cells.lua) takes the pack for a full one, so it
+  -- cannot say whether it is. The flight controller's own count is on its way then. `packGuessed` says that
+  -- everything else for a verdict was there (lib/pack_cells.lua, `countNow`).
+  if state.batteryCellSource == "voltage" and (tonumber(bc.batteryCellCount) or 0) <= 0 then
+    memo.packGuessed = true
+    return nil
+  end
+
   -- Full cell voltage, not Max: Max is the top of a cell's range, which the flight controller
   -- uses to detect the cell count (4.30 V by default, above what a charged pack reads). Full is
   -- what the firmware's own "battery not full" warning compares with, and without a margin.
@@ -1432,14 +1452,17 @@ function Audio.packNotFull(state, memo, events)
   if margin < 0 then margin = 0 end
   local perCell = voltage / cells
 
-  memo.packJudged = true
   memo.packNotFull = perCell < fullCell - (margin / 1000)
   -- Kept for the announcement, which speaks the reading the verdict was taken on rather than
-  -- whatever the pack reads by the time it may speak.
-  memo.packVoltage = voltage
+  -- whatever the pack reads by the time it may speak. The voltage behind the others and the latch last:
+  -- the radio's instruction limit can stop this between two of them. A voltage without its count would
+  -- raise in lib/pack_cells.lua (`unclearNow`) on every pass from then on; without the latch the next
+  -- pass judges again.
   memo.packCells = cells
   memo.packFullCell = fullCell
   memo.packMargin = margin
+  memo.packVoltage = voltage
+  memo.packJudged = true
   return memo.packNotFull
 end
 
@@ -1578,6 +1601,12 @@ local MAIN_POWER = {
   -- longer. A pack lost in the air falls through the voltage tests within about a second anyway.
   CONFIRM_SECONDS_ARMED = 2.0,
   STALL_SECONDS = 2.0,
+  -- A gap in the readings long enough for another pack to be on behind it. Longer than the two seconds between two readings
+  -- of a dashboard that is called once a second: a pack that is gone would have to be seen anew with each of them.
+  OTHER_PACK_SECONDS = 3.0,
+  -- How long after such a gap the pack is not taken for the one before it (Audio.mainPowerLost): until its
+  -- first reading is there. No longer, since a pack lost in that time falls through the same voltages.
+  RECHECK_SECONDS = 2.0,
   RETURN_VOLTS = 1.0,
 }
 
@@ -1704,6 +1733,15 @@ local function mainPowerFall(mp, voltage, current, now, armed)
   end
 end
 
+-- Whether the count in use is set on the flight controller, or read from its sensor in the last two seconds. One read over
+-- MSP or estimated before a gap can be the last pack's.
+local function cellsFromNow(state)
+  local config, session = sessionBatteryConfig(), _G.rfsuite and _G.rfsuite.session
+  if (tonumber(config and config.batteryCellCount) or 0) > 0 then return true end
+  local at = state.batteryCellSource == "sensor" and session and session.cellsSensedAt
+  return at and getTime() - at < MAIN_POWER.RECHECK_SECONDS * 100 or false
+end
+
 function Audio.mainPowerLost(state, memo)
   local voltage = tonumber(state and state.voltage)
   if type(voltage) ~= "number" or type(memo) ~= "table" then
@@ -1722,19 +1760,28 @@ function Audio.mainPowerLost(state, memo)
   -- After a gap in the questions (the tool's audio poll skipped, a silent flight controller) the
   -- readings in between were never seen, so a fall that began before it is not carried across:
   -- the stretch starts again from this reading. A confirmed loss stands.
-  if mp.evalAt ~= nil and (now - mp.evalAt) >= MAIN_POWER.STALL_SECONDS and not mp.unplugged then
-    mp.anchorV = nil
+  if mp.evalAt ~= nil and (now - mp.evalAt) >= MAIN_POWER.STALL_SECONDS then
+    if not mp.unplugged then mp.anchorV = nil end
+    if (now - mp.evalAt) >= MAIN_POWER.OTHER_PACK_SECONDS then mp.recheckUntil = now + MAIN_POWER.RECHECK_SECONDS end
   end
   mp.evalAt = now
   mp.evalV = voltage
 
   local cells = flightPackCells(state, sessionBatteryConfig())
   if cells ~= mp.cells then
-    mp.cells = cells
+    -- In this order: a count that is gone with the pack still seen would raise below.
     mp.cellPackSeen = false
+    mp.cells = cells
   end
   if voltage > MAIN_POWER_LOST_VOLTS then memo.packVoltageSeen = true end
-  if cells and voltage >= cells * MAIN_POWER.CELL_SEEN_VOLTS then mp.cellPackSeen = true end
+  if cells and voltage >= cells * MAIN_POWER.CELL_SEEN_VOLTS then
+    mp.cellPackSeen = true
+  elseif cells and mp.recheckUntil and now < mp.recheckUntil and voltage > cells * MAIN_POWER.CELL_VOLTS
+      and not cellsFromNow(state) then
+    -- Too low for the count in use and no pack gone: in the gap it can have been changed for one with fewer cells,
+    -- which would read as gone in flight. The first reading can still be the last pack's, so not on that one alone.
+    mp.cellPackSeen = false
+  end
 
   -- A current that no longer arrives says nothing about the load now. Without this a reading frozen
   -- near 0 A while the voltage still arrives made a sag in flight look like a pack taken off.
@@ -2582,6 +2629,12 @@ function Audio.resetConnectionState(audioState)
   audioState.packNotFull = nil
   audioState.packVoltage = nil
   audioState.packCells = nil
+  audioState.cellsUnclear = nil
+  audioState.packOffAt = nil
+  audioState.packGuessed = nil
+  audioState.countLine = nil
+  audioState.countOffAt = nil
+  audioState.countOtherPack = nil
   audioState.packFullCell = nil
   audioState.packMargin = nil
   audioState.fuelDeferUntil = nil

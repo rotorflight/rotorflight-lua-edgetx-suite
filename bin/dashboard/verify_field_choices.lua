@@ -67,7 +67,7 @@ local function phaseBoxes(folder, file)
   local boxes = module.boxes
   if type(boxes) == "function" then
     local built
-    ok, built = pcall(boxes, nil, { themeConfig = {} })
+    ok, built = pcall(boxes, nil, { themeConfig = {}, fuelLevels = { low = 30, critical = 15 } })
     boxes = ok and built or nil
   end
   return boxes
