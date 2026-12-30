@@ -11,6 +11,9 @@
 --   * the pass that begins a flight in full screen does nothing for them, and stays within the figure written down here;
 --   * a landing with a view open, behind a link lost in flight: its files are read in one pass and it is built in another, no
 --     answer of the board is taken in there, and the old picture stands meanwhile;
+--   * the same landing with no view open: a theme that draws itself has the pass of its build to itself, full screen and zone,
+--     the board's answer comes in with the next logic tick, and a theme made of boxes keeps the queue's turns; a view named
+--     like the job of a scene is a view all the same;
 --   * the battery view names the profile in force, its cells and its capacity, and the picked pack where it belongs to it;
 --   * every text fits its place in English and German, at the three screen sizes and in each step of the look.
 --
@@ -833,6 +836,131 @@ for _, case in ipairs({ { "system/rfstatus", "detail_telemetry", 18600 }, { "use
   expect(pumped == 0, id .. " of " .. theme .. ": no answer of the board is taken in where it is built", pumped)
   expect(stands, id .. " of " .. theme .. ": a picture stands all the time")
   expect(dear > 0 and dear <= figure, id .. " of " .. theme .. ": the build stays within its figure", dear)
+end
+
+-- The same landing with no view open: a theme that draws itself builds its whole screen in one pass, in full screen and in the
+-- zone, and the board's answers wait for the next logic tick. One that costs thousands of instructions, the telemetry configuration
+-- (MSP 73), is held back here until a build of that screen is queued, where a radio may well have it; where none is queued by
+-- the time the board is asked, one is asked for. A theme made of boxes is built over several passes and keeps its turns of the
+-- queue, or all of them would wait for its last box. Passes come 100 ms apart, as everywhere here, and 20 ms: there the next
+-- pass is not yet the next logic tick.
+put("draws", {
+  ["init.lua"] = [[return { name = "Draws", preflight = "w.lua", inflight = "w.lua", postflight = "p.lua", fullscreen = "theme", views = {
+    { id = "scene", module = "v.lua" }, { id = "fs_theme", module = "v.lua" }, { id = "other", module = "v.lua" } } }]],
+  ["w.lua"] = 'return { build = function() return { { type = "label", x = 0, y = 0, w = 9, h = 9, text = "flight", press = function() end } } end }',
+  ["p.lua"] = 'return { build = function() return { { type = "label", x = 0, y = 0, w = 9, h = 9, text = "landed", press = function() end } } end }',
+  ["v.lua"] = 'return { build = function(children) children[1] = { type = "label", x = 0, y = 0, w = 9, h = 9, text = "view" } end }',
+})
+-- The clock step of one pass, in ticks of 10 ms.
+local function pace(ticks)
+  for i = 1, 10 do
+    if debug.getupvalue(Stubs.tick, i) == "CLOCK_STEP_TICKS" then debug.setupvalue(Stubs.tick, i, ticks) return end
+  end
+  error("the clock has no step")
+end
+-- The turns the queue gets beside a job, counted.
+local function countTurns()
+  local Msp, seen = _G.rfsuite.require("tasks/msp/runtime.lua"), { n = 0 }
+  local pump = Msp.pump
+  Msp.pump = function(...) seen.n = seen.n + 1 return pump(...) end
+  return seen
+end
+for _, case in ipairs({ { "user/draws", 0, 10 }, { "user/draws", 0, 2 }, { "user/draws", nil, 10 }, { "user/draws", nil, 2 },
+  { "system/default", nil, 10 }, { "system/default", nil, 2 } }) do
+  local theme, event, step = case[1], case[2], case[3]
+  local alone = theme == "user/draws"
+  local what = theme .. (event and ", full screen, " or ", zone, ") .. step * 10 .. " ms"
+  local w = dashboard(theme)
+  local up, landing, answers, asked, waiting, builds = true, false, nil, 0, {}, 0
+  _G.getRSSI = function() return up and 100 or 0 end
+  local value, push, build, pushFrame = _G.getValue, Stubs.onPush, _G.lvgl.build, Stubs.pushFrame
+  _G.getValue = function(name) if Stubs.sensors[name] ~= nil and not up then return 0 end return value(name) end
+  _G.getSourceValue = function(name) if Stubs.sensors[name] ~= nil then return Stubs.sensors[name], up, up end end
+  Stubs.onPush = function(...) return not up or push(...) end
+  _G.lvgl.build = function(...) builds = builds + 1 return build(...) end
+  -- What the board is asked, by the command it reads out of the request, and its answer to that one kept back.
+  FC.dynamicReply = function(command)
+    answers = command
+    if landing and command == 73 then asked = asked + 1 end
+  end
+  Stubs.pushFrame = function(...)
+    if waiting and landing and answers == 73 then waiting[#waiting + 1] = { ... } else pushFrame(...) end
+  end
+  local turns = countTurns()
+  run(w, 10, event)
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"] = 1, 2
+  run(w, 10, event)
+  Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 4, 60, 1500
+  run(w, 30, event)
+  up = false
+  run(w, 30, event)
+  up = true
+  run(w, 60, event)
+  expect(w.flightMode == "inflight" and w.built == true, "control: " .. what .. " stands in flight behind a loss", w.flightMode)
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 0, 0, 0, 0
+  landing = true
+  pace(step)
+  local before = _G.rfsuite.session.telemetryConfigRecord
+  -- In passes behind the disarm: where the answer was let go, the scene was built, the next logic tick ran, the answer was taken in.
+  local freed, built, tick, taken
+  local passes, busy, held = 0, 0, 0
+  for i = 1, 2600 // step do
+    if w._job == nil and w.flightMode == "postflight" and waiting and #waiting > 0 then w.built, w.renderKey = false, nil end
+    local job = w._job and w._job.kind
+    job = w.flightMode == "postflight" and (job == "scene" or job == "fs_theme") and job or nil
+    if job and waiting and #waiting > 0 then
+      freed, held = i, #waiting
+      for _, frame in ipairs(waiting) do pushFrame(table.unpack(frame)) end
+      waiting = nil
+    end
+    turns.n, builds = 0, 0
+    local ticked = w._lastLogicTick
+    run(w, 1, event)
+    if job then
+      passes = passes + 1
+      if turns.n > 0 then busy = busy + 1 end
+      if builds > 0 and freed then built = built or i end
+    end
+    if built and i > built and w._lastLogicTick ~= ticked then tick = tick or i end
+    local record = _G.rfsuite.session.telemetryConfigRecord
+    if record ~= nil and record ~= before then taken = taken or i end
+  end
+  pace(10)
+  FC.dynamicReply, Stubs.pushFrame = nil, pushFrame
+  local when = string.format("let go in %s, built in %s, next logic tick in %s, taken in %s", tostring(freed), tostring(built), tostring(tick), tostring(taken))
+  expect(w.flightMode == "postflight" and asked == 1 and held > 0 and built ~= nil and tick ~= nil and (not alone or shows(screen(), "landed")),
+    "control: " .. what .. " builds its screen behind the landing, with the board's answer waiting", asked .. " asked, " .. when)
+  if alone then
+    expect(busy == 0 and freed == built, what .. ": the build has its pass to itself", busy .. " of " .. passes .. " with a turn, " .. when)
+    expect(taken ~= nil and taken == tick and (taken - built) * step <= 10 + step,
+      what .. ": the answer is taken in with the next logic tick, 100 ms and a pass later at most", when)
+  else
+    expect(passes > 1 and busy == passes and taken ~= nil and taken == freed,
+      what .. ": a build over several passes keeps the turns of the queue", busy .. " of " .. passes .. " with a turn, " .. when)
+  end
+  expect(w.connectionReady == true, what .. ": the board is known again behind it")
+end
+
+-- A view of a theme may carry the name of a scene's job. It is a view all the same: the pass that reads its file has the queue's
+-- turn, and the one that builds it has none.
+do
+  local w, Views = dashboard("user/draws")
+  local turns = countTurns()
+  run(w, 10, 0)
+  for _, id in ipairs({ "other", "scene", "fs_theme" }) do
+    Views.navigate(w, "openView:" .. id)
+    local seen = {}
+    for _ = 1, 20 do
+      local job = w._job
+      turns.n = 0
+      run(w, 1, 0)
+      if job and Views.find(w, id) and job.kind == id and Views.top(w) == id then seen[#seen + 1] = turns.n end
+    end
+    expect(shows(screen(), "view") and table.concat(seen, " ") == "1 0", "a view named " .. id .. ": a turn beside its file, none beside its build",
+      table.concat(seen, " "))
+    Views.navigate(w, "closeView")
+    run(w, 6, 0)
+  end
 end
 
 -- What is not known is a dash, on the suite's page and in the data: an arm state that was never read is not "disarmed", "ready"

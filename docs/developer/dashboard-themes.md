@@ -503,7 +503,8 @@ passes.
 it and builds the result in one step. For a theme that takes fullscreen, the fullscreen build
 passes a third argument, `ctx`; the zone build never does. Nothing chunks it, so the whole scene is constructed
 inside a single instruction budget; a free-form theme of any size is the surest way to a CPU
-limit fault on a slower radio.
+limit fault on a slower radio. The widget takes in no answer of the flight controller in that
+pass: one that has arrived by then waits for the queue's next turn, as a rule with the next logic tick.
 
 A module that carries neither is not a theme: the loader falls through to
 `system/default/<phase>.lua`, and to `system/default/preflight.lua` if even that is missing.
