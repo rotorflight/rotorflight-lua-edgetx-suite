@@ -307,7 +307,8 @@ local function themeApi()
 end
 
 -- Whether an installed theme of the themes repository stands in the place of the shipped one `path` (theme_api.lua, `files`):
--- it is read out of the user folder and listed as the shipped one, whose path its settings go by.
+-- it is read out of the user folder and listed as the shipped one, whose path its settings go by. Its `source` stays "user",
+-- since that says whose code its settings page is.
 local function installedInPlace(path) return themeApi().files(path) ~= path end
 
 --- A stored theme's path as it goes by now: that of an installed theme which was an entry of its own is the shipped one's.
@@ -472,7 +473,7 @@ function M.newThemeScan(forceRefresh)
         if shipped and M.canonicalPath(theme.path) == shipped.path then
           -- One that has given its place back is not listed: the shipped one is what the pilot gets.
           if installedInPlace(shipped.path) then
-            theme.id, theme.source, theme.path, theme.installed = shipped.id, "system", shipped.path, true
+            theme.id, theme.path, theme.installed = shipped.id, shipped.path, true
             themes[shipped.id] = theme
           end
           theme = nil
@@ -509,7 +510,7 @@ function M.readTheme(path)
       local place = source == "system" and installedInPlace(wanted) and USER_THEMES_LOAD_PATH or src.load
       local theme = scanEntry(folder, place, source, 1, nil)
       if theme == nil and place ~= src.load then theme = scanEntry(folder, src.load, source, 1, nil)
-      elseif theme and place ~= src.load then theme.installed = true end
+      elseif theme and place ~= src.load then theme.source, theme.installed = "user", true end
       if theme and theme.path == wanted then return theme end
     end
   end

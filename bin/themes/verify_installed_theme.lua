@@ -414,14 +414,14 @@ local function listChecks()
   Lib.setEditScope(nil)
   check(radio.dashboard.cfg_system_urban_scheme == "mine" and model.dashboard.cfg_system_urban_scheme == "own", "its settings are saved under the shipped one's name")
   -- The list of the models, which has an index of its own.
-  local seen, status, state = {}, nil, nil
+  local seen, status, state, editsOffline = {}, nil, nil, nil
   local function look(fn)
     if seen[fn] then return end
     seen[fn] = true
     for i = 1, 250 do
       local name, value = debug.getupvalue(fn, i)
       if not name then break end
-      if name == "statusText" then status = value elseif name == "ui" then state = value
+      if name == "statusText" then status = value elseif name == "themeEditsOffline" then editsOffline = value elseif name == "ui" then state = value
       -- Both are the page's own from its first pass on.
       elseif name == "DashboardLib" and value == nil then debug.setupvalue(fn, i, Lib)
       elseif name == "t" and value == nil then debug.setupvalue(fn, i, function(_, _, fallback) return fallback end) end
@@ -433,6 +433,8 @@ local function listChecks()
   local function says(path) return status(nil, { ownOn = true, modelTheme = path }) end
   check(string.find(says("user/urban"), "Urban", 1, true) ~= nil and string.find(says("user/gone"), "missing", 1, true) ~= nil,
     "the list of the models does not call it missing", says("user/urban") .. " / " .. says("user/gone"))
+  check(editsOffline(Lib.getThemeByPath(themes, "system/deck")) == true and editsOffline(urban) == false and urban.source == "user"
+    and Lib.readTheme("system/urban").source == "user", "its settings page is asked whether it can edit a model that is not connected", urban.source)
   -- The Theme page with the choice of before.
   local prefs = { general = {}, dashboard = { theme_preflight = "user/urban" } }
   local page = assert(loadScript(CORE .. "app/pages/settings/dashboard/theme/page.lua"))()
@@ -493,7 +495,8 @@ if selfTest then
     { "list", "the entry does not say so", LIB, "if not theme.installed then return theme.name end", "if true then return theme.name end" },
     { "list", "a copy put in the shipped one's place", LIB, "if shipped and M.canonicalPath(theme.path) == shipped.path then", "if shipped then" },
     { "list", "the shipped one's settings page", LIB, 'source == "system" and installedInPlace(wanted) and USER_THEMES_LOAD_PATH or src.load', "src.load" },
-    { "list", "listed by the path its files have", LIB, 'theme.id, theme.source, theme.path, theme.installed = shipped.id, "system", shipped.path, true', 'theme.id, theme.installed = shipped.id, true' },
+    { "list", "listed by the path its files have", LIB, 'theme.id, theme.path, theme.installed = shipped.id, shipped.path, true', 'theme.id, theme.installed = shipped.id, true' },
+    { "list", "taken for the suite's own code", LIB, 'theme.id, theme.path, theme.installed = shipped.id, shipped.path, true', 'theme.id, theme.path, theme.installed, theme.source = shipped.id, shipped.path, true, "system"' },
   }
   quiet = true
   for _, group in pairs(GROUPS) do group() end
