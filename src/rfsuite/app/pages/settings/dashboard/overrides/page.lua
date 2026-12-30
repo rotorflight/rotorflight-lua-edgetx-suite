@@ -440,7 +440,8 @@ local function installedTheme(path)
     for i = #ui.themes, 1, -1 do byPath[ui.themes[i].path] = ui.themes[i] end
     ui.themesByPath, ui.themesIndexed = byPath, ui.themes
   end
-  return ui.themesByPath[path]
+  -- One chosen as "user/urban", before the installed one took the shipped one's place, is listed by that one's path.
+  return ui.themesByPath[path] or ui.themesByPath[DashboardLib.canonicalPath(path)]
 end
 
 -- What the list says about a model, in one short phrase.

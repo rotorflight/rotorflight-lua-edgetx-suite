@@ -3616,7 +3616,7 @@ local function loadThemeInit(themePath)
       Log.emitf("rfsuite.widget.theme", utils.themeFailRepeat and "debug" or "warn", "%s/init.lua did not load: %s",
         tostring(folder), tostring(initTable))
     end
-    return nil, base, folder
+    return nil, base, folder, not ok and isCpuLimitError(initTable)
   end
   return initTable, base, folder
 end
@@ -3705,9 +3705,11 @@ end
 -- `utils.themeStopped` says behind it that the radio's instruction limit met the phase module, which is then not a broken one:
 -- reloadActiveTheme asks for it again on a later tick. Not here, since behind a stop the call runs on without a limit, and a
 -- file of the pilot's may not end. Not for init.lua, which full screen reads as well: one without an end would run oftener there.
-local function loadThemeModuleForState(themePath, flightMode)
+-- For the init.lua of an installed theme that stands in the place of a shipped one it does, as the place goes back behind the
+-- last try and nobody reads that file then. `again`: a stopped file is asked for once more, so the place is kept.
+local function loadThemeModuleForState(themePath, flightMode, again)
   utils.themeStopped = nil
-  local initTable, base, folder = loadThemeInit(themePath)
+  local initTable, base, folder, initStopped = loadThemeInit(themePath)
   local stateKey = themeStateKey(initTable, flightMode)
 
   local stateScript = nil
@@ -3726,6 +3728,7 @@ local function loadThemeModuleForState(themePath, flightMode)
   -- cannot be read or was stopped has no other file of it run: it has nothing to say which, and a stop has spent the limit.
   local inPlace = base == USER_THEME_BASE and parseThemePath(themePath) == "system"
   local chunk, loadError = nil, "init.lua"
+  if inPlace and initStopped then utils.themeStopped = true end
   if initTable or not inPlace then chunk, loadError = loadScript(scriptPath, themeLoadMode(base)) end
   if chunk then
     local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/")
@@ -3741,9 +3744,8 @@ local function loadThemeModuleForState(themePath, flightMode)
     loadError = ok and "not a theme module" or theme
     utils.themeStopped = not ok and isCpuLimitError(theme)
   end
-  if inPlace then
+  if inPlace and not (again and utils.themeStopped) then
     utils.themeApi.giveUp(folder)
-    utils.placesGiven = (utils.placesGiven or 0) + 1
     if Log and type(Log.emitf) == "function" then
       Log.emitf("rfsuite.widget.theme", "warn", "the installed theme %s did not load, the shipped one stands in its place: %s", folder,
         tostring(loadError))
@@ -4199,7 +4201,7 @@ end
 --- frame is the right one, and from then on by the wrapper. A zone view's module is loaded when
 --- it is first shown, through the theme loader; one that does not load is not asked for again.
 zoneViewFor = function(self)
-  if self._zoneViewsPath ~= self.themePath or self._zoneViewsGiven ~= utils.placesGiven then
+  if self._zoneViewsPath ~= self.themePath or self._zoneViewsGiven ~= _G.rfsuite.placesGiven then
     local initTable, base, folder = loadThemeInit(self.themePath)
     local list = themeViewList(initTable, base, folder, "zone")
     if list ~= nil and #list == 0 then list = nil end
@@ -4211,7 +4213,7 @@ zoneViewFor = function(self)
     self._zoneViewKey = nil
     if list ~= nil then installZoneViewRefresh(self) end
     -- Behind all of it: a call that is stopped on the way has the next one do it again.
-    self._zoneViewsPath, self._zoneViewsGiven = self.themePath, utils.placesGiven
+    self._zoneViewsPath, self._zoneViewsGiven = self.themePath, _G.rfsuite.placesGiven
     if list == nil then return nil end
     self._zoneView = pickZoneView(self)
   end
@@ -5636,7 +5638,7 @@ function Runtime.new(zone, options)
     -- A theme is not to meet a loss that has ended under the one before.
     if self._lostLinkOver then utils.dropLostPage(self) end
     local module, stateKey
-    module, stateKey, declares = loadThemeModuleForState(selectedTheme, self.flightMode)
+    module, stateKey, declares = loadThemeModuleForState(selectedTheme, self.flightMode, switching and (self._themeLoadTries or 3) < 3)
     -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
@@ -6192,7 +6194,7 @@ function Runtime.new(zone, options)
     -- An installed theme has given its place back to the shipped one, on whichever dashboard (loadThemeModuleForState): each of
     -- them takes it on a tick of its own. One that still shows the installed one loads the theme anew, as a change of folder;
     -- the others let go of its files.
-    if utils.placesGiven ~= self._placesGiven then
+    if _G.rfsuite.placesGiven ~= self._placesGiven then
       if self._themeBase == USER_THEME_BASE and self.themePath and utils.themePlace(self.themePath) == SYSTEM_THEME_BASE then
         self._themeFolder, self._themeFolderPath = false, nil
         self._themeReloadPending = self._themeReloadPending or "preferences"
@@ -6200,7 +6202,7 @@ function Runtime.new(zone, options)
         if self.themePath then self._themeFolder = themeFolderKey(self.themePath) end
         releaseUnusedThemes(self)
       end
-      self._placesGiven = utils.placesGiven
+      self._placesGiven = _G.rfsuite.placesGiven
     end
     local wantReload = self._themeReloadPending ~= nil
       or selectedTheme ~= self.themePath

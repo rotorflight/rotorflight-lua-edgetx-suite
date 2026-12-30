@@ -38,7 +38,8 @@ leaves `installed.json` in the folder; that together with `init.lua` is the sign
 `installed`), and the suite does not read what is in it. A folder without that file is a pilot's own theme, `user/urban`, with
 settings of its own, also where it is a copy of ours put on by hand. The files are read from their source and run like those
 of any theme in the user folder. An installed theme that does not load gives its place back to the shipped one until the radio
-is started again, with a line in the log. In the theme's own files `suite.path` is `system/urban` and `suite.dir` the user folder.
+is started again, with a line in the log; one whose file is stopped at the instruction limit is asked for three times first,
+as any theme of the user folder is, and at the start of a flight once. In the theme's own files `suite.path` is `system/urban` and `suite.dir` the user folder.
 
 The scan (`app/pages/settings/dashboard/lib.lua`, `scanThemes`) takes every entry of the
 folder that is not `.` or `..` and whose name does not end in a dotted extension, loads

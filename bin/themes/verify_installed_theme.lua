@@ -110,7 +110,8 @@ local function shows(text) return string.find(texts(), text, 1, true) ~= nil end
 local function newWidget(dashboard)
   for k, v in pairs(GROUND) do Stubs.sensors[k] = v end
   _G.rfsuite.require("tasks/msp/runtime.lua").isFblConnected = function() return true end
-  local w = _G.rfsuite.require("widgets/dashboard/runtime.lua").new({ x = 0, y = 0, w = 800, h = 458 }, {})
+  -- A copy of the dashboard's file for each widget, as src/widgets/rfsuite/app.lua runs it.
+  local w = assert(loadScript(CORE .. "widgets/dashboard/runtime.lua"))().new({ x = 0, y = 0, w = 800, h = 458 }, {})
   w.preferences = w.preferences or {}
   dashboard.standby_intro_seen = true
   w.preferences.dashboard = dashboard
@@ -240,6 +241,25 @@ local function dashboardChecks()
       "an init.lua that " .. label .. ": the shipped one, and no other file is run", tostring(_G.ranWidget) .. " " .. tostring(w._themeShown))
   end
 
+  -- A file that is stopped is asked for again, three times in all and each time in a call of its own, before the place goes back.
+  for _, file in ipairs({ "ground.lua", "init.lua" }) do
+    for stops, stays in pairs({ [2] = true, [3] = false }) do
+      newWorld(true, with({ ["urban/" .. file] = "_G.ran = _G.ran + 1 if _G.ran <= " .. stops .. ' then error("CPU limit", 0) end ' .. INSTALLED["urban/" .. file] }))
+      _G.rfsuite.isCpuLimitError = function(err) return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil end
+      _G.ran = 0
+      w = newWidget(chosen())
+      local most = 0
+      for _ = 1, 400 do
+        local before = _G.ran
+        pass(w)
+        most = math.max(most, _G.ran <= 3 and _G.ran - before or 0)
+      end
+      settle(w, "preflight")
+      check(shows("INSTALLED ground") == stays and w._themeShown == "system/urban" and most == 1 and (stays or _G.ran == 3),
+        file .. " stopped " .. stops .. " times: " .. (stays and "the installed one stands" or "the shipped one"), most .. " " .. _G.ran .. " " .. tostring(w._themeShown))
+    end
+  end
+
   -- A stop while the card is asked for the flight's theme, chosen by a saved setting: the next call asks.
   newWorld(true, INSTALLED)
   _G.rfsuite.isCpuLimitError = function(err) return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil end
@@ -267,7 +287,8 @@ local function dashboardChecks()
   w = newWidget(chosen())
   for _ = 1, 1200 do pass(w) if w._themeSourcesPending then break end end
   check(w._themeSourcesPending ~= nil, "control: the second half of the load waits")
-  _G.rfsuite.require("widgets/dashboard/theme_api.lua").giveUp("urban")
+  -- Not counted, as where the other dashboard gives the place back behind this one's look at the count.
+  _G.rfsuite.installedThemes.urban = "gone"
   local most = 0
   _G.stopping = true
   for _ = 1, 10 do _G.ran = 0 pcall(pass, w) most = math.max(most, _G.ran) end
@@ -344,6 +365,26 @@ local function listChecks()
   check(Lib.getThemeByPath(themes, "user/urban") == urban, "a choice of the entry it was before finds it")
   local use = Lib.themesInUse({ theme_preflight = "user/urban" }, {})
   check(#use == 1 and use[1].path == "system/urban", "the page of a model lists it by that path", use[1].path)
+  -- The list of the models, which has an index of its own.
+  local seen, status, state = {}, nil, nil
+  local function look(fn)
+    if seen[fn] then return end
+    seen[fn] = true
+    for i = 1, 250 do
+      local name, value = debug.getupvalue(fn, i)
+      if not name then break end
+      if name == "statusText" then status = value elseif name == "ui" then state = value
+      -- Both are the page's own from its first pass on.
+      elseif name == "DashboardLib" and value == nil then debug.setupvalue(fn, i, Lib)
+      elseif name == "t" and value == nil then debug.setupvalue(fn, i, function(_, _, fallback) return fallback end) end
+      if type(value) == "function" then look(value) end
+    end
+  end
+  for _, fn in pairs(assert(loadScript(CORE .. "app/pages/settings/dashboard/overrides/page.lua"))()) do if type(fn) == "function" then look(fn) end end
+  state.themes = themes
+  local function says(path) return status(nil, { ownOn = true, modelTheme = path }) end
+  check(string.find(says("user/urban"), "Urban", 1, true) ~= nil and string.find(says("user/gone"), "missing", 1, true) ~= nil,
+    "the list of the models does not call it missing", says("user/urban") .. " / " .. says("user/gone"))
   -- The Theme page with the choice of before.
   local prefs = { general = {}, dashboard = { theme_preflight = "user/urban" } }
   local page = assert(loadScript(CORE .. "app/pages/settings/dashboard/theme/page.lua"))()
@@ -377,10 +418,12 @@ if selfTest then
     { "dashboard", "a half installed one taken", API, ' and there(folder .. "init.lua")', "" },
     { "dashboard", "asked at each load", API, "if known[name] == nil then", "if true then" },
     { "dashboard", "the theme told the user path", API, '(user and not M.stands(name) and "user/" or "system/")', '(user and "user/" or "system/")' },
-    { "dashboard", "a theme that does not load leaves Default", RUNTIME, "  if inPlace then\n", "  if false then\n" },
-    { "dashboard", "its files kept behind that", RUNTIME, "if utils.placesGiven ~= self._placesGiven then", "if false then" },
+    { "dashboard", "a theme that does not load leaves Default", RUNTIME, "  if inPlace and not (again and utils.themeStopped) then\n", "  if false then\n" },
+    { "dashboard", "the place given back at the first stop", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace then" },
+    { "dashboard", "a stopped init.lua taken for a broken one", RUNTIME, "if inPlace and initStopped then", "if false then" },
+    { "dashboard", "its files kept behind that", RUNTIME, "if _G.rfsuite.placesGiven ~= self._placesGiven then", "if false then" },
     { "dashboard", "the other dashboard left with it", RUNTIME, 'self._themeReloadPending = self._themeReloadPending or "preferences"\n      else', "else" },
-    { "dashboard", "the view in the widget kept", RUNTIME, " or self._zoneViewsGiven ~= utils.placesGiven then", " then" },
+    { "dashboard", "the view in the widget kept", RUNTIME, " or self._zoneViewsGiven ~= _G.rfsuite.placesGiven then", " then" },
     { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not inPlace then", "if true then" },
     { "dashboard", "noted as asked ahead of the asking", RUNTIME, "      for _, from in ipairs({ dashboard, modelDashboard }) do", "      themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard\n      for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "run by the theme's place and not by where it came from", RUNTIME, "local run = self._themeBase == SYSTEM_THEME_BASE", "local run = utils.themePlace(self._themeShown) == SYSTEM_THEME_BASE" },
@@ -390,6 +433,8 @@ if selfTest then
     { "list", "the Theme page by the old path", "app/pages/settings/dashboard/theme/page.lua", "isSelection(src.theme_preflight) and DashboardLib.canonicalPath(src.theme_preflight)", "isSelection(src.theme_preflight) and src.theme_preflight" },
     { "dashboard", "the entry of before sent back to the broken one", API, ' or _G.rfsuite.installedThemes[name] == "gone"', "" },
     { "dashboard", "the entry of before left alone", RUNTIME, "    chosen = ThemeApi.canonical(chosen)\n", "" },
+    { "dashboard", "the place given back untold", API, "  _G.rfsuite.placesGiven = (_G.rfsuite.placesGiven or 0) + 1\n", "" },
+    { "list", "the model called without a theme", "app/pages/settings/dashboard/overrides/page.lua", " or ui.themesByPath[DashboardLib.canonicalPath(path)]", "" },
     { "list", "the entry of before not found", LIB, "  if other ~= wanted then return M.getThemeByPath(themes, other) end\n", "" },
     { "list", "listed beside the shipped one", LIB, "if shipped and installedInPlace(theme.folder) then", "if false then" },
     { "list", "the entry does not say so", LIB, "if not theme.installed then return theme.name end", "if true then return theme.name end" },

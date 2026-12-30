@@ -69,10 +69,12 @@ function M.canonical(path)
   return name and (M.stands(name) or _G.rfsuite.installedThemes[name] == "gone") and "system/" .. name or path
 end
 
---- The installed theme `name` cannot be run: the shipped one stands in its place for as long as the radio is on.
+--- The installed theme `name` cannot be run: the shipped one stands in its place for as long as the radio is on. Counted, for
+--- each dashboard to see it: every one of them runs a copy of runtime.lua of its own.
 function M.giveUp(name)
   M.installed(name)
   _G.rfsuite.installedThemes[name] = "gone"
+  _G.rfsuite.placesGiven = (_G.rfsuite.placesGiven or 0) + 1
 end
 
 -- The levels a theme may log at, true for those the log keeps at every setting. The log's list holds 60 lines, so a theme
