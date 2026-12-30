@@ -1,1 +1,0 @@
-- **Loading the default telemetry sensors while the link is away for a moment no longer leaves out the two status channels on MSP API 12.10 (`setup/telemetry`)**

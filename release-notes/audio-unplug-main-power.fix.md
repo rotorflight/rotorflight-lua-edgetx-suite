@@ -1,1 +1,0 @@
-- **With Main Power Lost on, an unplugged pack is announced as Main power lost first, not as Low voltage and Battery empty (`settings/audio/events`)** (#1278)

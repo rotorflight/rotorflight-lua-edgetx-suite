@@ -68,7 +68,11 @@ end
 --- The host chooses the storage scope; the theme supplies only its page's values.
 function M.save(dashboard, ctx, path, ui, values, options)
   local modelScope = type(dashboard.getEditScope) == "function" and dashboard.getEditScope() == "model"
+  local Common = (_G.rfsuite.require or function(path)
+    return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
+  end)("app/pages/settings/common.lua")
   local modelOk, modelErr, modelSaved = true, nil, false
+  local undo
   if modelScope then
     local recovered, reason, fresh = EditTarget.recoverChanges(ui.modelReadFor, ui.themeAttempt)
     if recovered then
@@ -98,12 +102,10 @@ function M.save(dashboard, ctx, path, ui, values, options)
       modelOk, modelErr = false, reason
     end
   else
+    undo = Common.radioUndo(ctx.preferences, "dashboard")
     dashboard.setThemeConfig(ctx.preferences, path, values, nil, options, ui.themeDefaults)
   end
-  local Common = (_G.rfsuite.require or function(path)
-    return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
-  end)("app/pages/settings/common.lua")
-  Common.saveRadio(ctx, ui, nil, nil, nil, { modelOk = modelOk, modelErr = modelErr, modelSaved = modelSaved,
+  Common.saveRadio(ctx, ui, nil, nil, nil, { modelOk = modelOk, modelErr = modelErr, modelSaved = modelSaved, undo = undo,
     onSaved = function() if ui.voltageEdited ~= nil then ui.voltageEdited = false end end })
   return true
 end

@@ -278,7 +278,7 @@ function L.menuControl(nodes, ctx, x, y, h)
   local boxH = math.max(8, h - 2)
   local boxW = boxH
   local bx, by = x, y + 1
-  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openView:menu") end)
+  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openView:menu") end).name = "wide"
   local x1, y1 = bx + boxW - 1, by + boxH - 1
   local edges = {
     { { bx, by }, { x1, by } }, { { bx, y1 }, { x1, y1 } },
@@ -341,7 +341,7 @@ function L.toolControl(nodes, state, ctx, x, y, h)
   local boxH = math.max(8, h - 2)
   local boxW = boxH
   local bx, by = x, y + 1
-  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openTool") end)
+  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openTool") end).name = "wide"
   local x1, y1 = bx + boxW - 1, by + boxH - 1
   local edges = {
     { { bx, by }, { x1, by } }, { { bx, y1 }, { x1, y1 } },

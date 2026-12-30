@@ -285,6 +285,14 @@ local function changed()
   S.revision = S.revision + 1
 end
 
+-- The notice has been read, or a new run takes its place: a save that arming has cut is not told on the dashboard any more, nor
+-- is one of the page that `pageId` saves anew.
+local function dropOutcome(pageId)
+  local cut = S.cutByArm and S.cutByArm.result
+  if cut and (S.outcome and cut == S.outcome.result or pageId and cut.pageId == pageId) then S.cutByArm = nil end
+  S.outcome = nil
+end
+
 local function stepExpired(run, now)
   if run.desc.strictStepDeadline then return now >= run.phaseStart.at + STEP_TIMEOUT_SECONDS end
   return now - run.phaseStart.at > STEP_TIMEOUT_SECONDS
@@ -399,9 +407,26 @@ local function wentOut(msg)
   return msg ~= nil and (msg.__sentAt ~= nil or msg.__sendStarted == true)
 end
 
+-- Has the model's arming ended this save? It empties the queue as a lost link does. The runtime has noted the arm by then, and where
+-- the open tool was first, that one has (noteArmed). The sensor is not asked here: a reading taken between theirs is kept for a
+-- while, and they would see the arm later. A save that is stored and only waits for the restarted flight controller is not cut any more.
+local function endedByArm(run)
+  if run.background or run.applyOnly or run.restart then return false end
+  local _, mspState = getQueue()
+  if not run.armed and not (mspState and mspState.lastArmed == true) then return false end
+  local phase = run.phase
+  return not run.saved or run.reboot == true and (phase == PHASE.COMMIT or phase == PHASE.PREFLIGHT or phase == PHASE.REBOOT)
+end
+
 local settle
 local function finish(status, extra)
   if not S.run or S.run.result then return end
+  -- Asked at the first word only: a release still owed ends the run later, and the model can be armed or disarmed by then.
+  -- The no goes first: stopped in the question every time, the save ends all the same.
+  if S.run.cutByArm == nil then
+    S.run.cutByArm = false
+    S.run.cutByArm = endedByArm(S.run)
+  end
   -- Something of this run has to be taken back first (driveRelease). What it has come to is kept, and the first word counts.
   if S.run.release then
     if not S.run.verdict then
@@ -490,6 +515,9 @@ settle = function()
     S.owedRestart = { result = result, armed = armedChanges(), at = run.savedAt }
   end
   S.run = nil
+  -- The outcome waits for the tool, or for its page: the dashboard tells the pilot behind the disarm (widgets/dashboard/cells_notice.lua).
+  -- Behind the callback, since a page can take the notice down in there for words of its own, and the tool be closing over them.
+  if run.cutByArm then S.cutByArm = { result = result } end
   -- The notice is written above; the redraw it asks for comes after the run is let go, as the log line does.
   changed()
   -- info rather than debug: whether a save reached the board is not a detail, and this is the
@@ -1617,7 +1645,7 @@ function M.start(desc, mode, evidence, waited)
   }
   if not background then
     S.pending[desc.pageId or ""] = nil
-    S.outcome = nil
+    dropOutcome(desc.pageId)
   end
   changed()
 
@@ -1797,7 +1825,7 @@ local function restartBoard(result, why)
     mcuId = result.mcuId,
     link = result.link,
   }
-  S.outcome = nil
+  dropOutcome()
   changed()
   logf("info", "restart after %s page=%s", why, tostring(pageId))
   startReboot()
@@ -2029,7 +2057,7 @@ end
 
 function M.dismiss()
   if S.outcome then
-    S.outcome = nil
+    dropOutcome()
     changed()
     return true
   end
@@ -2060,13 +2088,22 @@ function M.dismissWhenStored()
   return true
 end
 
+--- The tool has read the model as armed and empties the queue next: what that ends, the arming has ended.
+function M.noteArmed()
+  if S.run then S.run.armed = true end
+end
+
 --- The tool goes, and a save it was asked for has not reached its first write (`pressed`: not even this pipeline). It needs
--- the page and ends here; the notice says so when the tool is opened again.
-function M.endUnsent(pressed)
+-- the page and ends here; the notice says so when the tool is opened again. `armed`: it is the model's arming that ends it.
+function M.endUnsent(pressed, armed)
   if S.run and S.run.confirm then
+    S.run.cutByArm = armed == true
     finish("failed", { reason = "page_changed" })
   elseif pressed and not S.outcome then
-    S.outcome = { status = "failed", result = { status = "failed", saved = false, reason = "page_changed" } }
+    ensureDeps() -- this instance need not have run a save yet, and the id is asked through them
+    local result = { status = "failed", saved = false, reason = "page_changed", mcuId = boardId() }
+    if armed then S.cutByArm = { result = result } end
+    S.outcome = { status = "failed", result = result }
     changed()
   end
 end
@@ -2181,7 +2218,7 @@ function M.reset()
   S.run = nil
   S.owedClear, S.owedRestart = nil, nil
   S.pending = {}
-  S.outcome = nil
+  S.outcome, S.cutByArm = nil, nil
   changed()
 end
 

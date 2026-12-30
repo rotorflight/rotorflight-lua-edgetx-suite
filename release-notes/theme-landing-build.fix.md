@@ -1,0 +1,1 @@
+- **The dashboard is less likely to stop at the landing after a lost link, with a theme that draws itself (`widgets/dashboard`)**

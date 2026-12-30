@@ -1,1 +1,0 @@
-- **FBL Status no longer says *OK* for arming flags it could not read, and no longer shows the figures of an earlier visit or another flight controller (`tools/diagnostics/fblstatus`)**

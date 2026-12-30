@@ -1,1 +1,0 @@
-- **After a link loss in flight, the landing shows the flight's summary again, not the pre-flight page (`widgets/dashboard`)** (#1354)

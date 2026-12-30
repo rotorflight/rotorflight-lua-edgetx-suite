@@ -18,9 +18,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 JSON_DIR = os.path.join(HERE, "json")
 
 
+def refuse_twice(pairs):
+    """A key named twice in one entry, often two entries run into one: json.load would drop the first."""
+    entry = dict(pairs)
+    if len(entry) != len(pairs):
+        files = " and ".join(str(value) for key, value in pairs if key == "file")
+        raise ValueError("an entry names a key twice, often two entries run into one that need braces of their own: %s"
+                         % files)
+    return entry
+
+
 def load(path):
     with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+        return json.load(f, object_pairs_hook=refuse_twice)
 
 
 def save(path, data):

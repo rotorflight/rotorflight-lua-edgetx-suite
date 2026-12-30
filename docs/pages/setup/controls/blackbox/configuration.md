@@ -42,4 +42,4 @@ The grace period and flash erase fields are enabled on supported firmware. Flash
 - [Blackbox Status](status.md)
 - [Saving configuration](../../../../reference/saving.md)
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*

@@ -62,4 +62,4 @@ Every row has a `?` beside its switch with the same explanation.
 
 - [Rotorflight Blackbox](https://doc.rotorflight.org/)
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*

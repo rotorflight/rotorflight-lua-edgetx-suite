@@ -152,6 +152,7 @@ local function releaseStandby(self, reason)
     self.built = false
     self.renderKey = nil
     self._treeKey = nil
+    self._wideButtons = nil
     if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
     self._treeKind = nil
   end
@@ -233,6 +234,35 @@ local ONCONNECT_STEP_TEXT = {
 }
 
 local utils = {}
+
+--- Takes the tree off the screen, and with it the list of its controls that answer a tap beside them. Every tree goes this
+--- way, or it could be pressed after it has gone; releaseStandby above does the same for itself.
+function utils.clear(self)
+  self._wideButtons = nil
+  lvgl.clear()
+end
+
+--- Puts the tree `nodes` on the screen in place of the one that stands. `from`: a tree of the full screen, whose buttons from
+--- that node on are readied for a finger (widgets/dashboard/button_touch.lua): each answers when it is held, and a control named
+--- `wide` a finger just beside it. Nil for a zone, which takes no touch, and for in-flight tuning, where a held control has a
+--- meaning of its own. The controls count once the tree stands: a build that raises leaves none. Answers when the old tree
+--- was gone, for the view's timing line.
+function utils.show(self, nodes, from)
+  local wide = nil
+  if from then
+    local Touch = requireModule("widgets/dashboard/button_touch.lua")
+    wide = Touch and Touch.ready(nodes, from) or nil
+  end
+  utils.clear(self)
+  local clearedAt = getTime and getTime() or 0
+  lvgl.build(nodes)
+  if wide then wide.pass, wide.nodes, self._touchDue = self._shmPass, nodes, true end
+  self._wideButtons = wide
+  if from and self._traceOn then
+    Log.emitf("rfsuite.widget.view", "trace", "screen of %d nodes stands, %d controls take a tap beside them", #nodes, wide and #wide or 0)
+  end
+  return clearedAt
+end
 
 local function isTruthy(value)
   return value == true or value == 1 or value == "1" or value == "true"
@@ -1338,8 +1368,7 @@ local function splashJobStep(self)
       Controls.appendTool(splash, self, colors.raised, colors.text)
     end
   end
-  lvgl.clear()
-  lvgl.build(splash)
+  utils.show(self, splash, self._job and self._job.fullscreenSplash and 1 or nil)
   self.built = true
   -- What the reactive sweep walks from the next pass on. Kept up to date here as well as
   -- at the scene build below, so the usage line never reports a count belonging to a
@@ -1521,8 +1550,7 @@ local function standbyJobStep(self)
       end
     end
     self._treeKind, self._treeKey = nil, nil
-    lvgl.clear()
-    lvgl.build(children)
+    utils.show(self, children, self._standbyFullscreen == true and 1 or nil)
     self._standbyCache.elrsWidths = job.elrsWidths
     self._standbyCache.elrsActiveWidths = job.elrsWidths
     if job.intro and not self._standbyIntroShown then
@@ -1684,8 +1712,7 @@ local function sceneJobStep(self)
   -- GEMINI.md asks for an explicit collect after large I/O or JSON work; a repaint is
   -- neither.
   if job.swap then
-    lvgl.clear()
-    lvgl.build(job.build.nodes)
+    utils.show(self, job.build.nodes, job.controlsFrom)
     self.built = true
     self._lastChildCount = #job.build.nodes
     logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #job.build.nodes)
@@ -1720,8 +1747,7 @@ local function sceneJobStep(self)
       local nodes = {}
       local ok, err = pcall(zoneView.build, nodes, self.zone, self.state)
       if ok then
-        lvgl.clear()
-        lvgl.build(nodes)
+        utils.show(self, nodes)
         self.built = true
         self._lastChildCount = #nodes
         return true
@@ -1736,8 +1762,7 @@ local function sceneJobStep(self)
     -- what it does not render.
     local children = self.theme.build(self.zone, self.state)
     checkNodeList(self, children)
-    lvgl.clear()
-    lvgl.build(children)
+    utils.show(self, children)
     self.built = true
     self._lastChildCount = #children
     logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #children)
@@ -1751,8 +1776,7 @@ local function sceneJobStep(self)
 
   -- Neither free-form nor declarative: hand LVGL an empty scene, exactly as the
   -- single-step build did.
-  lvgl.clear()
-  lvgl.build({})
+  utils.show(self, {})
   self.built = true
   self._lastChildCount = 0
   logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), 0)
@@ -1834,9 +1858,7 @@ local function viewJobStep(self)
     view.build(children, self)
   end
   local madeAt = timed and getTime() or nil
-  lvgl.clear()
-  local clearedAt = timed and getTime() or nil
-  lvgl.build(children)
+  local clearedAt = utils.show(self, children, 1)
   if timed then
     Log.emit("rfsuite.widget", string.format("view %s built: %d ms in Lua, %d ms clearing, %d ms building",
       tostring(entry.id), (madeAt - startedAt) * 10, (clearedAt - madeAt) * 10, (getTime() - clearedAt) * 10), "trace")
@@ -1848,15 +1870,6 @@ local function viewJobStep(self)
   -- first opening.
   self.renderKey = Views.viewKey(self, entry, entry.id)
   return true
-end
-
--- Whether this job pass builds a theme's view whose file is in memory. Such a build has the pass to itself: the queue's turn
--- waits for the next one, since an answer of the board can cost thousands of instructions to take in.
-local function buildsThemeView(self)
-  if self._job.step ~= viewJobStep then return false end
-  local Views = viewsModule()
-  local entry = Views and Views.find(self, self._job.kind) or nil
-  return entry ~= nil and entry.load ~= nil and entry.loaded ~= nil
 end
 
 -- What the derived snapshot resolves while a fullscreen view stands whose module names readings of
@@ -1940,6 +1953,7 @@ local function fsThemeJobStep(self)
     -- The info bar with the controls in it, for a declarative theme; the controls alone where the
     -- bar cannot be drawn. Kept inside this step: the chunk is at its limit of top-level locals.
     local Controls = requireModule("widgets/dashboard/fullscreen_controls.lua")
+    local tiles = #job.build.nodes
     if type(Controls) == "table" and type(Controls.appendThemeBar) == "function" then
       Controls.appendThemeBar(job.build.nodes, self, job.build, self.dashboardEngine)
       -- What the widget's refresh takes the bar's readings with while the bar is up.
@@ -1947,6 +1961,8 @@ local function fsThemeJobStep(self)
     else
       appendFullscreenControls(self, job.build.nodes)
     end
+    -- The tiles take no press; the controls stand behind them.
+    job.controlsFrom = tiles + 1
     return sceneJobStep(self)
   end
   if job.build then return sceneJobStep(self) end
@@ -1965,8 +1981,7 @@ local function fsThemeJobStep(self)
       children = nodes
       appendFullscreenControls(self, children)
     end
-    lvgl.clear()
-    lvgl.build(children)
+    utils.show(self, children, 1)
     self.built = true
     self._lastChildCount = #children
     logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #children)
@@ -1986,12 +2001,26 @@ local function fsThemeJobStep(self)
 
   local empty = {}
   appendFullscreenControls(self, empty)
-  lvgl.clear()
-  lvgl.build(empty)
+  utils.show(self, empty, 1)
   self.built = true
   self._lastChildCount = #empty
   logGv("LVGL BUILD SUCCESS: themePath=%s, #children=%d", tostring(self.themePath), #empty)
   return true
+end
+
+-- Whether this job pass builds a theme's view whose file is in memory, or the whole scene of a theme that draws itself, in the
+-- zone or in full screen. Such a build has the pass to itself: the queue's turn waits for the next logic tick, since an answer of
+-- the board can cost thousands of instructions to take in. A theme made of boxes is built over several passes and keeps its turns.
+-- Asked by the step and not by the job's name: a theme may call a view of its own `scene`.
+local function buildsThemeView(self)
+  local step = self._job.step
+  if step == sceneJobStep or step == fsThemeJobStep then
+    return self.theme ~= nil and type(self.theme.build) == "function"
+  end
+  if step ~= viewJobStep then return false end
+  local Views = viewsModule()
+  local entry = Views and Views.find(self, self._job.kind) or nil
+  return entry ~= nil and entry.load ~= nil and entry.loaded ~= nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -2174,8 +2203,7 @@ local function tuningFullscreenJobStep(self)
   local children = {}
   screen.buildFullscreen(children, self)
   releaseInflightHold(self)
-  lvgl.clear()
-  lvgl.build(children)
+  utils.show(self, children)
   screen.ready(self)
   self.built = true
   self._lastChildCount = #children
@@ -2202,8 +2230,7 @@ local function failedJobStep(self)
     end
   end
   releaseInflightHold(self)
-  lvgl.clear()
-  lvgl.build(splash)
+  utils.show(self, splash, self._job and self._job.fullscreenSplash and 1 or nil)
   self.built = true
   self._lastChildCount = #splash
   return true
@@ -2228,8 +2255,7 @@ local function failedLabelJobStep(self)
       color = COLOR_THEME_PRIMARY2, font = MIDSIZE },
   }
   releaseInflightHold(self)
-  lvgl.clear()
-  lvgl.build(nodes)
+  utils.show(self, nodes)
   self.built = true
   self._lastChildCount = #nodes
   return true
@@ -2894,7 +2920,7 @@ end
 function utils.dropLostPage(self)
   local kind = self._treeKind
   if kind == nil or kind == "scene" or kind == "fs_theme" then
-    lvgl.clear()
+    utils.clear(self)
     self._treeKind, self._treeKey = nil, nil
     if self._job == nil then self.built, self.renderKey = false, nil end
   end
@@ -4220,11 +4246,9 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
     tostring(key), tostring(key and dashboard and dashboard[key]),
     tostring(chosen), tostring(reason))
 
-  themePathMemo.dashboard = dashboard
-  themePathMemo.modelPrefs = modelPrefs
-  themePathMemo.slotMode = slotMode
-  themePathMemo.chosen = chosen
-  themePathMemo.reason = reason
+  -- Question and answer in one assignment: a call stopped at the instruction limit between them would leave the last model's
+  -- theme standing as the answer for this one.
+  themePathMemo = { dashboard = dashboard, modelPrefs = modelPrefs, slotMode = slotMode, chosen = chosen, reason = reason }
 
   return chosen, reason
 end
@@ -4252,21 +4276,23 @@ end
 
 local function noteModelTheme(self, dashboard, modelPrefs)
   if themePrefs(modelPrefs) == nil then return end
-  if modelPrefs == self._modelThemePrefs and dashboard == self._modelThemeDashboard then return end
-  self._modelThemePrefs = modelPrefs
-  self._modelThemeDashboard = dashboard
+  local noted = self.modelTheme
+  if noted and modelPrefs == noted.prefs and dashboard == noted.dashboard then return end
   local chosen, reason = resolveThemePathForState(dashboard, modelPrefs, "postflight", self.dashboardLib)
   local kept = nil
   if type(reason) == "string" and string.sub(reason, 1, 6) == "model_" then kept = chosen end
-  if kept ~= self.modelTheme then
+  if kept ~= (noted and noted.theme) then
     logGv("model theme kept for the post-flight screen: %s", tostring(kept))
   end
-  self.modelTheme = kept
+  -- The theme and the settings it is drawn with, in one assignment: a call stopped before it is asked again by the next pass, and
+  -- one model's theme never stands beside another's settings.
+  self.modelTheme = { theme = kept, prefs = modelPrefs, dashboard = dashboard }
 end
 
 local function themePathFor(self, dashboard, modelPrefs, flightMode)
-  if themePrefs(modelPrefs) == nil and self.modelTheme and (flightMode == "postflight" or flightMode == "offline") then
-    return self.modelTheme
+  local noted = self.modelTheme
+  if themePrefs(modelPrefs) == nil and noted and noted.theme and (flightMode == "postflight" or flightMode == "offline") then
+    return noted.theme
   end
   return (resolveThemePathForState(dashboard, modelPrefs, flightMode, self.dashboardLib))
 end
@@ -4392,6 +4418,11 @@ local function modelDashboardMoved(self, modelPrefs)
   if same then return false end
   local copy = now and {} or nil
   if now then for key, value in pairs(now) do copy[key] = value end end
+  -- Said before the settings are noted as seen, and taken back where the reload stands noted or has begun: a call stopped in
+  -- between would otherwise have seen the change and drawn nothing of it. The table compared last goes first as well, or the one
+  -- from before, given again behind such a stop, would not be compared.
+  self._modelMoved = true
+  self.lastModelPreferences = false
   self.lastModelDashboard = copy
   return true
 end
@@ -5410,16 +5441,17 @@ function Runtime.new(zone, options)
   end
 
   local function reloadActiveTheme(self, staged)
-    -- A reload carried over from a telemetry read pass is answered by this one, whoever called
-    -- it. Cleared first, so a load that raises is retried by the same tests as it was before. So is
-    -- the second half of a staged load: this load replaces the module it was for.
-    self._themeReloadPending = nil
-    self._themeSourcesPending = nil
     -- Counted while the load runs and taken back where it ends. Left standing it says that this one was cut off on the way,
     -- and the next tick loads again: whatever the theme and its path say by then, they may belong to two different loads.
     -- Three times in a row at most, and only after a stop at the radio's instruction limit (performBackgroundWork).
     local tries = self._themeLoadTries or 0
     self._themeLoadTries, self._themeSourcesTries = (tries < 3 and tries or 0) + 1, nil
+    -- A reload carried over from a telemetry read pass is answered by this one, whoever called
+    -- it. Cleared before the load, so a load that raises is retried by the same tests as it was before, and behind the count,
+    -- so one that is stopped here still is. So is the second half of a staged load: this load replaces the module it was for.
+    self._themeReloadPending = nil
+    self._themeSourcesPending = nil
+    self._modelMoved = nil
     -- The wait for this link's UID read (see the pass below) holds for every caller, the
     -- constructor at the end of Runtime.new included: EdgeTX builds every dashboard again when it
     -- loads the screens' layout again -- a model selected, the screens edited -- and the link and
@@ -5450,7 +5482,7 @@ function Runtime.new(zone, options)
     -- The same model that supplies the offline theme supplies its settings. The memo is already
     -- retained by noteModelTheme and is cleared on reconnect; it never enters the new session.
     if themePrefs(modelPrefs) == nil and (self.flightMode == "postflight" or self.flightMode == "offline") then
-      modelPrefs = self._modelThemePrefs
+      modelPrefs = self.modelTheme and self.modelTheme.prefs
     end
     local nextConfig = {}
     if self.dashboardLib and self.dashboardLib.getThemeConfig then
@@ -5890,8 +5922,6 @@ function Runtime.new(zone, options)
       -- The post-flight theme kept for the model that flew before (noteModelTheme) belongs to that
       -- session; this one sets its own once its preferences arrive.
       self.modelTheme = nil
-      self._modelThemePrefs = nil
-      self._modelThemeDashboard = nil
       -- Clear the reference so the identity check fails on the next frame
       -- and the slow-path signature comparison is triggered.  Keep the
       -- signature itself so that an identical modelPrefs content (same model,
@@ -5944,6 +5974,9 @@ function Runtime.new(zone, options)
       self.state.packNotFull = nil
       self.state.cellsUnclear = nil
       self.state.cellsCounted = nil
+      -- A save that arming has cut, once it has been told (cells_notice.lua). One lost in the flight still waits for the disarm.
+      local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+      if saves and saves.cutByArm and saves.cutByArm.told then saves.cutByArm = nil end
       self.state.previousSessionFuel = self.state.fuel
       self.state.fuel = 0.0
       -- "link_lost" keeps the model's slot walk: the sensor table has not changed, and a walk two
@@ -6009,10 +6042,8 @@ function Runtime.new(zone, options)
     -- with the reactive-reference sweep the firmware runs after it. Compare the content the
     -- rebuild would read instead, and keep the identity test as the cheap path so the
     -- two are only compared when the table really was replaced.
-    local modelPrefsChanged = false
-    if modelPrefs ~= self.lastModelPreferences then
-      modelPrefsChanged = modelDashboardMoved(self, modelPrefs)
-    end
+    if modelPrefs ~= self.lastModelPreferences then modelDashboardMoved(self, modelPrefs) end
+    local modelPrefsChanged = self._modelMoved
     self.lastModelPreferences = modelPrefs
 
     if reloaded then
@@ -6020,6 +6051,7 @@ function Runtime.new(zone, options)
       -- to the next pass to prevent EdgeTX CPU limit faults. reloadPreferencesIfNeeded
       -- already invalidated self.theme = nil and self.built = false. The next pass
       -- will run reloadActiveTheme on a dedicated fresh instruction budget.
+      self._modelMoved = nil
       if type(_G) == "table" and _G.rfsuite and _G.rfsuite.session then
         _G.rfsuite.session.event_context = nil
       end
@@ -6122,6 +6154,7 @@ function Runtime.new(zone, options)
         -- `true` says that it has been carried off a read, which happens once. The first tick does not count as that.
         self._themeReloadPending = (readThisPass and not firstCall and self._themeReloadPending ~= true) or "preferences"
       end
+      self._modelMoved = nil
       -- As the reload itself would: a job already queued belongs to the theme being replaced. In
       -- a foreground pass none is (a job pass never reaches this function), but widget.background
       -- runs this work whatever is queued.
@@ -6222,6 +6255,7 @@ function Runtime.new(zone, options)
       -- Outside fullscreen there is no touch target that could be holding a step: a hold left by
       -- a fullscreen exit ends on this pass rather than on the next rebuild.
       cleanupInflight(self)
+      self._wideButtons = nil
       self._viewStack = nil
       self._cachedFullscreenKey = nil
       self._fullscreenBarControls = nil
@@ -6251,11 +6285,22 @@ function Runtime.new(zone, options)
       updateInflightRelease(self)
     end
 
+    -- A finger just beside a button named `wide`, and its press. As a press between two passes: this one is over then.
+    if (touchState ~= nil or self._touchDue) and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
+      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self, event, touchState)
+      if press then
+        press()
+        self._passEndAt = nowSeconds()
+        return
+      end
+    end
+
     -- The suite's tool, opened from a fullscreen control, runs in place of the whole pass until
     -- it is closed (widgets/dashboard/tool_host.lua). It drives the MSP runtime and the event
     -- runner itself, so nothing below may run beside it; once it is closed the next pass finds
     -- the scene dropped and builds it again.
     if self._toolHost ~= nil then
+      self._wideButtons = nil
       releaseStandby(self, "tool_open")
       self._passWork = "tool"
       local ToolHost = toolHostModule()
@@ -6344,8 +6389,8 @@ function Runtime.new(zone, options)
     -- from, so a fallback phase does not rebuild the scene it is already showing.
     self.state.themePhase = self.themeStateKey or self.flightMode
 
-    -- JOB pass: serve the link with the minimal queue quantum, then run one job step. The build of a theme's view does without
-    -- the first (buildsThemeView).
+    -- JOB pass: serve the link with the minimal queue quantum, then run one job step. The build of a theme's view, and of the
+    -- scene of a theme that draws itself, does without the first (buildsThemeView).
     -- pump() is the queue half of tick() and nothing else, so in-flight MSP transfers
     -- keep moving while the build occupies the pass.
     --
@@ -6387,7 +6432,8 @@ function Runtime.new(zone, options)
       -- pass.
       self._passWork = self._job.kind
 
-      if MspRuntime and type(MspRuntime.pump) == "function" and not buildsThemeView(self) then
+      local alone = buildsThemeView(self)
+      if not alone and MspRuntime and type(MspRuntime.pump) == "function" then
         if type(_G) == "table" then
           _G.rfsuite = _G.rfsuite or {}
           _G.rfsuite.session = _G.rfsuite.session or {}
@@ -6417,7 +6463,8 @@ function Runtime.new(zone, options)
       if job.passes == 1 and self._shmOn then
         job.luaAtStart = utils.luaKb(self)
         if self._traceOn then
-          Log.emitf("rfsuite.widget.job", "trace", "%s started, lua %d kB", tostring(jobKind), job.luaAtStart)
+          Log.emitf("rfsuite.widget.job", "trace", "%s started, lua %d kB%s", tostring(jobKind), job.luaAtStart,
+            alone and ", no turn of the MSP queue beside it" or "")
         end
       end
       local stepOk, stepDone = pcall(job.step, self)
@@ -6653,6 +6700,8 @@ function Runtime.new(zone, options)
       and not explicitView and not tuningMode
       -- At full screen the theme's page is there only where the theme draws that itself.
       and not ((event == nil or self._viewBase ~= nil) and utils.showsLostLink(self)) then
+      -- It draws nothing with sources, so what the view before it named is not read on.
+      self._snapshotSources = nil
       -- Full screen and the zone are two splashes, because only the first carries the tool control.
       local fullscreenSplash = event ~= nil
       local useStandby = standbyRenderActive
@@ -6923,13 +6972,18 @@ function Runtime.new(zone, options)
       if jobKind ~= "fs_theme" then self._fullscreenBarControls = nil end
     end
 
-    -- The cell count in use, or the notice that it is unclear, over the scene once that is up.
-    if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil)
+    -- A save that arming has cut, the cell count in use, or the notice that it is unclear, over the scene once that is up.
+    local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+    if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil
+        or saves and saves.cutByArm and self.state.armed ~= true)
         and self._job == nil and self.built and jobKind == "scene" then
       local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
       if CellsNotice then CellsNotice.step(self)
       -- Its file did not load: not asked for on every pass, but over for this connection.
-      elseif self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
+      else
+        if saves then saves.cutByArm = nil end
+        if self.audioState then self.audioState.cellsUnclear, self.audioState.countLine = false, false end
+      end
     end
 
     -- The battery prompt's own work, last and only into a free slot: the registry read and the

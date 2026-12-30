@@ -1,1 +1,0 @@
-- **One switch for the System Status and System Config sensors, an offer to replace the six single sensors they carry, and those singles kept on the radio under their names (`setup/telemetry`)**

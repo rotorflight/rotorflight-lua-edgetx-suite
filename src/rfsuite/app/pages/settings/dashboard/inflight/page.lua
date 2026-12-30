@@ -755,7 +755,7 @@ local function storeRestored(file)
   if type(prefs) == "table" and type(prefs.inflight) == "table" and type(save) == "function" and key ~= nil then
     ok, err = Common.saveRadio(ctx, nil, "inflight",
       { [key] = Common.UNSET, [Setup.modelGoneKey(file)] = Common.UNSET, enabled = false }, nil,
-      { writer = save, report = false })
+      { writer = save, report = false, keep = true })
   end
   logJob(ok and "info" or "warn", "setup job: tuning off for this radio model, saved %s %s", tostring(ok), tostring(err or ""))
   if ok then return "" end
@@ -783,7 +783,7 @@ local function settleFault()
   local save = ctx.savePreferences or (_G.rfsuite and _G.rfsuite.savePreferences)
   local ok, err = Common.saveRadio(ctx, nil, "inflight",
     { [key] = Common.UNSET, [Setup.modelGoneKey(ui.modelFile)] = Common.UNSET, enabled = false }, nil,
-    { writer = save, report = false })
+    { writer = save, report = false, keep = true })
   logJob(ok and "info" or "warn", "setup fault: tuning off for this radio model, saved %s %s", tostring(ok), tostring(err or ""))
   return true
 end

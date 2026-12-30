@@ -1,1 +1,0 @@
-- **The page with a finished restore is left with Close instead of Cancel, and the log says how the restore went (`dashboard/inflight`)** (#994)

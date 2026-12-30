@@ -310,6 +310,25 @@ closed. Before, the save stopped waiting when the tool closed: the connection st
 again after the restart, and the next open of the tool reported a board that had come back long
 before as *The flight controller has not come back yet*.
 
+A model armed while the tool closes gets nothing more of what was still waiting: the rest of a save, its EEPROM write and
+the restart of the flight controller are dropped, as they are when a model is armed with the tool open. The suite learns of
+the arming from the flight controller's telemetry, so what goes out before that has arrived still reaches the model.
+
+Once the model reads as disarmed again, the dashboard says so in a line at the lower edge of the widget:
+
+- *Save cut short by arming. Please save again.*, and, where something of the save had gone out, *Some of the new values may already
+  be in use.*
+- *Armed before the save was confirmed. Please check the settings.*, where the EEPROM write had gone out and its answer was not
+  read any more: the settings can be stored.
+- That the restart could not be confirmed, and to power the flight controller off and on before flying, where a save needs a
+  restart and the settings were stored or can be.
+
+The line is never shown while the model is armed, and not in full screen. It goes when the notice of that save has been read in the
+tool, which shows it the next time it is opened, or, for a save that restarts the flight controller, the next time that page is
+opened. It also goes when that page is saved again, when the link is lost behind it, or when another flight controller connects. The
+same line is shown for a save that arming cut with the tool still open in the dashboard. Opened from the *Tools* page, the tool has
+no dashboard behind it: closed, it can no longer say anything. Look at the page again there if you have armed right behind a save.
+
 ## A save that fails after reaching the flight controller
 
 A save sends its writes one by one and then asks the flight controller to store them in its
@@ -515,8 +534,11 @@ Save that would write it is refused with *The radio's settings could not be read
 nothing was saved*. On *Settings* → *Audio* → *Events*, the dashboard theme settings, the *Alerts Setup*
 and *Setup* → *Model*, the model's file and the flight controller of that Save are not written either.
 A card that answers neither the read of the file nor the look at its folder when the settings are read
-looks like a card without settings to the dashboard widget and to the tool opened from it: a Save made
-before they are read again writes the declared defaults over the file, as before. The tool started from
+looks like a card without settings to the dashboard widget and to the tool opened from it. A Save looks
+once more, before anything is written: where the card lists the file by then, the former
+`preferences.ini`, or the whole temporary file of an interrupted save, it is refused in the same way;
+where it still does not, the Save writes the settings as on a new card. A temporary file that this Save
+has written itself and could not finish does not stop the next one. The tool started from
 the radio's Tools menu takes such a card for one that does not answer, and refuses the Save as above.
 
 The dashboard widget reads the radio's file again when it changes -- a Save of the radio's settings in
