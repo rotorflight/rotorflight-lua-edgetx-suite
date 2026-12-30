@@ -4847,7 +4847,7 @@ utils.READINGS = {
 }
 
 --- Forgets what the connection before has sent, at the start and with each new session: only what this one sends is shown.
---- `read` asks a sensor: what has come since the link is up stays. The four numbers with a mark beside them are 0 until the
+--- `read` asks a sensor, for each figure that stands: what has come since the link is up stays. The four numbers with a mark beside them are 0 until the
 --- mark says that they were read, as the flight phase and the announcements reckon with them. Not at a link lost in
 --- flight: that flight goes on, with its figures.
 function utils.forgetReadings(state, read)
@@ -4855,7 +4855,7 @@ function utils.forgetReadings(state, read)
   state.voltageBefore = state.voltage or state.voltageBefore
   for field, from in pairs(utils.READINGS) do
     local value = nil
-    if read then
+    if read and state[field] ~= nil then
       if type(from[1]) == "table" then value = readFirstNumber(from[1], nil) else value = read(from[1]) end
     end
     if type(value) ~= "number" then value = nil elseif from[2] then value = roundInt(value, nil) end
@@ -4875,6 +4875,9 @@ end
 function utils.themeReadsZero(self, path, declares)
   local state = self.state
   if string.sub(path, 1, 7) ~= "system/" and (tonumber(declares and declares.contract) or 1) < 2 then
+    if self._shmOn and not state.unreadIsZero then
+      Log.emitf("rfsuite.widget.theme", "debug", "%s is written for version 1: a value not read is 0 for it", tostring(path))
+    end
     state.unreadIsZero = true
   elseif state.unreadIsZero then
     if self._treeKind ~= "tuning_fs" and self._treeKind ~= "standby" then
