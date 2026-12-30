@@ -300,6 +300,14 @@ local function scanEntry(rawEntry, loadBasePath, source, id, log)
   }
 end
 
+-- The installed theme of the themes repository that stands in the place of a shipped one (widgets/dashboard/theme_api.lua,
+-- `installed`): read out of the user folder, listed as the shipped one, whose path its settings go by.
+local function installedInPlace(folder)
+  local path = "widgets/dashboard/theme_api.lua"
+  local ThemeApi = _G.rfsuite.require and _G.rfsuite.require(path) or assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
+  return ThemeApi.installed(folder)
+end
+
 local SCAN_SOURCES = {
   -- `from` and `to`: the part of a loading bar a folder fills (job.progress). Most cards have no theme
   -- of the pilot's own, so the shipped ones take most of it.
@@ -438,6 +446,12 @@ function M.newThemeScan(forceRefresh)
         pos = { source = at.source + 1, entries = nil, entry = 1, id = at.id, first = at.id }
       else
         local theme = scanEntry(at.entries[at.entry], src.load, src.source, at.id, log)
+        local shipped = theme and src.source == "user" and M.getThemeByPath(themes, "system/" .. theme.folder)
+        if shipped and installedInPlace(theme.folder) then
+          theme.id, theme.source, theme.path, theme.installed = shipped.id, "system", shipped.path, true
+          themes[shipped.id] = theme
+          theme = nil
+        end
         if theme then themes[at.id] = theme end
         pos = { source = at.source, entries = at.entries, entry = at.entry + 1,
           id = theme and at.id + 1 or at.id, first = at.first }
@@ -467,7 +481,10 @@ function M.readTheme(path)
   for i = 1, #SCAN_SOURCES do
     local src = SCAN_SOURCES[i]
     if src.source == source then
-      local theme = scanEntry(folder, src.load, source, 1, nil)
+      local place = source == "system" and installedInPlace(folder) and USER_THEMES_LOAD_PATH or src.load
+      local theme = scanEntry(folder, place, source, 1, nil)
+      if theme == nil and place ~= src.load then theme = scanEntry(folder, src.load, source, 1, nil)
+      elseif theme and place ~= src.load then theme.installed = true end
       if theme and theme.path == wanted then return theme end
     end
   end

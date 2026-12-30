@@ -3541,9 +3541,17 @@ local function themeLoadMode(base)
   return (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
 end
 
-local function loadThemeInit(themePath)
+-- Where the files of the theme `themePath` stand: the folder of the pilot's own themes or the shipped ones', and the name in
+-- it. An installed theme can stand in the place of a shipped one (theme_api.lua, `installed`).
+function utils.themePlace(themePath)
   local source, folder = parseThemePath(themePath)
-  local base = source == "user" and USER_THEME_BASE or SYSTEM_THEME_BASE
+  if source == "user" then return USER_THEME_BASE, folder end
+  local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
+  return ThemeApi and ThemeApi.installed(folder) and USER_THEME_BASE or SYSTEM_THEME_BASE, folder
+end
+
+local function loadThemeInit(themePath)
+  local base, folder = utils.themePlace(themePath)
   local initChunk, initError = loadScript(base .. folder .. "/init.lua", themeLoadMode(base))
   if not initChunk then
     if Log and type(Log.emitf) == "function" then
@@ -3670,6 +3678,15 @@ local function loadThemeModuleForState(themePath, flightMode)
       return theme, stateKey, initTable
     end
     loadError = ok and "not a theme module" or theme
+  end
+  -- An installed theme that stands in the place of a shipped one gives it back.
+  if base == USER_THEME_BASE and parseThemePath(themePath) == "system" then
+    utils.themeApi.giveUp(folder)
+    if Log and type(Log.emitf) == "function" then
+      Log.emitf("rfsuite.widget.theme", "warn", "the installed theme %s did not load, the shipped one stands in its place: %s", folder,
+        tostring(loadError))
+    end
+    return loadThemeModuleForState(themePath, flightMode)
   end
   utils.themeFellBack = true
   if Log and type(Log.emitf) == "function" then
@@ -4308,8 +4325,8 @@ local DEFAULT_THEME_FOLDER = SYSTEM_THEME_BASE .. "default/"
 
 -- The module cache prefix of a theme path's folder, as the module loader normalises it.
 local function themeFolderKey(themePath)
-  local source, folder = parseThemePath(themePath)
-  return (source == "user" and USER_THEME_BASE or SYSTEM_THEME_BASE) .. folder .. "/"
+  local base, folder = utils.themePlace(themePath)
+  return base .. folder .. "/"
 end
 
 -- The global a theme module caches itself under, from its path: `@aerc/common.lua` caches as
@@ -5334,7 +5351,7 @@ function Runtime.new(zone, options)
     if self.theme then
       local seen = {}
       -- A stopped list would leave the readings it names out until the next phase.
-      local run = string.sub(tostring(self._themeShown), 1, 7) == "system/" and runWhole or pcall
+      local run = utils.themePlace(self._themeShown) == SYSTEM_THEME_BASE and runWhole or pcall
       local function collect(boxes)
         local parsedBoxes = nil
         if type(boxes) == "function" then
@@ -5579,7 +5596,10 @@ function Runtime.new(zone, options)
     else
       finishThemeLoad(self, nextConfig)
     end
-    self._themeFolder, self._themeFolderPath = folder, selectedTheme
+    -- Asked anew where the folder has changed: an installed theme may have given its place back in this load, and the next
+    -- load is a change of folder then, which lets go of its files.
+    if switching and themeFolderKey(selectedTheme) ~= folder then self._themeFolder, self._themeFolderPath = false, nil
+    else self._themeFolder, self._themeFolderPath = folder, selectedTheme end
     self._themeLoadTries = nil
   end
 

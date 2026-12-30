@@ -26,14 +26,47 @@ local M = {}
 local paths = _G.rfsuite.paths
 local USER_THEMES, SYSTEM_THEMES = paths.user .. "/dashboard/", paths.core .. "/widgets/dashboard/themes/"
 
+--- Whether the files of the shipped theme `name` ("urban" of "system/urban") come out of the user folder: a theme of the
+--- themes repository, installed there under the same name, takes the shipped one's place. It keeps the shipped one's path, so
+--- what the pilot has chosen and set for the theme goes with it, and stands where it was when the installed one is taken away.
+---
+--- The updater leaves `installed.json` in such a folder. It writes it first and init.lua last, and takes init.lua away first,
+--- so with both there the theme is whole. A folder without it is a pilot's own copy, a theme of its own beside the shipped one.
+---
+--- The card is asked once for each name; what it said is kept for every copy of this module in the Lua state.
+function M.installed(name)
+  local known = _G.rfsuite.installedThemes
+  if known == nil then
+    known = {}
+    _G.rfsuite.installedThemes = known
+  end
+  if known[name] == nil then
+    local folder = USER_THEMES .. name .. "/"
+    known[name] = type(fstat) == "function" and fstat(folder .. "installed.json") ~= nil and fstat(folder .. "init.lua") ~= nil
+  end
+  return known[name]
+end
+
+--- Whether the installed theme `name` stands in the place of a shipped one, and is no theme of its own.
+function M.stands(name)
+  return M.installed(name) and fstat(SYSTEM_THEMES .. name .. "/init.lua") ~= nil
+end
+
+--- The installed theme `name` cannot be run: the shipped one stands in its place for as long as the radio is on.
+function M.giveUp(name)
+  M.installed(name)
+  _G.rfsuite.installedThemes[name] = false
+end
+
 local function newSuite(folder, modules)
   local user = string.sub(folder, 1, #USER_THEMES) == USER_THEMES
   -- A pilot's own theme is read from its source, as the dashboard reads its phase modules
   -- (themeLoadMode in widgets/dashboard/runtime.lua).
   local mode = user and "t" or _G.rfsuite.loadMode or "bt"
+  local name = string.match(folder, "([^/]+)/$")
   local suite = {
     contract = CONTRACT,
-    path = (user and "user/" or "system/") .. string.match(folder, "([^/]+)/$"),
+    path = (user and not M.stands(name) and "user/" or "system/") .. name,
     dir = folder,
   }
 
