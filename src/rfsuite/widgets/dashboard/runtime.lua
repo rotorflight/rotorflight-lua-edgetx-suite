@@ -5631,9 +5631,10 @@ function Runtime.new(zone, options)
     if self._lostLinkOver then utils.dropLostPage(self) end
     local module, stateKey
     module, stateKey, declares = loadThemeModuleForState(selectedTheme, self.flightMode, switching and (self._themeLoadTries or 3) < 3)
-    -- Default is in hand until the next tick, and goes by its own name: full screen reads init.lua by the path, at the top of a
-    -- pass, and one that was stopped must not run again. Outside full screen nobody else lets go of the views it has there.
-    if utils.themeGivenUp then self.themePath, self._viewRegistry = "system/default", nil end
+    -- Default is in hand until the next tick, which asks for the path anew. None until then: full screen reads init.lua by it, at
+    -- the top of a pass, and one that was stopped must not run again. The rest is what full screen has of the theme, which
+    -- outside of it nobody else lets go.
+    if utils.themeGivenUp then self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil end
     -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil

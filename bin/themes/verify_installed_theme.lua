@@ -254,6 +254,41 @@ local function dashboardChecks()
   check(viewed and w.themePath == "system/default" and w._zoneViews == nil and w._zoneView == nil and not shows("INSTALLED"), "a view in the widget goes also where the shipped theme has none",
     tostring(viewed) .. " " .. tostring(w._zoneViews))
 
+  -- Nothing the installed theme has made is left behind the place given back: each of its files notes its table and a function
+  -- in a weak list. In full screen first, with a view there, one in the widget and a key bound; then the failure outside of it.
+  for _, name in ipairs({ "urban", "default" }) do
+    local NOTE = 'local suite = ... local H = suite.load("helper.lua") _G.alive[H] = "helper" '
+    local BUILD = 'build = function(%s) if ctx and ctx.keys then local key = function() return H end _G.alive[key] = "key" ctx.keys.sys = key end '
+    newWorld(true, { [name .. "/installed.json"] = "{}",
+      [name .. "/init.lua"] = 'local open = function() return false end _G.alive[open] = "openWhen" return { name = "X", fullscreen = "theme", preflight = "ground.lua", inflight = "flight.lua", ' ..
+        'views = { { id = "f", module = "view.lua", where = "fullscreen", openWhen = open }, { id = "z", module = "view.lua", where = "zone", openWhen = function() return true end } } }',
+      [name .. "/helper.lua"] = "return { a = 1 }",
+      [name .. "/ground.lua"] = NOTE .. "local M = { " .. string.format(BUILD, "zone, state, ctx") .. 'return { { type = "label", x = 0, y = 0, text = "INSTALLED ground" } } end } _G.alive[M] = "ground" return M',
+      [name .. "/view.lua"] = NOTE .. "local M = { " .. string.format(BUILD, "children, zone, state, ctx") .. 'children[#children + 1] = { type = "label", x = 0, y = 0, text = "INSTALLED view" } end } _G.alive[M] = "view" return M',
+      [name .. "/flight.lua"] = NOTE .. 'error("no such thing", 0)' })
+    _G.alive = setmetatable({}, { __mode = "k" })
+    w = newWidget({ theme_preflight = "system/" .. name })
+    settle(w, "preflight")
+    pass(w, 60, 0)
+    pass(w, 200)
+    local function living()
+      collectgarbage() collectgarbage()
+      local out = {}
+      for _, what in pairs(_G.alive) do out[#out + 1] = what end
+      table.sort(out)
+      return table.concat(out, " ")
+    end
+    local before = living()
+    fly()
+    settle(w, "inflight")
+    pass(w, 60)
+    local behind = living()
+    check(string.find(before, "ground", 1, true) and string.find(before, "helper", 1, true) and string.find(before, "key", 1, true)
+      and string.find(before, "openWhen", 1, true) and string.find(before, "view", 1, true), "control: the installed " .. name .. " is in memory", before)
+    check(w.themePath == "system/" .. name and w._themeShown == w.themePath and behind == "", "nothing of the installed " .. name .. " is left", behind)
+  end
+  _G.alive = nil
+
   -- An init.lua that fails or is stopped: no other file of the theme is run.
   for label, raised in pairs({ ["fails"] = "no such thing", ["is stopped"] = "CPU limit" }) do
     newWorld(true, with({ ["urban/init.lua"] = 'error("' .. raised .. '", 0)', ["urban/widget.lua"] = "_G.ranWidget = true\n" .. string.format(SCENE, "widget") }))
@@ -491,8 +526,10 @@ if selfTest then
     { "dashboard", "an init.lua asked for again", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace and not (again and (utils.themeStopped or not initTable)) then" },
     { "dashboard", "the place given back for the choice and not for the files", API, "_G.rfsuite.themeFiles[path], _G.rfsuite.themeFiles[system] = system, system", "_G.rfsuite.themeFiles[path] = system" },
     { "dashboard", "a scene built while the place goes back", RUNTIME, "if staged and (switching or utils.themeGivenUp) then", "if staged and switching then" },
-    { "dashboard", "its init.lua read again in full screen", RUNTIME, 'self.themePath, self._viewRegistry = "system/default", nil', "self._viewRegistry = nil" },
-    { "dashboard", "its views in full screen kept", RUNTIME, 'self.themePath, self._viewRegistry = "system/default", nil', 'self.themePath = "system/default"' },
+    { "dashboard", "its init.lua read again in full screen", RUNTIME, "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self._viewRegistry, self._viewCtx, self._declaredKeys = nil" },
+    { "dashboard", "the installed Default taken for the shipped one", RUNTIME, "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", 'self.themePath, self._viewRegistry, self._viewCtx = "system/default"' },
+    { "dashboard", "its keys in full screen kept", RUNTIME, "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._viewRegistry = nil" },
+    { "dashboard", "its views in full screen kept", RUNTIME, "self.themePath, self._viewRegistry, self._viewCtx, self._declaredKeys = nil", "self.themePath, self._viewCtx, self._declaredKeys = nil" },
     { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not inPlace then", "if true then" },
     { "dashboard", "noted as asked ahead of the asking", RUNTIME, "    for _, from in ipairs({ dashboard, modelDashboard }) do", "    themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard\n    for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, 'if path then utils.themePath("files", path) end', "" },
