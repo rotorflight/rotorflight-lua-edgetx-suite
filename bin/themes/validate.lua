@@ -466,7 +466,7 @@ local function checkPresses(label, tree, log)
 end
 
 -- The getters of a build, asked: a press, a slider and the like are none.
-local ACTIONS = { press = true, longpress = true, set = true, active = true }
+local ACTIONS = { press = true, longpress = true, set = true }
 local function askGetters(label, nodes)
   local function ask(node)
     for key, value in pairs(node) do
@@ -856,7 +856,7 @@ end
 
 -- The functions EdgeTX asks of a node on screen; every other one in a node is called by a press or a change.
 local ASKED = { "color", "opacity", "size", "pos", "text", "font", "align", "active", "scrollTo", "title", "filled",
-  "radius", "startAngle", "endAngle", "bgStartAngle", "bgEndAngle", "pts" }
+  "radius", "startAngle", "endAngle", "bgStartAngle", "bgEndAngle", "pts", "file" }
 
 -- What a tree shows now, as text. Raises where one of its functions does.
 local function picture(nodes, out)
@@ -909,6 +909,8 @@ local STAGES = {
 -- without the sign of the loss, and with the link there, since a theme may take the link that is down for a sign as well.
 -- `uptime` is that link's time, false for none: a page that only counts from another time does not show the loss.
 local UPTIMES = { 95, 0, 3, false }
+-- What the page may lack besides, as in LACKS; the link's time is this check's own.
+local LOSS_LACKS = { false, "everything", "the transmitter's battery", "the model's picture", "the ESC status" }
 local function loseLink(state, seconds, stage, level, uptime)
   state.rfConnected, state.connectionReady, state.linkSeconds = stage.rfConnected, stage.connectionReady, stage.linkSeconds
   if seconds == nil then
@@ -938,12 +940,13 @@ local function checkLostLink()
     return
   end
   local zone = { x = 0, y = 0, w = width, h = height }
-  for _, place in ipairs(init.fullscreen == "theme" and { "zone", "fullscreen" } or { "zone" }) do
+  local function check(place, lacks)
+    local where = place .. (lacks and ", without " .. lacks or "")
     -- As the widget does it: a module of its own for each `state`, asked for its `sources` and its key ahead of the build.
     local function build(state, own)
       if own == nil then
         own = select(2, runModule(file))
-        addNamed(state, own.sources)
+        addNamed(state, own.sources, lacks)
       end
       askKey(own, zone, state)
       local ctx = place == "fullscreen" and newCtx({ actions = {}, menuBuilt = false, runs = {} }, state) or nil
@@ -952,7 +955,7 @@ local function checkLostLink()
     local function look(tree) return table.concat(picture(tree, {}), "\n") end
     local function flying()
       local state = makeState("inflight")
-      addFacts(state)
+      addFacts(state, lacks)
       return state
     end
     local ok, err = pcall(function()
@@ -986,16 +989,23 @@ local function checkLostLink()
       end
       if stands and builds then return end
       if builds then
-        red(label .. ", " .. place .. ": the page shows the lost link only when it is built, and the widget does not build it "
+        red(label .. ", " .. where .. ": the page shows the lost link only when it is built, and the widget does not build it "
           .. "again for that; read state.linkLostSeconds in a function of a node")
       elseif stands then
-        red(label .. ", " .. place .. ": a page built while the link is lost does not show it")
+        red(label .. ", " .. where .. ": a page built while the link is lost does not show it")
       else
-        red(label .. ", " .. place .. ": the page is the same with state.linkLostSeconds as without it, so the last figures "
+        red(label .. ", " .. where .. ": the page is the same with state.linkLostSeconds as without it, so the last figures "
           .. "would pass for current ones")
       end
     end)
-    if not ok then red(label .. ", " .. place .. ": raised while the link is lost: " .. tostring(err)) end
+    if not ok then red(label .. ", " .. where .. ": raised while the link is lost: " .. tostring(err)) end
+  end
+  for _, place in ipairs(init.fullscreen == "theme" and { "zone", "fullscreen" } or { "zone" }) do
+    -- The first that fails is told, the others would mostly repeat it.
+    local before = #findings
+    for _, lacks in ipairs(LOSS_LACKS) do
+      if #findings == before then check(place, lacks or nil) end
+    end
   end
 end
 

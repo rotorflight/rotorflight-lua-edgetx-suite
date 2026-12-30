@@ -87,7 +87,10 @@ nor the theme's own views open during such a loss, and an open one closes: `view
 A theme's module is read through the theme loader when the view is first built, in a pass of its own, and built in the next as
 `build(children, zone, state, ctx)`; its key is `renderKey(zone, state)`. What stood on screen stands until then. The pass that
 builds it gives the MSP queue no turn (`buildsThemeView` in `runtime.lua`): after a link lost in flight the flight controller is
-asked anew who it is from the disarm on, and its answers would come in just where a view that is open at the landing is built again. Where it has
+asked anew who it is from the disarm on, and its answers would come in just where a view that is open at the landing is built again.
+The same holds for the pass that builds the scene of a theme with a `build` of its own, in full screen and in the zone. The
+queue has its next turn with the next logic tick (`performBackgroundWork`: every 50 ms while the board is being connected, else
+every 100 ms), which can be several passes later. A theme made of boxes is built over several passes and keeps the turns. Where a view has
 `sources(zone, state)`, the derived snapshot resolves that list after the theme's own sources while
 the view is on top, and stops when it is not (`viewSnapshotSources` in `runtime.lua`). RTN on a
 view of the theme's own is its `back(ctx)`, else `closeView`. A view that was on the stack and is not in the

@@ -1,0 +1,1 @@
+- **The suite's colours no longer stay wrong when the radio cuts a call short while they are prepared (`lib/color_schemes`)** (#1543)

@@ -196,7 +196,7 @@ EdgeTX 2.12.6 or later is recommended, 2.11.9 or later on the 2.11 line: earlier
 - **A current that stopped arriving some time ago is no longer taken for an unplugged pack in flight by *Main power lost* (`lib/audio`) (#1431)** (#1297)
 - **A theme's settings page reads its own theme instead of every installed one, so it takes less work to open from the dashboard (`settings/dashboard/settings`) (#1338)**
 - **Deck, Grid and Urban show temperatures in Fahrenheit when Temperature Unit is set to it (`widgets/dashboard/themes`) (#1478)** (#1443)
-- **The main menu no longer opens from the dashboard while the dashboard still counts the model as armed, as after a link lost in flight (#1558)**
+- **The main menu no longer opens from the dashboard while the dashboard still counts the model as armed, as after a link lost in flight (`widgets/dashboard/tool_host.lua`) (#1558)**
 - **Tune Advisor no longer says an unconfirmed save will be undone at the next restart; it may already be stored (`flight_tuning/tune_advisor`) (#1259)** (#1250)
 - **Tune Advisor saves a flight under the PID and rate profile it was flown on, when the firmware names it, and says so after landing on others (`flight_tuning/tune_advisor`) (#1307)**
 - **Tune Advisor no longer loses a flight that is as long as the one saved before it when the clear in between was lost (`flight_tuning/tune_advisor`) (#1307)**
@@ -219,7 +219,7 @@ EdgeTX 2.12.6 or later is recommended, 2.11.9 or later on the 2.11 line: earlier
 - **The setup wizard's swashplate pictures say which end is front and rear, or left and right (`setup/helicopter_setup`) (#1424)**
 - **The switch picture of the setup wizard no longer runs into the word below it on 480 pixel wide screens (`setup/helicopter_setup`) (#1424)**
 - **Once a lost link has been noticed, what an open page, a save or the Battery Profile menu holds for one helicopter is no longer sent to another one that gives its id (`tasks/msp`) (#1359)** (#1339)
-- **A link that goes while the sensors are being read no longer puts a 0 into the flight's lowest ESC temperature or fuel level, nor into the figures a theme shows meanwhile (#1558)**
+- **A link that goes while the sensors are being read no longer puts a 0 into the flight's lowest ESC temperature or fuel level, nor into the figures a theme shows meanwhile (`lib/sensors.lua`, `tasks/events/telemetry/flight_record.lua`) (#1558)**
 
 ### Performance & Build System
 

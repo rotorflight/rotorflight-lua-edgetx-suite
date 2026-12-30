@@ -1,0 +1,1 @@
+- **A servo or mixer output held with `*` on a setup page is let go by itself soon after the radio falls silent (`app/pages/lib/live_override`)** (#1436)

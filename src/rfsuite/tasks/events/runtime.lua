@@ -163,6 +163,14 @@ local function nowSeconds()
   return 0
 end
 
+--- Collects the whole memory. That costs no instructions, but on a radio it can take longer than the mark of a widget's pass
+--- counts, so the sensor search caps are told that the pass goes on (lib/sensors.lua).
+local function collectAll()
+  if type(collectgarbage) == "function" then collectgarbage("collect") end
+  local Sensors = loadModule("lib/sensors.lua")
+  if type(Sensors) == "table" and Sensors.passGoesOn then Sensors.passGoesOn() end
+end
+
 local function ensureSession()
   _G.rfsuite = _G.rfsuite or {}
   _G.rfsuite.session = _G.rfsuite.session or {}
@@ -422,9 +430,7 @@ local function publishConnected(val)
         end
       end
     end
-    if type(collectgarbage) == "function" then
-      collectgarbage("collect")
-    end
+    collectAll()
     if Log and type(Log.recording) == "function" and Log.recording() then
       pcall(Log.emit, "rfsuite.events", "link down, runners reset, after the GC: " .. Log.resources(), "info")
     end
@@ -968,9 +974,7 @@ function Events.wakeup(carry)
           if Log and type(Log.emit) == "function" then
             pcall(Log.emit, "rfsuite.events", "onconnect tasks finished, running GC", "info")
           end
-          if type(collectgarbage) == "function" then
-            collectgarbage("collect")
-          end
+          collectAll()
           if Log and type(Log.recording) == "function" and Log.recording() then
             pcall(Log.emit, "rfsuite.events", "after the GC: " .. Log.resources(), "info")
           end

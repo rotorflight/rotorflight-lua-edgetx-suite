@@ -163,7 +163,17 @@ local function boot(before)
 end
 
 -- Pages that write the radio's file: one write for each Save, and the host's own words for how it ended.
+local function written(prefs)
+  local lines = {}
+  for name, section in pairs(prefs) do
+    if type(section) == "table" then for key, value in pairs(section) do lines[#lines + 1] = name .. "." .. tostring(key) .. "=" .. tostring(value) end end
+  end
+  table.sort(lines)
+  return table.concat(lines, "\n")
+end
+
 local function radioPages(pages)
+  local changedPages = 0
   for _, path in ipairs(pages) do
     local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(root .. "/src/rfsuite/app/pages/" .. path .. "/page.lua"))())
     local ctx = { preferences = state.preferences, i18n = state.i18n, reportSave = reportSave }
@@ -198,8 +208,20 @@ local function radioPages(pages)
       check(state.saveOutcome and state.saveOutcome.message == "@i18n(app.save.radio_unconfirmed)@",
         path .. " unconfirmed message", state.saveOutcome and state.saveOutcome.message)
     end
+    -- What the card has refused is on the page only: discarded there, it must not go out with the next save of another page.
+    local ui = find(page.onSave, "ui")
+    if ui and type(ui.config) == "table" then
+      for key, value in pairs(ui.config) do if type(value) == "boolean" then ui.config[key] = not value end end
+      ui.dirty = true
+      local before, tried = written(state.preferences), nil
+      ctx.savePreferences = function() tried = written(state.preferences) return false, "io", "refused" end
+      page.onSave(ctx)
+      check(tried ~= nil and written(state.preferences) == before, path .. " leaves nothing of a refused save in the settings")
+      if tried ~= before then changedPages = changedPages + 1 end
+    end
     if page.onClose then page.onClose() end
   end
+  check(changedPages > 0, "a changed value was among them (control)", changedPages)
 end
 
 local function finish()

@@ -1,0 +1,1 @@
+- **A user theme's governor box without a `bgcolor` stands on a white tile: a state colour that is white gives way to the text colour there too (`widgets/dashboard/objects/text`)**

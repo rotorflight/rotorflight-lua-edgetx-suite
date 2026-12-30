@@ -134,7 +134,7 @@ do
   for key, value in pairs(override) do before[key] = value end
   for at = 1, 3000 do
     for key, value in pairs(before) do override[key] = value end
-    override.live, override.ended = function() end, nil
+    override.live, override.ended, override.releasing = function() end, nil, nil
     override.overrideIdentity, override.retired = { link = {} }, true -- as behind a link that is gone
     local from, n = w.cycle, 0
     pcall(function()

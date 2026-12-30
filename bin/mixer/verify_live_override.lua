@@ -21,7 +21,18 @@ local function advance(seconds) ticks = ticks + math.floor(seconds * 100 + 0.5) 
 
 local queue = { messages = {}, busy = false }
 function queue:isProcessed() return not self.busy end
-function queue:add(message) self.messages[#self.messages + 1] = message; return true end
+-- Writes stay unanswered here, but for those that switch the override on, and the question whether the firmware lets an
+-- override end by itself: no, as 4.6.0 says. Firmware that does is driven by bin/msp/verify_override_lapses.lua.
+function queue:add(message)
+  if message.completeOnErrorReplyAttempt then
+    message.__errorReply = message.command == 196
+    message.processReply(message, {})
+    return true
+  end
+  self.messages[#self.messages + 1] = message
+  if message.command == 191 and message.sendIf then message.processReply(message, {}) end
+  return true
+end
 local function clearQueue() queue.messages = {}; queue.busy = false end
 local function commands()
   local out = {}
@@ -131,6 +142,8 @@ local real = {
   ["tasks/msp/api/get_mixer_input_roll.lua"] = true,
   ["tasks/msp/api/get_mixer_input_collective.lua"] = true,
   ["app/pages/lib/live_override.lua"] = true,
+  ["lib/override_timeout.lua"] = true,
+  ["tasks/msp/api/mixer_override.lua"] = true,
   ["lib/settings_core/record_reader.lua"] = true
 }
 -- How often each module was asked for, so a check can tell whether a page loaded one at all.
@@ -796,6 +809,36 @@ do
   page.onClose()
   equal(commands(), "43,171,171,171", "geometry: after a failed save of the value set back, leaving puts the records read back")
   equal(payloads(queue.messages, 1, 4), boardWrite, "geometry: with the records read")
+end
+
+-- The instruction limit can stop the pass that sends the first live value, at any place in it. Once that write is queued, leaving
+-- has to put the record back, or the value only tried stays in the flight controller.
+do
+  local missed, queuedAndStopped = nil, 0
+  for limit = 1, 2000 do
+    local live = loadScript("/SCRIPTS/RFSUITE/core/app/pages/lib/live_override.lua")().new({ api = "mixer_override", on = 0, off = 2501 })
+    live.active, live.liveGuard, live.interval = true, function() return true end, 0
+    live:snapshot({ trim = 1 }, { trim = 1 })
+    local out = 0
+    local fired = false
+    local through = pcall(function()
+      debug.sethook(function() debug.sethook() fired = true error("CPU limit", 0) end, "", limit)
+      live:tick({ trim = 2 }, function() out = out + 1 return true end)
+      debug.sethook()
+    end)
+    debug.sethook()
+    local back = live:rollback(function() return true end)
+    if out == 1 and back == nil then missed = missed or limit end
+    if not fired then break end -- a stop inside a guarded call is taken there, and the pass goes on
+    if out == 1 and not through then queuedAndStopped = queuedAndStopped + 1 end
+  end
+  check(queuedAndStopped > 5, "a live write is queued and the pass stopped behind it (control)")
+  equal(missed, nil, "stopped behind the first live write: leaving still puts the record back, stopped after instruction")
+  local live = loadScript("/SCRIPTS/RFSUITE/core/app/pages/lib/live_override.lua")().new({ api = "mixer_override", on = 0, off = 2501 })
+  live.active, live.liveGuard, live.interval = true, function() return true end, 0
+  live:snapshot({ trim = 1 }, { trim = 1 })
+  live:tick({ trim = 2 }, function() return false end)
+  equal(live:rollback(function() return true end), nil, "a write the queue did not take leaves nothing to put back")
 end
 
 print(string.format("%d checks, %d failed", checks, failures))

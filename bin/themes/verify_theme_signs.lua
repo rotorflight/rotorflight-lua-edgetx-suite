@@ -92,13 +92,16 @@ local function newWorld()
     end
     return plain(path, mode)
   end
-  for name, sources in pairs({ named = 'sources = { "tx_battery" }, ', none = "", viewed = "" }) do
+  for name, sources in pairs({ named = 'sources = { "tx_battery" }, ', none = "", viewed = "", menued = "" }) do
     _G.mkdir(USER .. name)
     put(USER .. name .. "/init.lua", 'return { name = "T", preflight = "widget.lua", inflight = "widget.lua", postflight = "widget.lua"'
-      .. (name == "viewed" and ', views = { { id = "tx", module = "view.lua", openWhen = function() return _G.signsViewOpen == true end } }' or "") .. " }")
+      .. (name == "viewed" and ', views = { { id = "tx", module = "view.lua", openWhen = function() return _G.signsViewOpen == true end } }' or "")
+      .. (name == "menued" and ', views = { { id = "menu", module = "menu.lua" } }' or "") .. " }")
     put(USER .. name .. "/widget.lua", "return { " .. sources .. 'renderKey = function() return "k" end, build = function() '
       .. 'return { { type = "label", x = 0, y = 0, text = "' .. name .. '" } } end }')
   end
+  put(USER .. "menued/menu.lua", 'return { sources = function() return { "tx_battery" } end, build = function(children) '
+    .. 'children[#children + 1] = { type = "label", x = 0, y = 0, text = "menu" } end }')
   put(USER .. "viewed/view.lua", 'return { sources = function() return { "tx_battery" } end, build = function(children) '
     .. 'children[#children + 1] = { type = "label", x = 0, y = 0, text = "view" } end }')
   _G.signsViewOpen = false
@@ -266,6 +269,29 @@ local function batteryChecks()
   _G.signsViewOpen = false
   passFor(w, 3)
   check(w._viewId ~= "tx" and w.state.txBattery == nil, "battery: gone again when it is closed", w._viewId)
+  -- Closed by the waiting screen, which comes with the lost link and draws no view.
+  _G.signsViewOpen = true
+  passFor(w, 3)
+  check(w._viewId == "tx" and w.state.txBattery ~= nil, "control: the view is open again", w._viewId)
+  linkUp = false
+  passFor(w, 10)
+  check(w.state.txBattery == nil, "battery: gone with a view that the waiting screen has closed")
+  linkUp = true
+  settle(w, "user/viewed")
+  passFor(w, 3)
+  check(w._viewId == "tx" and w.state.txBattery ~= nil, "battery: read again with the view behind the return", w._viewId)
+  fullscreen = nil
+
+  -- The theme's own quick menu is a view as well, and shows without having been opened.
+  newWorld()
+  w = newWidget("user/menued")
+  settle(w, "user/menued")
+  fullscreen = 0
+  passFor(w, 3)
+  check(w._viewId == "menu" and w.state.txBattery and w.state.txBattery.volts == 7.4, "battery: read for the theme's own menu", w._viewId)
+  volts = 7.2
+  passFor(w, 7)
+  check(w.state.txBattery and w.state.txBattery.volts == 7.2, "battery: and goes on being read there", w.state.txBattery and w.state.txBattery.volts)
   fullscreen = nil
 
   -- A phase whose module names it and one whose module does not: each has its own from its first build on.
@@ -472,6 +498,26 @@ local function checkerChecks()
       ['(state.linkLostSeconds or not state.rfConnected) and "LOST" or "LIVE"'] = true }) do
     check(judge("", text, "linkLost = true, ") == right, "checker: linkLost, " .. text .. ": " .. (right and "green" or "red"))
   end
+  -- The page that shows the loss does so on a radio that lacks one of the facts as well.
+  check(not judge('"tx_battery"', 'state.txBattery and state.linkLostSeconds and "LOST" or "LIVE"', "linkLost = true, "),
+    "checker: linkLost, shown only where the transmitter's battery is known, is red")
+  -- With all of the facts missing it shows the loss, with the battery alone missing it does not.
+  check(not judge('"tx_battery"', '(state.txBattery or not state.derived.model_image_own) and state.linkLostSeconds and "LOST" or "LIVE"', "linkLost = true, "),
+    "checker: linkLost, not shown where the transmitter's battery alone is missing, is red")
+  check(judge('"tx_battery"', '(state.linkLostSeconds and "LOST " or "LIVE ") .. (state.txBattery and "tx" or "--")', "linkLost = true, "),
+    "checker: linkLost, shown beside the transmitter's battery, is green")
+  -- `active` and `file` are asked by the radio, as `text` is.
+  local function node(fields, keys)
+    put(folder .. "/init.lua", 'return { name = "T", preflight = "widget.lua", inflight = "widget.lua", postflight = "widget.lua", ' .. (keys or "") .. "}")
+    put(folder .. "/widget.lua", 'return { sources = { "tx_battery" }, build = function(zone, state) return { { x = 0, y = 0, w = 60, h = 60, ' .. fields .. " } } end }")
+    return os.execute((arg[-1] or "lua5.3") .. " bin/themes/validate.lua " .. folder .. " > " .. folder .. "/out") == true
+  end
+  local button = 'type = "button", text = "x", press = function() end, active = function() return '
+  check(not node(button .. "state.txBattery.volts > 7 end"), "checker: `active` is asked without the facts, too")
+  check(node(button .. "state.txBattery ~= nil end"), "checker: an `active` that asks before it reads is green")
+  check(node('type = "image", file = function() return state.linkLostSeconds and "/IMAGES/lost.png" or "/IMAGES/here.png" end', "linkLost = true, "),
+    "checker: linkLost, shown by another picture, is green")
+  check(not node('type = "image", file = function() return "/IMAGES/here.png" end', "linkLost = true, "), "checker: linkLost, the same picture, is red")
   -- What a phase names is there for a view in that phase, and not in another.
   put(folder .. "/widget.lua", "return { build = function() return {} end }")
   put(folder .. "/flight.lua", "return { sources = { \"tx_battery\" }, build = function() return {} end }")
@@ -527,6 +573,7 @@ if selfTest then
     { "battery", "read with the telemetry", RUNTIME, "if self._txBatteryOn then utils.readTxBattery(self, now) end", "if self._txBatteryOn and not isPostflightOffline then utils.readTxBattery(self, now) end" },
     { "battery", "a view that names it not asked", RUNTIME, "txBattery = txBattery, inWidget", "txBattery = false, inWidget" },
     { "battery", "read on behind the view that named it", RUNTIME, "and view.list == self._snapshotSources", "" },
+    { "battery", "read on behind a view that the waiting screen closed", RUNTIME, "      self._snapshotSources = nil\n", "" },
     { "battery", "a phase left with the battery of the one before", RUNTIME, "    utils.readTxBattery(self, nowSeconds())\n  end\n\n  local function reloadActiveTheme", "  end\n\n  local function reloadActiveTheme" },
     { "battery", "a stopped read taken for done", RUNTIME, "  local RadioStatus = requireModule(\"lib/radio_status.lua\")\n  local volts", "  self._txBatteryAt = now\n  local RadioStatus = requireModule(\"lib/radio_status.lua\")\n  local volts" },
     { "battery", "the view's list taken over first", RUNTIME, "      self._txBatteryOn = true\n      self._snapshotSources = viewSources\n", "      self._snapshotSources = viewSources\n" },

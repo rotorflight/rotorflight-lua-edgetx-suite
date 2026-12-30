@@ -323,7 +323,9 @@ end },
 
 The announcements do not depend on any of this. `bin/themes/validate.lua` refuses a theme that says
 `linkLost = true` and whose page looks the same with `state.linkLostSeconds` as without it, or shows it only once it is
-built anew.
+built anew. The page has to show the loss without the optional facts as well: a sign that needs `state.txBattery`, a picture
+of the model's own or an ESC status is missing on a radio without them. `state.txBattery` itself goes to `nil` once the
+waiting screen has taken the place of a view that alone names it.
 
 ### What a phase change costs
 
@@ -532,7 +534,8 @@ passes.
 it and builds the result in one step. For a theme that takes fullscreen, the fullscreen build
 passes a third argument, `ctx`; the zone build never does. Nothing chunks it, so the whole scene is constructed
 inside a single instruction budget; a free-form theme of any size is the surest way to a CPU
-limit fault on a slower radio.
+limit fault on a slower radio. The widget takes in no answer of the flight controller in that
+pass: one that has arrived by then waits for the queue's next turn, as a rule with the next logic tick.
 
 A module that carries neither is not a theme: the loader falls through to
 `system/default/<phase>.lua`, and to `system/default/preflight.lua` if even that is missing.
@@ -635,7 +638,8 @@ during a flight, and where the pack read 0 V at the disarm, it divides by the li
 
 ### `text` / `governor`, and the two modes that have no state
 
-The box reads the governor STATE sensor and shows its name. The flight controller runs a
+The box reads the governor STATE sensor and shows its name, in the language of the installed
+package. The flight controller runs a
 governor state machine in modes DIRECT, ELECTRIC and NITRO only; in OFF and LIMIT it never
 enters one, and the state sensor stays at its initial value — throttle off — from power-up to
 the end of the flight. Read literally, the box would report a hovering helicopter as having its
@@ -658,12 +662,34 @@ blocked: while the box shows it, that text is tried first and the internal name 
 (`DISARMED` while the model is not armed), so a threshold on a reason's words wins over one on
 the state.
 
+What no threshold names takes one of the box's own colours: `warningcolor` while the model is not
+armed, and also in the state `RECOVERY`; `activecolor` in the states 4 to 8, which are `ACTIVE`,
+`THROFF`, `LOSTHS`, `AUTOROT` and `BAILOUT`; the text colour otherwise, and in place of a colour
+that is the same as the box's `bgcolor`, or white where the box names none and stands on the white
+tile. A box that sets `lostsignalcolor` takes that instead of `activecolor` in the state `LOSTHS`, the
+lost headspeed signal, as in @KSE4, @KSE5, @Kevd and @AERC.
+In the two modes above that keep no state the key has no effect. A theme that only wants this state to
+stand out uses the key: a `thresholds` list is searched whenever the state, the mode, the arming or
+a blocking reason changes, the key is read in this one state.
+
 Two things follow for a theme. A box with a `thresholds` list matching governor state names will
 not match in these modes: the name is the mode's (`MODE_OFF`, `MODE_LIMIT`), not the state
 sensor's `OFF`. Such a box falls back to its plain text colour. A theme that wants to colour the
 two modes adds a threshold on the names `MODE_OFF` and `MODE_LIMIT`, the way it names the states.
 And the mode is configuration, not a reading: it changes only when the flight controller is
 reconfigured, so it costs one comparison per value change and nothing per frame.
+
+The words are as long as the language makes them, so the box makes room instead of the word: a
+text wider than the label is drawn in the largest font, the box's own or a smaller one, in which
+it fits, on two or more lines where the height allows it. It breaks after a blank, a comma or a
+hyphen, never inside a word, and stays clear of the caption. Only a text that fits in no font, such
+as several reasons at once in a small box, is left to the label to wrap in the smallest one and can
+run into the caption. A text that fits as it is keeps the theme's font and place. This is worked out
+when the text changes, not per frame, and only where the box's font is one of the sizes from
+`XXLSIZE` to `TINSIZE`; `BOLD` and a `font` given as a function are used as they stand. So a theme sets
+the font the short states should have and no `max_chars_lowres`, which would cut the word.
+`bin/dashboard/verify_governor_texts.lua` checks every state and reason in every shipped theme
+with this box on the three screen sizes.
 
 The value a box reads is `source`, and the names are resolved in
 `widgets/dashboard/objects/common.lua`, `mapTelemetrySource`: a fixed set that comes straight
@@ -1499,6 +1525,23 @@ screen changes:
 | `ctx.run(entry, option, after)` | the entry's work, or `option`'s when one is given, and then what follows it — the menu's own record and option of that id, whatever table is handed in; `after` replaces the entry's own follow-up, `nil` keeps it |
 | `ctx.status(id)` | what became of the last `ctx.run` of that entry in this visit to fullscreen: `nil`, `"busy"`, `"ok"` or `"failed"` |
 | `ctx.info(entry)` | what the entry knows about the state it acts on, read now: `{ used, total }` of the blackbox for `erase_blackbox`, `nil` for the others |
+
+### A button that is held, and a tap beside a small one
+
+EdgeTX drops the click of a button that is held longer than 400 ms, unless the button has a `longpress`. The widget
+therefore gives every `button` with a `press` in a fullscreen tree, a theme's own views included, a `longpress` that does
+what `press` does. A theme that wants something else there sets `longpress` itself, and that one stays.
+
+A small button can take a tap beside it as well: give it `name = "wide"`, in the root list of the tree and with `x`,
+`y`, `w` and `h` as numbers, without `pos`, `size`, `visible` or `active`. A short tap that meets no button and lies within an eighteenth of the screen's height of it,
+across and down, then runs its `press`; between two, the nearer one. A tap on another button stays that button's; something drawn over it that is no button does
+not keep a short tap away, only a held one.
+
+A finger held beside it, longer than 250 ms, does the same as it is lifted, unless it slid away, another view opened
+meanwhile or it came down in the first four passes of the screen: such a finger lay there before the screen was built. EdgeTX names the place of a held finger from the corner of the object it met, though, not of the screen. So it
+is answered only where no other `box` or `rectangle` of the tree could have such a place: a background that begins at 0,0
+is in nobody's way, a card of 200 by 100 elsewhere takes the first 200 by 100 pixels of the screen out. One without its
+place and size as numbers takes out all of it, and so does a `circle`.
 
 ### The theme draws, the widget acts
 

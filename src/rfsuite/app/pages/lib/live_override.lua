@@ -2,7 +2,8 @@
 -- a value, and every edit is sent to the board's RAM before Save writes it to EEPROM.
 --
 -- One instance per page visit, created when the page loads and dropped when it closes. It owns:
---   * the override itself -- one write per input, `on` to hold it, `off` to release it;
+--   * the override itself -- one write per input, `on` to hold it, `off` to release it. Where the firmware knows a time for it
+--     (lib/override_timeout.lua) it holds for three seconds and is renewed after one, so that it does not outlive the radio;
 --   * the confirm dialog, which also says so when the armed state cannot be read;
 --   * the live-write cadence -- "periodic" sends a changed value at most every `interval` seconds,
 --     "settle" sends it once it has been left unchanged for `interval` seconds;
@@ -55,6 +56,12 @@ function M.now()
   return 0
 end
 
+-- An answer that takes longer than this part of the override's time is asked for again. The queue's usual two seconds are too
+-- many of three.
+local REPLY_PART = 1 / 5
+-- From this part of the time on a renewal goes before everything else.
+local URGENT_PART = 2 / 3
+
 local Override = {}
 Override.__index = Override
 
@@ -83,15 +90,17 @@ function M.saveWriting()
     and (progress.phase == (phases.WRITE or "write") or progress.phase == (phases.COMMIT or "commit"))
 end
 
---- opts: command (MSP id), inputs, on, off (values), cadence ("periodic" or "settle"), interval
---- (seconds). `inputs` is the list of indices the command takes one write each for, with the
---- payload { index, lo, hi } (MSP_SET_MIXER_OVERRIDE). Left out, the command sets every output in
---- one write with the payload { lo, hi } (MSP_SET_SERVO_OVERRIDE_ALL).
+--- opts: api (the module of the message, under tasks/msp/api/), inputs, on, off (values), cadence ("periodic" or "settle"),
+--- interval (seconds). `inputs` is the list of indices the message takes one write each for (mixer_override). Left out, one
+--- write sets every output (servo_override_all).
 function M.new(opts)
   opts = opts or {}
+  local api = loadModule("tasks/msp/api/" .. tostring(opts.api) .. ".lua") or {}
   return setmetatable({
-    command = opts.command,
-    inputs = opts.inputs,
+    api = opts.api,
+    command = api.writeCommand,
+    payload = api.buildWritePayload,
+    inputs = opts.inputs or { 0 },
     onValue = opts.on,
     offValue = opts.off,
     cadence = opts.cadence == "settle" and "settle" or "periodic",
@@ -106,27 +115,124 @@ function M.new(opts)
   }, Override)
 end
 
--- `sendIf` guards a value that is switched on or followed; without one the value is the release.
-local function queueValue(self, queue, value, sendIf)
-  local gate, identity = self.identityGate, self.overrideIdentity
-  if not queue or not gate or not identity then return false end
-  local lo = value % 256
-  local hi = math.floor(value / 256) % 256
-  local queueFor = sendIf and gate.queueSessionWrite or gate.queueSessionRelease
-  local function write(payload)
-    return queueFor(identity, {
-      command = self.command,
-      payload = payload,
-      isWrite = true,
-      sendIf = sendIf,
-      processReply = function() end
-    })
+-- The page is drawn anew once the override is off. Given up last, so that a pass stopped before it leaves it to the next one.
+local function redraw(self)
+  local refresh = self.refresh
+  if not refresh then return end
+  refresh()
+  self.refresh = nil
+end
+
+-- What lets go has to arrive: a release, and the values that are taken back. Where the link falls before they are out, the queue
+-- drops them with everything else of that link (Queue:dropBefore) and tells it here, and they are put in once more. They then
+-- wait for the same flight controller; another one does not get them. Not where the queue is emptied for an armed model.
+local function throughLoss(message)
+  local failed = message.errorHandler
+  message.errorHandler = function(dropped, reason)
+    local runtime = _G.__rfsuite_msp_runtime_module
+    local state = runtime and runtime.getState and runtime.getState()
+    if reason ~= "cleared" or not state or not state.queue or state.lastConnected == true then
+      if failed then return failed(dropped, reason) end
+      return
+    end
+    local again = {}
+    for key, value in pairs(dropped) do
+      if string.sub(key, 1, 2) ~= "__" then again[key] = value end
+    end
+    again.forLink = dropped.__for
+    state.queue:add(again)
+    log("debug", "lost with the link, put in again: command %s", tostring(again.command))
   end
-  if type(self.inputs) ~= "table" then return write({ lo, hi }) end
-  for _, index in ipairs(self.inputs) do
-    if not write({ index, lo, hi }) then return false end
+  return message
+end
+
+-- One write for input number `at`. `sendIf` guards a value that is switched on or renewed; without one the value is the release,
+-- which carries no time on any firmware.
+local function queueInput(self, at, value, sendIf, inFront)
+  local gate, identity, held = self.identityGate, self.overrideIdentity, self.held
+  if not gate or not identity or not self.payload then return false end
+  local timed = sendIf ~= nil and self.timed == true
+  local message = {
+    command = self.command,
+    payload = self.payload({ index = self.inputs[at], value = value, timeout = timed and self.hold * 1000 or nil }),
+    isWrite = true,
+    sendIf = sendIf,
+    timeout = timed and self.hold * REPLY_PART or nil,
+    -- What is left of a send when an answer comes late would go out with a later message, unasked, and hold the outputs again.
+    -- Without a time nothing is renewed, and the release goes out behind it in any case.
+    dropLeftoverOnComplete = timed,
+    processReply = function(message)
+      -- One with a part dropped may never have left whole, and the answer be that to an older request: sent again when it is due.
+      if not sendIf or self.held ~= held or message.__dropped then return end
+      -- Counted from when it was sent: the flight controller has taken it no earlier.
+      local now = M.now()
+      held[at] = message.__sentAt or now
+      self.resumeAt = now + (now - held[at])
+      if not self.shown and self:confirmed() then
+        log("info", "confirmed by the flight controller")
+        if self.refresh then self.refresh() end
+        self.shown = true -- last: an answer that is stopped before this is handled once more
+      end
+    end,
+    errorHandler = function(_, reason)
+      -- A renewal that fails is made up for by the next one, or the time runs out.
+      if not sendIf or reason == "withheld" or self.held ~= held or held[at] then return end
+      -- Only noted here: the queue may be about to be emptied, and a release that is put in now would go with the rest (isOn).
+      log("warn", "input %d not confirmed by the flight controller (%s)", self.inputs[at], tostring(reason))
+      self.unanswered = at
+    end
+  }
+  if not sendIf then return gate.queueSessionRelease(identity, throughLoss(message)) end
+  if not gate.queueSessionWrite(identity, message, inFront) then return false end
+  if timed then self.out = message end
+  return true
+end
+
+local function queueValue(self, queue, value, sendIf)
+  if not queue then return false end
+  for at = 1, #self.inputs do
+    if not queueInput(self, at, value, sendIf) then return false end
   end
   return true
+end
+
+-- The input whose last acknowledged write is the oldest, and how old that is. One without an answer yet counts from the start.
+local function oldest(self)
+  local at, from = 1, nil
+  for i = 1, #self.inputs do
+    local since = self.held[i] or self.since
+    if from == nil or since < from then at, from = i, since end
+  end
+  return at, M.now() - from
+end
+
+--- Has the flight controller acknowledged the override for every input? Until then the page does not show it as on, and
+--- nothing is sent live: the outputs may still follow the sticks.
+function Override:confirmed()
+  if not self.active then return false end
+  for i = 1, #self.inputs do
+    if not self.held[i] then return false end
+  end
+  return true
+end
+
+--- Has the time run out? The flight controller has let go then, or does so at any moment, and a write that went out now would
+-- move the outputs unasked.
+function Override:lapsed()
+  if not self.timed then return false end
+  local _, age = oldest(self)
+  return age >= self.hold
+end
+
+-- One renewal at a time, in front of what waits: a save or a read behind it can take longer than the override has. But not back
+-- to back while something waits, or a slow link would carry nothing else.
+local function renew(self, queue)
+  if not self.timed or self.out and queue:holds(self.out) then return end
+  local at, age = oldest(self)
+  if age < self.hold * self.time.RENEW then return end
+  if age < self.hold * URGENT_PART and not queue:isProcessed() and M.now() < (self.resumeAt or 0) then return end
+  queueInput(self, at, self.onValue, self.liveGuard, true)
+  log("trace", "renewed: input %d, %.2f s old", self.inputs[at], age)
 end
 
 function Override:enable(queue, readyCheck, refresh)
@@ -135,15 +241,18 @@ function Override:enable(queue, readyCheck, refresh)
   local runtime = _G.__rfsuite_msp_runtime_module or loadModule("tasks/msp/runtime.lua")
   local gate = runtime and runtime.pageIdentity and runtime.pageIdentity()
   local identity = gate and gate.captureLiveIdentity()
-  if not identity then return false end
+  self.time = self.time or (_G.rfsuite.require or loadModule)("lib/override_timeout.lua")
+  if not identity or not self.time then return false end
   local admission = {}
   self.admission = admission
-  local function refuse()
+  local function refuse(reason)
     if self.admission ~= admission then return end
+    -- Not answered is said; that the page has to be read again shows on the page itself.
+    if reason == "fc_unanswered" or reason == "max_retries" then self.ended = "unconfirmed" end
     self.admission = nil
     if refresh then refresh() end
   end
-  local accepted = gate.admitPageIdentity(identity, function()
+  local function start(timed, answerTook)
     if self.admission == admission and self.active then
       -- Handled again behind a stop: everything is queued already, and would go out twice.
       self.admission = nil
@@ -151,23 +260,49 @@ function Override:enable(queue, readyCheck, refresh)
       return
     end
     if self.admission ~= admission or not readyCheck() then refuse(); return end
-    self.retired = nil
+    self.retired, self.releasing = nil, nil
     self.identityGate, self.overrideIdentity, self.refresh = gate, identity, refresh
+    self.timed, self.held, self.since, self.out, self.shown, self.unanswered = timed, {}, M.now(), nil, nil, nil
+    -- One that does not say who it is is asked again and again, and each time the queue waits some seconds for nothing.
+    self.hold = (identity.id == nil and self.time.MOST_MS or self.time.holdFor(answerTook)) / 1000
     self.liveGuard = function()
-      if not self.active or self.retired then return false end
-      if not gate.pageIdentityCurrent(identity) then self.retired = true; return false end
+      if not self.active or self.retired or self.releasing then return false end
+      if not gate.pageIdentityCurrent(identity) or self:lapsed() then self.retired = true; return false end
       return true
     end
     -- On only once every input's write is queued: until then the guard holds back what a stop left,
     -- and the answer handled again starts over.
     if queueValue(self, queue, self.onValue, self.liveGuard) then
+      self.ended = nil -- what was said about an earlier one no longer holds
       self.active = true
-      log("info", "on: command %s, value %s", tostring(self.command), tostring(self.onValue))
+      log("info", "on: %s, value %s, %s", tostring(self.api), tostring(self.onValue),
+        timed and string.format("for %.1f s and renewed", self.hold) or "until switched off, the firmware knows no time")
     else
       log("warn", "on: no MSP queue, override not sent")
     end
     self.admission = nil
     if refresh then refresh() end
+  end
+  local accepted = gate.admitPageIdentity(identity, function()
+    if self.admission ~= admission or not readyCheck() then refuse(); return end
+    log("trace", "asked whether the firmware lets %s end by itself", tostring(self.api))
+    local askedAt = M.now()
+    local asked = gate.queueSessionWrite(identity, {
+      command = self.command,
+      payload = self.time.PROBES[self.api].payload,
+      isWrite = true,
+      completeOnErrorReplyAttempt = 1,
+      sendIf = function() return self.admission == admission end,
+      processReply = function(message)
+        -- With the wait for a pass to send it in, and for a second try: a link that loses answers gets more time.
+        start(self.time.known(self.api, message.__errorReply), M.now() - askedAt)
+      end,
+      errorHandler = function(_, reason)
+        if self.admission == admission then log("warn", "on: not answered (%s), override not sent", tostring(reason)) end
+        refuse(reason)
+      end
+    })
+    if not asked then refuse() end
   end, refuse)
   admission.asked = true
   if not accepted then refuse() end
@@ -175,45 +310,70 @@ function Override:enable(queue, readyCheck, refresh)
 end
 
 function Override:disable(queue)
-  self.admission = nil
+  -- Said first: a pass that is stopped in here is gone on with by the next one (isOn), and nothing is renewed in between.
+  self.admission, self.releasing = nil, true
   if queueValue(self, queue, self.offValue) then
-    log("info", "off: command %s, value %s", tostring(self.command), tostring(self.offValue))
+    log("info", "off: %s, value %s", tostring(self.api), tostring(self.offValue))
   else
     log("warn", "off: no MSP queue, release not sent")
   end
   self.active = false
-  self.liveGuard, self.refresh = nil, nil
+  self.liveGuard = nil
   self.identityGate, self.overrideIdentity = nil, nil
 end
 
 --- Is the override on? Asked by the page in every pass and as it draws. A link that was lost takes the override with it:
 --- nothing goes live any more (liveGuard), so the page must not go on claiming otherwise. Once the flight controller is back
 --- it gets its release, which the queue keeps from any other one that has an id, and the pilot may switch the override on again.
+--- One that could not be renewed in its time is over as well, link or not, and at once.
 function Override:isOn()
-  if not self.active then return false end
-  if self.liveGuard and self.liveGuard() then return true end
+  if not self.active then
+    redraw(self)
+    return false
+  end
   local runtime = _G.__rfsuite_msp_runtime_module
   local state = runtime and runtime.getState and runtime.getState()
+  -- Nothing goes out while the model is armed, a release neither.
+  if state and state.lastArmed == true then return true end
+  if self.releasing then
+    self:disable(state and state.queue)
+    redraw(self)
+    return false
+  end
+  local lapsed = self:lapsed()
+  if not lapsed and self.liveGuard and self.liveGuard() then
+    if not self.unanswered or self.held[self.unanswered] then return true end
+    -- Switched on, and the flight controller did not say yes. It may have taken the write all the same, so it is released.
+    self.ended = "unconfirmed"
+    self:disable(state and state.queue)
+    redraw(self)
+    return false
+  end
   local link = state and state.link
-  if not link or not link.up or not link.cleaned then return true end
+  local up = link and link.up and link.cleaned
+  if not lapsed and not up then return true end
   local identity = self.overrideIdentity
-  if identity.id == nil and identity.link ~= link then
+  if up and identity.id == nil and identity.link ~= link then
     -- Switched on without an id, so nobody can say whether this is the same flight controller. An OFF harms none: it goes to
     -- the one that is there. Noted for a pass that is stopped behind this.
     self.overrideIdentity = { link = link, off = true }
-  elseif link.id == nil and not identity.off then return true end
-  log("info", "ended by a lost link")
-  self.ended = true
-  local refresh = self.refresh
-  self:disable(state.queue)
-  if refresh then refresh() end
+  elseif not lapsed and link.id == nil and not identity.off then return true end
+  log("info", lapsed and "ended: not renewed in its time" or "ended by a lost link")
+  self.ended = lapsed and "lapsed" or true
+  self:disable(state and state.queue)
+  redraw(self)
   return false
 end
 
---- For the page's getViewState while `ended` stands: an override that a lost link has ended is said once, until the pilot has
+--- For the page's getViewState while `ended` stands: an override that has ended by itself is said once, until the pilot has
 -- read it. What was changed on the page is still there behind it.
 function Override:notice()
-  return "notice", "@i18n(app.live_override.ended_title)@", "@i18n(app.live_override.ended_message)@", function()
+  local title, message = "@i18n(app.live_override.ended_title)@", "@i18n(app.live_override.ended_message)@"
+  if self.ended == "lapsed" then message = "@i18n(app.live_override.lapsed_message)@" end
+  if self.ended == "unconfirmed" then
+    title, message = "@i18n(app.live_override.unconfirmed_title)@", "@i18n(app.live_override.unconfirmed_message)@"
+  end
+  return "notice", title, message, function()
     self.ended = nil
     if self.page then self.page.refresh() end
   end
@@ -301,9 +461,14 @@ function Override:tick(values, send)
     if self.lastSentAt and now - self.lastSentAt < self.interval then return false end
   end
   if self.sent and sameFlat(self.sent, values) then return false end
-  if send(values, self.liveGuard) ~= true then return false end
-  self.sent = copyFlat(values)
+  -- Said before it is queued: a pass stopped behind that must not leave the value out of what leaving takes back.
+  local before = self.sentAny
   self.sentAny = true
+  if send(values, self.liveGuard) ~= true then
+    self.sentAny = before
+    return false
+  end
+  self.sent = copyFlat(values)
   self.lastSentAt = now
   log("trace", "live write queued (%s)", self.cadence)
   return true
@@ -335,7 +500,7 @@ end
 -- of *, and calls the functions below from its hooks. A visit that never presses * never loads this file.
 --
 --   local LIVE = {
---     command = ..., inputs = ..., on = ..., off = ..., cadence = ..., interval = ...,   -- as in M.new
+--     api = ..., inputs = ..., on = ..., off = ..., cadence = ..., interval = ...,   -- as in M.new
 --     canStart = function() ... end,          -- may it be switched on, and may a live write go out?
 --     record = function() ... end,            -- what was read from the flight controller
 --     values = function(record) ... end,      -- the values of a record that are changed live
@@ -379,7 +544,10 @@ function M.press(ui, page, text, uncertainText)
     if not current() then return end
     -- Yes answers what was asked: the override can have ended while the question stood, and is not switched on for that.
     if on then
-      if self.active then self:disable(queueNow()) end
+      if self.active then
+        self:disable(queueNow())
+        return redraw(self)
+      end
     -- Asked again: Yes comes later than the press, and the page may have changed since.
     elseif not self.active and page.canStart() then
       self:enable(queueNow(), function() return current() and page.canStart() end, self.page.refresh)
@@ -388,16 +556,25 @@ function M.press(ui, page, text, uncertainText)
   end })
 end
 
---- From the page's wakeup: sends what was changed, when it is due.
+--- From the page's wakeup, in every pass: sends what was changed, when it is due, and renews the override.
 function Override:live()
   local page = self.page
-  if not self:isOn() or not page.ui.dirty then return end
-  self:tick(page.spec.shown(), function(values, guard)
-    local queue = queueNow()
-    if not queue or not queue:isProcessed() or not page.spec.canSend() then return false end
-    page.spec.send(queue, page.spec.with(values), guard, function(_, reason) self:writeFailed(reason) end)
-    return true
-  end)
+  if not self:isOn() then return end
+  local queue = queueNow()
+  if not queue then return end
+  if page.ui.dirty and self:confirmed() then
+    self:tick(page.spec.shown(), function(values, guard)
+      if not queue:isProcessed() or not page.spec.canSend() then return false end
+      -- A lost answer must not hold the queue for longer than the override lasts.
+      local to = self.timed and { add = function(_, message)
+        message.timeout = self.hold * REPLY_PART
+        return queue:add(message)
+      end } or queue
+      page.spec.send(to, page.spec.with(values), guard, function(_, reason) self:writeFailed(reason) end)
+      return true
+    end)
+  end
+  renew(self, queue)
 end
 
 --- Reload, or leaving (`closing`), without Save: what went out live is taken back first, while the override still holds the
@@ -411,7 +588,7 @@ function Override:leave(closing, unstored)
     self:rollback(function(record)
       local queue = queueNow()
       if not queue then return false end
-      page.spec.send(queue, record)
+      page.spec.send({ add = function(_, message) return queue:add(throughLoss(message)) end }, record)
       sent = true
       return true
     end)

@@ -175,8 +175,12 @@ for _, page in ipairs(PAGES) do
     save()
     run(at % 12)
     local hit = false
-    debug.sethook(function() debug.sethook() hit = true error("CPU limit", 0) end, "", 150 * at)
-    pcall(pass)
+    -- The hook is set and taken off inside the protected call: a count that ends right behind the pass must not raise in this file.
+    pcall(function()
+      debug.sethook(function() debug.sethook() hit = true error("CPU limit", 0) end, "", 150 * at)
+      pcall(pass)
+      debug.sethook()
+    end)
     debug.sethook()
     if hit then stops = stops + 1 end
     through()

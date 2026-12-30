@@ -1,0 +1,7 @@
+{
+  "id": "override-lapses",
+  "name": "Servo and mixer overrides end by themselves",
+  "commands": [
+    "lua5.3 bin/msp/verify_override_lapses.lua"
+  ]
+}
