@@ -184,6 +184,18 @@ r = fly("system/deck", {}, nil, function() _G.rfsuite.require("widgets/dashboard
 control(r, "a part that is not there", "system/deck")
 check(r.files ~= "" and r.settled, "a part that is not there: the start of the flight is another try, and one only", r.files .. " " .. tostring(r.settled))
 
+-- A call that was stopped at the instruction limit, wherever that was taken for nothing: the radio tells it in the next one.
+for _, used in ipairs({ 99, 100 }) do
+  r = fly("system/deck", {}, nil, function(w)
+    local usage = _G.getUsage
+    _G.getUsage = function() return used end
+    w.refresh(w, nil, nil)
+    _G.getUsage = usage
+  end)
+  control(r, "a call at " .. used .. " percent", "system/deck")
+  check((r.files == "") == (used < 100), "a call at " .. used .. " percent: the start of the flight " .. (used < 100 and "loads nothing" or "is another try"), r.files)
+end
+
 -- A view whose readings could not be asked for.
 r = fly("system/deck", {}, nil, function(w)
   local Views = _G.rfsuite.require("widgets/dashboard/views.lua")

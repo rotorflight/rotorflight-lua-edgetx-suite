@@ -390,6 +390,9 @@ local function traceInstructionUsage(self)
   -- aside. The overlay's ground half is the one caller (inflight/prime.lua); nothing else reads it
   -- and nothing decides anything about the dashboard from it.
   self._usageLast = percent
+  -- The last call was stopped at the limit. The stop is raised once and the innermost pcall takes it, often for "nothing there", and
+  -- what was built of that can stand.
+  if percent >= 100 then _G.rfsuite.notePartFailed() end
 
   -- The cheap path, taken on all but one pass in fifty: two comparisons and a clock read.
   -- Sampling has to happen on every pass, because the peak is the point of the line.
