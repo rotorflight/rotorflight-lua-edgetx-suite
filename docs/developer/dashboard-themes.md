@@ -131,7 +131,7 @@ Something that is to go is announced here a release before it does.
 | Version | What a theme can rely on from it on |
 | --- | --- |
 | 1 | What this page says without naming a version. |
-| 2 | `suite.log`; `ctx.fuelLevels` and own actions in `ctx.phasePages` in the settings module; [tile pictures](#the-manifest-initlua) for the dark scheme; [`ctx.page`](#a-theme-that-draws-the-pages-itself) for a view in the widget; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
+| 2 | `suite.log`; `state.writesHeld` and `state.inflight`; `ctx.fuelLevels` and own actions in `ctx.phasePages` in the settings module; [tile pictures](#the-manifest-initlua) for the dark scheme; [`ctx.page`](#a-theme-that-draws-the-pages-itself) for a view in the widget; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
 
 An older suite, from before the contract, hands over nothing: `suite` is `nil` there. A phase module
 that uses it without asking raises, and the widget draws the Default theme in its place.
@@ -936,6 +936,8 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.profile`, `state.rateProfile` | The numbers of the active PID profile and of the active rate profile as last read, `nil` until then. |
 | `state.batteryProfile` | The number of the battery profile as last read, `nil` until then. The profiles are 1 to 6. |
 | `state.battery_config` | The battery settings of the flight controller, `nil` until they have been read: `batteryCapacity` in mAh, and where the firmware sends them, the capacities of the six profiles as `batteryCapacity_0` to `batteryCapacity_5`, so that of `state.batteryProfile` is found one lower. The limits for one cell are `vbatmincellvoltage`, `vbatwarningcellvoltage`, `vbatfullcellvoltage` and `vbatmaxcellvoltage`, in hundredths of a volt, and `batteryCellCount` is the cell count set there, 0 where the flight controller counts by itself. The reserve set there is `consumptionWarningPercentage`, in percent; one set for the model on the radio goes before it. Read only: it is the suite's own table. |
+| `state.writesHeld` | Since version 2. `true` for a while after a link lost in flight has come back: the suite then still holds back what writes to the flight controller, the battery profiles among it. A theme that draws the menu's entries itself (`ctx.visible`) puts it into its `renderKey`, together with `state.batteryProfile`, whether there is a `state.battery_config`, and `state.inflight`; else a button there stays as it was until the menu is opened again. |
+| `state.inflight` | Since version 2. A table while the surface of the in-flight tuning is open, `nil` otherwise. What is in it is the suite's own. |
 | `state.consumedMah` | The capacity used, in mAh. It starts at 0, and is `nil` while the suite's own fuel estimate says it has none. |
 | `state.fuelTelemetrySeen` | `true` once a fuel reading has arrived on this connection, `false` again when the link is lost or the suite's fuel estimate says it has none. `state.fuel` starts at 0, so a theme asks this first to tell an empty pack from one not read yet. |
 | `state.throttlePercent` | The throttle in percent, a whole number; 0 until it has been read. |

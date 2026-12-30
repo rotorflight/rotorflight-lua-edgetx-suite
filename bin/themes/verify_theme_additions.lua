@@ -474,7 +474,34 @@ local function zoneChecks()
   check(not checker(2, 'ctx.keys.mdl = "openView:menu"'), "checker: nothing but the page")
 end
 
-local GROUPS = { zone = zoneChecks, tile = tileChecks, settings = settingsChecks, log = logChecks, look = lookChecks, picture = pictureChecks }
+-- ---------------------------------------------------------------------------
+-- `state.writesHeld` and `state.inflight`: named in the guide, and a theme is built with them
+-- ---------------------------------------------------------------------------
+
+local function heldChecks()
+  local guide = bytes("docs/developer/dashboard-themes.md")
+  for _, name in ipairs({ "writesHeld", "inflight", "derived.model_image_size" }) do
+    check(string.find(guide, "\n| `state." .. name .. "` | Since version 2.", 1, true) ~= nil, "the guide has a row for state." .. name)
+  end
+  -- What the menu's own key goes by is what the guide tells a theme to go by.
+  newWorld()
+  local Menu = _G.rfsuite.require("widgets/dashboard/fullscreen_menu.lua")
+  local plain = Menu.stateKey({ batteryProfile = 1 })
+  for label, state in pairs({ ["the held writes"] = { batteryProfile = 1, writesHeld = true }, ["the profile"] = { batteryProfile = 2 },
+      ["the battery's settings"] = { batteryProfile = 1, battery_config = {} } }) do
+    check(Menu.stateKey(state) ~= plain, "the menu is drawn again with " .. label)
+  end
+  if selfTest then return end
+  local function checker(text)
+    return (judge({ ["init.lua"] = 'return { name = "T", contract = 2, preflight = "widget.lua" }',
+      ["widget.lua"] = 'return { build = function(_, state) return { { type = "label", x = 0, y = 0, text = tostring(' .. text .. ') } } end }' }))
+  end
+  check(checker('state.writesHeld == true and type(state.inflight) == "table"'), "checker: a theme that asks for them is green")
+  check(not checker("state.writesHeld and state.nothing.there"), "checker: what it does while writes are held is run")
+  check(not checker("state.inflight and state.nothing.there"), "checker: and while the tuning is open")
+end
+
+local GROUPS = { held = heldChecks, zone = zoneChecks, tile = tileChecks, settings = settingsChecks, log = logChecks, look = lookChecks, picture = pictureChecks }
 
 if selfTest then
   local API = "widgets/dashboard/theme_api.lua"
@@ -511,6 +538,7 @@ if selfTest then
     { "zone", "the page's readings not read", RUNTIME, "if zoneView ~= nil and zoneView.pages ~= nil then viewSources", "if false then viewSources" },
     { "zone", "the page's key not asked", RUNTIME, "if entry.pages ~= nil then return viewsModule().viewKey(self, entry, entry.id) end", 'if entry.pages ~= nil then return "" end' },
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
+    { "held", "the menu's key without the held writes", "widgets/dashboard/fullscreen_menu.lua", '(state.writesHeld == true and "h" or "")', '""' },
     { "picture", "read for every theme", DERIVED, "if sized then snap", "if true then snap" },
     { "picture", "read with every reading", DERIVED, "  if file == sizedFile then return size end\n", "" },
     { "picture", "one picture's size for all", DERIVED, "if file == sizedFile", "if sizedFile" },
@@ -536,7 +564,7 @@ if selfTest then
   os.exit(missed == 0 and 0 or 1)
 end
 
-for _, name in ipairs({ "log", "look", "picture", "settings", "tile", "zone" }) do GROUPS[name]() end
+for _, name in ipairs({ "log", "look", "picture", "settings", "tile", "zone", "held" }) do GROUPS[name]() end
 dropFolder()
 Stubs.releaseCard()
 print(string.format("theme additions: %d checks, %d failures", checks, failures))

@@ -43,7 +43,7 @@
 --     CONDITION_BUDGET instructions per call on any of them.
 --
 -- A free-form theme, whether it takes fullscreen or not, is also built in each phase with the facts that can be missing on
--- a radio -- the link's time, the transmitter's battery, a model picture and its size, the ESC status --, without all of them and without
+-- a radio -- the link's time, the transmitter's battery, a model picture and its size, the ESC status, leave to write to the flight controller --, without all of them and without
 -- each one. Every getter of these builds is asked once, since that is where a theme reads them. It is red where the module
 -- or a getter raises.
 --
@@ -260,6 +260,8 @@ local function addFacts(state, lacks)
   state.derived = { model_name = "Model", model_image_own = picture,
     model_image = picture and "/IMAGES/Model.png" or SRC_PREFIX .. "widgets/dashboard/gfx/logo.png" }
   if state.rfConnected and lacks ~= "everything" and lacks ~= "the link's time" then state.linkSeconds = 95 end
+  -- A link that has come back in flight, with the tuning surface open.
+  if lacks == "leave to write" then state.writesHeld, state.inflight = true, {} end
 end
 
 -- What a module lists in its `sources`: a phase module's are asked for without a zone and its pairs completed, a
@@ -540,7 +542,7 @@ end
 -- Builds one surface with every fact there, with none, and with each one missing by itself. `build(state, lacks)` runs the
 -- module as the widget does and answers the nodes. The first that fails is told, the others would mostly repeat it.
 local LACKS = { false, "everything", "the link's time", "the transmitter's battery", "the model's picture", "the size of the model's picture",
-  "the ESC status" }
+  "the ESC status", "leave to write" }
 local function checkFacts(label, phase, shown, build)
   for _, lacks in ipairs(LACKS) do
     lacks = lacks or nil
