@@ -294,7 +294,9 @@ end },
 
 The announcements do not depend on any of this. `bin/themes/validate.lua` refuses a theme that says
 `linkLost = true` and whose page looks the same with `state.linkLostSeconds` as without it, or shows it only once it is
-built anew.
+built anew. The page has to show the loss without the optional facts as well: a sign that needs `state.txBattery`, a picture
+of the model's own or an ESC status is missing on a radio without them. `state.txBattery` itself goes to `nil` once the
+waiting screen has taken the place of a view that alone names it.
 
 ### What a phase change costs
 
