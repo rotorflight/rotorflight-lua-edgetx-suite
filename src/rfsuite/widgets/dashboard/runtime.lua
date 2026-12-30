@@ -4845,11 +4845,10 @@ end
 end -- of the block scoping the telemetry read's helpers
 
 -- The readings that have no mark beside them saying whether they were read, each with what version 1 of the theme contract
--- says it is until then (stateCompatMeta). Not read is nil, which the suite draws as a dash. `consumedMah` is one more: that
--- version lets it be nil.
+-- says it is until then (stateCompatMeta). Not read is nil, which the suite draws as a dash.
 utils.READINGS = {
   rpm = 0.0, current = 0.0, watts = 0.0, throttlePercent = 0, voltage = 0.0, bec_voltage = 0.0,
-  escTemp = 0, mcuTemp = 0, altitude = 0.0, lq = 0.0, rss1 = 0.0, rss2 = 0.0,
+  escTemp = 0, mcuTemp = 0, altitude = 0.0, lq = 0.0, rss1 = 0.0, rss2 = 0.0, consumedMah = 0.0,
 }
 
 --- Forgets what the connection before has sent, at the start and with each new session: only what this one sends is shown.
@@ -4865,7 +4864,6 @@ function utils.forgetReadings(state)
   for field in pairs(utils.READINGS) do
     if not heard[field] then state[field] = nil end
   end
-  if not heard.consumedMah then state.consumedMah = nil end
   if not heard.lq then state.lqSource = nil end
   if not heard.current then state.escLoad = nil end
   state.profile, state.rateProfile, state.batteryProfile = nil, nil, nil
@@ -4989,7 +4987,12 @@ end
 local stateCompatMeta = {
   __index = function(state, key)
     local entry = compatNames[key]
-    if entry == nil then return rawget(state, "unreadIsZero") and utils.READINGS[key] or nil end
+    if entry == nil then
+      if not rawget(state, "unreadIsZero") then return nil end
+      -- nil in version 1 as well while SmartFuel says that it has none.
+      local smart = key == "consumedMah" and _G.rfsuite.session.smartfuel
+      return not (smart and smart.unavailable) and utils.READINGS[key] or nil
+    end
     local flight = rawget(state, "flight")
     local record = flight and flight[entry[1]]
     return record and record[entry[2]]
@@ -5983,7 +5986,7 @@ function Runtime.new(zone, options)
       -- The read has left this call to the answer that found the flight controller. The pack voltage is still taken here,
       -- because the reset below forgets the sensors: until they are found again, a second or two, there would be none, and the
       -- cell count would be guessed from the last pack's.
-      if not readThisPass and Sensors and type(Sensors.getValue) == "function" then
+      if not readThisPass and not self._sensorsKept and Sensors and type(Sensors.getValue) == "function" then
         local voltage = Sensors.getValue("voltage")
         if type(voltage) == "number" then self.state.voltage = voltage end
       end

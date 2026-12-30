@@ -432,10 +432,11 @@ end
 M.num = num
 
 -- A reader of one numeric state field, nil for anything that is not a number: `num(state[key])`
--- with the test written out, because a getter calls its reader on every frame.
+-- with the test written out, because a getter calls its reader on every frame. What is stored is asked for: over a theme that
+-- reads 0 for a value not read (widgets/dashboard/runtime.lua, stateCompatMeta) the suite's own pages draw a dash all the same.
 function M.field(state, key)
   return function()
-    local v = state[key]
+    local v = rawget(state, key)
     if type(v) ~= "number" then return nil end
     return v
   end

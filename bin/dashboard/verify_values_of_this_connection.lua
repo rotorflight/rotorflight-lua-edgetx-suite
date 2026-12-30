@@ -491,7 +491,7 @@ local function choose(theme)
   w.widget.reload(w.widget, true)
 end
 do
-  local ONE, TWO = "volts | 0 rpm 0 A 0 C nil", "two nil nil"
+  local ONE, TWO = "volts | 0 rpm 0 A 0 C 0.0", "two nil nil"
   for _, order in ipairs({ { "user/one", "system/deck", "user/one" }, { "user/one", "user/two", "user/one" }, { "user/two", "system/deck", "user/two" } }) do
     world(order[1], FEW)
     local raises = nil
@@ -514,6 +514,16 @@ do
   end
 end
 
+-- outside: the used capacity is nil for such a theme too while SmartFuel says that it has none, and the suite's own telemetry page
+-- draws a dash over it.
+do
+  world("user/one", FEW)
+  expect(w.widget.state.consumedMah == 0, "control: the used capacity not read is 0", w.widget.state.consumedMah)
+  local shown = used((telemetryPage()))
+  expect(shown ~= nil and string.sub(shown, 1, 1) == "-", "outside: the telemetry page over such a theme draws a dash", shown)
+  _G.rfsuite.session.smartfuel = { unavailable = true }
+  expect(w.widget.state.consumedMah == nil, "outside: the used capacity while SmartFuel has none", w.widget.state.consumedMah)
+end
 -- outside: a 0 that is sent is kept as one, also for the suite's own page behind it, where the link is gone and nothing is read again.
 do
   world("user/one", { ["Vbat"] = true, ["RQly"] = true, ["1RSS"] = true, ["2RSS"] = true, ["ARM"] = true, ["ARMD"] = true, ["Cel#"] = true, ["Hspd"] = true })

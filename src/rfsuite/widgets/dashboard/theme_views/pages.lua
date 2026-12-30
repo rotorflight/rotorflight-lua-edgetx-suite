@@ -62,7 +62,7 @@ function PAGES.battery(view, _, state)
     if state.mainPowerLost == true then return nil end
     return UD.fuel(state)
   end
-  local function used() return num(state.consumedMah) end
+  local used = UD.field(state, "consumedMah")
   local yellow, red = UD.fuelSteps(state)
   local byLevels = verdict(fuel, yellow, red)
   local limited = capacity ~= nil and capacity > 0

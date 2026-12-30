@@ -387,7 +387,7 @@ function M.build(children, zone, state, ctx)
   end
   local mahLabelW = mahWidths[6]
   local function mahValue()
-    local v = state.consumedMah
+    local v = rawget(state, "consumedMah")
     if type(v) ~= "number" then return nil end
     return math.floor(v + 0.5)
   end
