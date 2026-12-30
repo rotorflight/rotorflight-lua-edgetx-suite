@@ -5732,11 +5732,13 @@ function Runtime.new(zone, options)
     local wasFblConnected = self.lastFblConnected == true
     local ready, statusLine = updateConnectionState(self)
     -- With the link itself, and not with the flight controller: one that was never identified has sent figures as well.
-    -- Nor may the sensors go on answering for it; for one that was, they are reset further down. Not in a flight, which has
-    -- no identification between two losses either: its figures come from the sensors that were found.
+    -- Nor may the sensors go on answering for it; for one that was, they are reset further down. A flight, which has no
+    -- identification between two losses either, keeps those that were found; what they answer says nothing about who sent
+    -- it then, so a new session behind that trusts none of it.
     if self.state.rfConnected ~= true and next(self.state.heard) ~= nil then
-      if not wasFblConnected and self.state.armed ~= true and Sensors and type(Sensors.reset) == "function" then
-        Sensors.reset("link_lost")
+      if not wasFblConnected then
+        self._sensorsKept = self.state.armed == true or nil
+        if not self._sensorsKept and Sensors and type(Sensors.reset) == "function" then Sensors.reset("link_lost") end
       end
       self.state.heard = {}
     end
@@ -5905,6 +5907,7 @@ function Runtime.new(zone, options)
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
       self.state.armedTaken = false
+      if self._sensorsKept then self.state.heard = {} end
       utils.forgetReadings(self.state)
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
@@ -5987,6 +5990,7 @@ function Runtime.new(zone, options)
       if Sensors and type(Sensors.reset) == "function" then
         Sensors.reset()
       end
+      self._sensorsKept = nil
       if self.audioState and DashboardAudio and type(DashboardAudio.resetConnectionState) == "function" then
         DashboardAudio.resetConnectionState(self.audioState)
       end
@@ -6022,6 +6026,7 @@ function Runtime.new(zone, options)
       if Sensors and type(Sensors.reset) == "function" then
         Sensors.reset("link_lost")
       end
+      self._sensorsKept = nil
       -- The link is gone, so nothing can report what the board is doing with what the overlay
       -- last wrote. Both variables go back to 0 here rather than being left for the next tuning pass.
       pauseInflight(self)

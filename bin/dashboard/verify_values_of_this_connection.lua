@@ -332,8 +332,9 @@ do
 end
 
 -- other: a third helicopter behind one that was never identified, since its flight controller did not answer; the third sends no
--- headspeed. And the link gone and back within that time.
-for _, gap in ipairs({ 1, 30 }) do
+-- headspeed. And the link gone and back within that time. And the second one armed as its link went.
+for _, case in ipairs({ { 1 }, { 30 }, { 1, true }, { 30, true } }) do
+  local gap, armed = case[1], case[2] == true
   world("system/default")
   local push, mute = Stubs.onPush, true
   away(30)
@@ -347,13 +348,19 @@ for _, gap in ipairs({ 1, 30 }) do
   run(4)
   expect(w.widget.state.rpm == 1910 and not w.widget.state.fblConnected, "control: the second one's headspeed, and it is not identified",
     tostring(w.widget.state.rpm) .. ", " .. tostring(w.widget.state.fblConnected))
+  if armed then
+    set({ ["ARM"] = 1 })
+    run(2)
+    expect(w.widget.state.armed == true, "control: the second one is armed")
+  end
   w.stopped["Hspd"] = true
   away(gap)
+  set({ ["ARM"] = 0 })
   w.board, mute = 2, false
   back()
   settle()
   run(10)
-  expect(rawget(w.widget.state, "rpm") == nil, "other: the headspeed of one that was never identified, " .. gap .. " s without a link", w.widget.state.rpm)
+  expect(rawget(w.widget.state, "rpm") == nil, "other: the headspeed of one that was never identified" .. (armed and " and armed, " or ", ") .. gap .. " s without a link", w.widget.state.rpm)
 end
 -- other: a pass cut off at the radio's instruction limit while it takes the new one's only headspeed, ahead of its identification.
 do
