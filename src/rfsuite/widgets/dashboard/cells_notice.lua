@@ -160,6 +160,9 @@ function M.step(widget)
     else
       drop(widget, tile)
     end
+  elseif tile == nil and _G.rfsuite.clearModule then
+    -- Asked for a word whose time was over by then.
+    _G.rfsuite.clearModule("widgets/dashboard/cells_notice.lua")
   end
 end
 

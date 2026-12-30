@@ -564,6 +564,15 @@ local function zoneChecks()
   check(held and w._zoneViews.details == nil and w._zoneViews[1].pages == nil, "full screen lets the page go")
   pass(w, 60)
   check(shows("rpm="), "and it stands again behind it", texts())
+  -- The link goes on the ground: the waiting screen stands, and the page goes.
+  held = w._zoneViews.details ~= nil
+  _G.rfsuite.require("tasks/msp/runtime.lua").isFblConnected = function() return false end
+  local rssi = _G.getRSSI
+  _G.getRSSI = function() return 0, 45, 42 end
+  pass(w, 60)
+  check(held and w._zoneViews.details == nil and w._zoneViews[1].pages == nil and w._viewSourcesMemo == nil and not shows("the view"),
+    "the waiting screen lets the page go", texts())
+  _G.getRSSI = rssi
   -- A build that fails with the page in hand.
   _G.tile, _G.asked = nil, nil
   newWorld()
@@ -721,7 +730,10 @@ local function newerChecks()
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 1, 4, 40
   for _ = 1, 40 do pass(w) if w.state.armed then break end end
   check(w.state.armed == true and not shows(LONG), "gone as the model is armed")
-  check(stands(w, 200) == 0 and w.flightMode == "inflight", "and not in flight", w.flightMode)
+  check(stands(w, 300) == 0 and w.flightMode == "inflight", "and not in flight", w.flightMode)
+  for _, name in ipairs({ "ARM", "Gov", "Thr%" }) do Stubs.sensors[name] = 0 end
+  settle(w, "postflight")
+  check(stands(w, 100) == 0 and w._newerTheme == nil and not kept(), "over by the landing, and nothing of it is kept", tostring(kept()))
   newWorld()
   newerTheme(9)
   w = newWidget("user/mine")
@@ -904,6 +916,8 @@ if selfTest then
     { "zone", "the view's own sources read in the widget", RUNTIME, "if not inWidget then add(view) end", "add(view)" },
     { "newer", "taken away by a saved setting", RUNTIME, "if newer ~= nil and newer.path == selectedTheme then", "if false then" },
     { "newer", "kept over another theme", RUNTIME, "    local newer = self._newerTheme\n    self._newerTheme = nil\n", "    local newer = self._newerTheme\n" },
+    { "newer", "its file kept behind a flight", NOTICE, "elseif tile == nil and _G.rfsuite.clearModule then", "elseif false then" },
+    { "zone", "the page kept under the waiting screen", RUNTIME, "          utils.dropZonePages(self)\n          self._viewSourcesMemo = nil\n", "" },
     { "newer", "its file read at each load", RUNTIME, "elseif told == nil or told[selectedTheme] ~= true then", "else" },
     { "settings", "a word of the suite's that it does not offer here", FORM, "for i = 1, #GlobalKeys.OPTIONS do taken[GlobalKeys.OPTIONS[i].value] = true end", "for i = 1, #GlobalKeys.THEME_OPTIONS do taken[GlobalKeys.THEME_OPTIONS[i].value] = true end" },
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },

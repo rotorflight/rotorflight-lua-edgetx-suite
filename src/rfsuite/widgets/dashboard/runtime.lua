@@ -6808,8 +6808,13 @@ function Runtime.new(zone, options)
       -- which is drawn by the same builder.
       if not self.built then
         -- The splash or standby replaces whatever stood, a full-screen info bar included, whose
-        -- readings stop with it (fullscreen_controls.lua `refresh`).
+        -- readings stop with it (fullscreen_controls.lua `refresh`), and what a view in the widget has of
+        -- the suite's pages.
         self._fullscreenBarControls = nil
+        if self._zoneViews ~= nil and self._zoneViews.details ~= nil then
+          utils.dropZonePages(self)
+          self._viewSourcesMemo = nil
+        end
         if useStandby and not jobCapped(self, "standby") then
           self._job = { kind = "standby", step = standbyJobStep, fullscreen = fullscreenSplash, intro = intro }
         elseif not useStandby and not jobCapped(self, "splash") then
