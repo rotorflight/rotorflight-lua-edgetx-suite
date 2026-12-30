@@ -1,6 +1,5 @@
 -- EdgeTX MSP API: mixer_override (ported from Ethos)
--- Reference module: no shipped page loads it. It is kept for the developer API tester, which
--- loads a module by its name, and as the starting point for a page that needs this message.
+-- Used by the setup assistant and by the live override of the Mixer pages.
 -- Reads all 29 inputs (190); writes exactly one input (191): U8 index, U16 value and, only when
 -- the caller supplies `timeout`, a U16 timeout in ms. A timeout that is not a number is refused
 -- rather than dropped, because the untimed form is a persistent override.

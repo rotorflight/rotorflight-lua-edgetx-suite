@@ -15,7 +15,6 @@ local Common = nil
 local LiveOverride = nil
 local t = nil
 
-local MSP_SET_MIXER_OVERRIDE = 191
 local MIXER_OVERRIDE_OFF = 2501
 local MIXER_OVERRIDE_ON = 0
 -- MIXER_IN_STABILIZED_YAW: only the tail is held at centre while its trim is set.
@@ -179,7 +178,7 @@ end
 -- The board applies a live write at once (mixerInitConfig() ends the firmware's MSP_SET_MIXER_CONFIG
 -- handler) and keeps it in RAM only until Save writes it to EEPROM.
 local LIVE = {
-  command = MSP_SET_MIXER_OVERRIDE,
+  api = "mixer_override",
   inputs = OVERRIDE_INPUTS,
   on = MIXER_OVERRIDE_ON,
   off = MIXER_OVERRIDE_OFF,
@@ -244,7 +243,7 @@ function M.build(ctx)
   -- does after every rebuild, and the rotary reaches the others), and one holding the focus keeps
   -- EXIT from the tool, so the page could not be left until the rotary was turned.
   local locked = overrideActive()
-  if locked then
+  if locked and ui.override:confirmed() then
     displayTitle = displayTitle .. " *"
   end
   -- The header reads its actions when the page is built. The first edit takes the * away, so the

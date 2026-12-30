@@ -246,14 +246,15 @@ local function closedByLoss(passes, board)
   ui.config.swash_trim_0 = ui.config.swash_trim_0 + 1
   ui.dirty = true
   run(20)
-  local trial = payloads("A", start, MIXER)[1]
+  -- The last one before the loss is what holds an input: the first can be an OFF that asks what the firmware knows.
+  local trial, ons = payloads("A", start, MIXER)[1], payloads("A", 0, OVERRIDE)
   lose(passes)
   check(not pageOpen(), "page closed: the lost link closed it")
   local from = w.cycle
   back(board)
   run(200)
   if board == "A" then
-    local rollback, on = payloads("A", from, MIXER), payloads("A", 0, OVERRIDE)[1]
+    local rollback, on = payloads("A", from, MIXER), ons[#ons]
     check(#rollback == 1 and isOriginal(rollback[1], trial, 1), "page closed: the rollback is the record as it was read", #rollback)
     check(on ~= nil and releasesAll(payloads("A", from, OVERRIDE), on), "page closed: every input is released")
   end
@@ -464,7 +465,8 @@ do
   ui.config.swash_trim_0 = ui.config.swash_trim_0 + 1
   ui.dirty = true
   run(20)
-  local trial, on = payloads("A", start, MIXER)[1], payloads("A", start, OVERRIDE)[1]
+  local trial, ons = payloads("A", start, MIXER)[1], payloads("A", start, OVERRIDE)
+  local on = ons[#ons]
   check(trial ~= nil and on ~= nil, "one board: the trial value and the override are on it (control)")
   lose(15)
   w.mute, w.linkDown = { [UID] = true }, false

@@ -67,7 +67,7 @@ local function appendToolControl(children, widget, x, y, size, fill, glyph)
   if widget.state and widget.state.armed == true then return end
   glyph = glyph or WHITE
   children[#children+1] = {
-    type = "button", x = x, y = y, w = size, h = size, color = fill or COLOR_THEME_PRIMARY1 or BLACK,
+    type = "button", name = "wide", x = x, y = y, w = size, h = size, color = fill or COLOR_THEME_PRIMARY1 or BLACK,
     press = function() navigate(widget, AFTER_TOOL) end
   }
   local lineW = math.floor(size * 0.56)
@@ -123,7 +123,7 @@ function M.append(children, widget, side)
   appendToolControl(children, widget, gx - step, cy, size)
 
   children[#children+1] = {
-    type = "button", x = gx, y = cy, w = size, h = size, color = COLOR_THEME_PRIMARY1 or BLACK,
+    type = "button", name = "wide", x = gx, y = cy, w = size, h = size, color = COLOR_THEME_PRIMARY1 or BLACK,
     press = function() navigate(widget, AFTER_MENU) end
   }
 
@@ -150,7 +150,7 @@ function M.append(children, widget, side)
   end
 
   children[#children+1] = {
-    type = "button", x = cx, y = cy, w = size, h = size, color = COLOR_THEME_SECONDARY1 or RED,
+    type = "button", name = "wide", x = cx, y = cy, w = size, h = size, color = COLOR_THEME_SECONDARY1 or RED,
     press = function() navigate(widget, AFTER_CLOSE) end
   }
   children[#children+1] = {
