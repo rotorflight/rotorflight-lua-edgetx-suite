@@ -7,7 +7,8 @@
   | options.save(values)        | store these values, and report the outcome                       |
   | options.voltageEdited()     | the pilot has changed v_min or v_max                             |
   | controls                    | the rows the suite's own pages are made of (ui/controls.lua)     |
-  | phasePages(files, defaults) | the pages for the tiles of each phase, the keys and the info bar |
+  | fuelLevels                  | when the battery turns yellow and red, `low` and `critical`      |
+  | phasePages(files, defaults, actions) | the pages for the tiles of each phase, the keys, with `actions` of the theme's own, and the info bar |
 
   One of these belongs to one settings module: one theme, page, scope and model. It is made with
   the module and goes with it, so a Reload reads again. Which file a value is stored in, whose
@@ -34,6 +35,7 @@ end
 --- Answers the function that puts it on a context, which every call into the module needs: what it
 --- reads and stores, it does through the context of the call under way.
 function M.new(dashboardLib, theme)
+  local ThemeApi = (_G.rfsuite.require or loadModule)("widgets/dashboard/theme_api.lua")
   local ctx, io, values, given = nil, nil, nil, nil
   -- The pilot has changed the voltage range, and no save has stored it yet.
   local voltageEdited = false
@@ -77,9 +79,9 @@ function M.new(dashboardLib, theme)
     return Controls[key]
   end })
 
-  local function phasePages(files, defaults)
+  local function phasePages(files, defaults, actions)
     local FieldsForm = loadModule("app/pages/settings/dashboard/fields_form.lua")
-    local form = FieldsForm.new(loadModule("widgets/dashboard/theme_api.lua").of(theme.configurePath).dir, files)
+    local form = FieldsForm.new(ThemeApi.of(theme.configurePath).dir, files, actions)
     state.form, state.page = form, ctx.page and ctx.page.id
     -- Options loaded before this were read without the form, and its page would show its defaults for what is stored.
     -- Read again with it, into the table the theme holds already; what the theme has edited there stays.
@@ -112,6 +114,8 @@ function M.new(dashboardLib, theme)
   return function(at)
     ctx = at
     at.options, at.controls, at.phasePages = options, controls, phasePages
+    local _, _, levels = ThemeApi.choices(at.preferences or _G.rfsuite.preferences)
+    at.fuelLevels = levels
   end
 end
 

@@ -126,7 +126,7 @@ Something that is to go is announced here a release before it does.
 | Version | What a theme can rely on from it on |
 | --- | --- |
 | 1 | What this page says without naming a version. |
-| 2 | `suite.log`; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
+| 2 | `suite.log`; `ctx.fuelLevels` and own actions in `ctx.phasePages` in the settings module; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
 
 An older suite, from before the contract, hands over nothing: `suite` is `nil` there. A phase module
 that uses it without asking raises, and the widget draws the Default theme in its place.
@@ -1087,7 +1087,8 @@ page module itself, without a function, does not get them
 | `options.save(values)` | Stores the values given by name, and nothing else, and tells the pilot the outcome. Load first; `onSave` returns its answer. |
 | `options.voltageEdited()` | Call it where the pilot changes `v_min` or `v_max`. Until then a save leaves both as they are stored, so a range the dashboard takes from the pack stays automatic. Store both together. |
 | `controls` | The rows of the suite's own pages (`ui/controls.lua`). For a theme: `appendNumberField`, `appendComboSelect` and `appendRadioSwitch`, which add a row to the list they are given and answer its height; `appendSectionHeader`, whose height is `SECTION_H`; and `ROW_H`, `controlY` and `labelY` for a row the theme makes itself. |
-| `phasePages(files, defaults)` | The pages for the tiles of each phase, the keys and the info bar ([below](#choosing-what-a-tile-shows)): `files` names the phase modules in the theme's folder, `defaults` the theme's own options. Its `build(ctx)` and `save()` answer `false` where the page open is one of the theme's own. Call it once, in the function. |
+| `fuelLevels` | Since version 2. When the battery turns yellow and red for the suite, `low` and `critical` as in [`state.fuelLevels`](#facts-on-state-that-are-not-a-box-source), for a row that says what "as in the suite" stands for. Read only. |
+| `phasePages(files, defaults, actions)` | The pages for the tiles of each phase, the keys and the info bar ([below](#choosing-what-a-tile-shows)): `files` names the phase modules in the theme's folder, `defaults` the theme's own options, and `actions`, since version 2, what a key can do beside the suite's actions ([the Keys page](#choosing-what-a-tile-shows)). Its `build(ctx)` and `save()` answer `false` where the page open is one of the theme's own. Call it once, in the function. |
 
 A module that edits through `ctx.options` alone sets `offlineEdit = true`: its settings can then be
 opened for a model that is not connected.
@@ -1414,6 +1415,18 @@ boxes the widget binds them; a theme that draws itself finds them in `state.them
 `ctx.keys` itself, as the [actions](dashboard-views.md#what-follows-a-press) they stand for. Bindings start unbound. The radio-wide Keys page takes priority; rows for keys it
 holds are greyed out and marked *(global)*, and become editable when that page sets the key
 to Theme. Per-model theme bindings obey the same priority.
+
+Since version 2 a theme that draws itself can offer actions of its own there, a view it brings for example. They stand behind
+the suite's in each row and are stored under the same names:
+
+```lua
+local pages = ctx.phasePages({}, DEFAULTS, { { value = "link", label = "Link page" }, { value = "tools", label = "Own menu" } })
+```
+
+`value` is what is stored, a word that is none of the suite's five; an entry without a `value` or a `label`, or with one of
+theirs, is left out. The widget does not know these words: the theme binds them in its build, `ctx.keys.mdl = "openView:link"`
+where `state.themeConfig.theme_key_mdl` is `"link"`. A theme made of boxes has no build of its own, so an action of its own
+would do nothing there.
 
 ## A theme that takes fullscreen
 

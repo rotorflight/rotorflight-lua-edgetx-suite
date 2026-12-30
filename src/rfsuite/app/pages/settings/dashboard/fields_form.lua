@@ -101,8 +101,24 @@ local function phaseBoxes(folder, file, config)
 end
 
 --- A form for one theme. `folder` is the theme's own folder as the settings page loads it
---- (ending in "/"), `phases` the phase pages it shows: `{ preflight = "preflight.lua", ... }`.
-function M.new(folder, phases)
+--- (ending in "/"), `phases` the phase pages it shows: `{ preflight = "preflight.lua", ... }`, `actions` what a key may do
+--- there beside the host's actions: a list of `{ value, label }`. The widget does not know those, the theme binds them.
+function M.new(folder, phases, actions)
+  local keyOptions = GlobalKeys.THEME_OPTIONS
+  if type(actions) == "table" then
+    local taken = {}
+    keyOptions = {}
+    for i = 1, #GlobalKeys.THEME_OPTIONS do
+      keyOptions[i] = GlobalKeys.THEME_OPTIONS[i]
+      taken[keyOptions[i].value] = true
+    end
+    for i = 1, #actions do
+      local action = actions[i]
+      if type(action) == "table" and type(action.value) == "string" and type(action.label) == "string" and not taken[action.value] then
+        keyOptions[#keyOptions + 1], taken[action.value] = action, true
+      end
+    end
+  end
   local form = { folder = folder, phases = phases or {}, rows = nil, phase = nil, values = {} }
 
   --- The rows of `phase`, read from its module once per page visit; `config` is the theme's
@@ -182,7 +198,7 @@ function M.new(folder, phases)
         local opts = { helpText = "@i18n(app.pages.settings_dashboard_settings.theme_key_help)@" }
         if held then opts.active = false end
         cursorY = cursorY + Controls.appendComboSelect(children, x, cursorY, w, label,
-          GlobalKeys.THEME_OPTIONS, form.values[pref] or "none",
+          keyOptions, form.values[pref] or "none",
           function(value) if type(value) == "string" then form.values[pref] = value end end,
           opts)
       end

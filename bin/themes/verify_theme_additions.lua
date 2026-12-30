@@ -240,7 +240,63 @@ local function pictureChecks()
   check(not checker("", 'state.derived.model_image_size and "" or error("none")'), "checker: one that does not name it gets none")
 end
 
-local GROUPS = { log = logChecks, look = lookChecks, picture = pictureChecks }
+-- ---------------------------------------------------------------------------
+-- The settings module: the suite's battery levels, and actions of the theme's own on the shared Keys page
+-- ---------------------------------------------------------------------------
+
+local THEME = { path = "user/mine", configurePath = USER .. "mine/configure.lua" }
+
+-- The Keys page of a theme that hands over `actions`, with `dashboard` as the radio's dashboard settings: its rows, and what
+-- a Save would store.
+local function keysPage(actions, dashboard)
+  local prefs = { general = {}, dashboard = dashboard or {} }
+  _G.rfsuite.preferences = prefs
+  local Lib = assert(loadScript(CORE .. "app/pages/settings/dashboard/lib.lua"))()
+  local ctx = { preferences = prefs, page = { id = "keys" }, children = {}, x = 0, y = 0, w = 800 }
+  assert(loadScript(CORE .. "app/pages/settings/dashboard/theme_options.lua"))().new(Lib, THEME)(ctx)
+  local pages = ctx.phasePages({}, {}, actions)
+  pages.build(ctx)
+  local rows, label = {}, nil
+  for _, node in ipairs(ctx.children) do
+    if node.type == "label" then label = node.text end
+    if node.type == "choice" then rows[#rows + 1] = { label = label, node = node } end
+  end
+  return rows, ctx
+end
+
+local function settingsChecks()
+  newWorld()
+  local Keys = assert(loadScript(CORE .. "widgets/dashboard/keys.lua"))()
+  local standard = #Keys.THEME_OPTIONS
+  local rows = keysPage(nil)
+  check(#rows == 5 and #rows[1].node.values == standard, "without own actions: the suite's alone", #rows)
+  local own = { { value = "link", label = "Link page" }, { value = "menu", label = "Not the suite's" }, { value = "tools", label = "Own menu" },
+    { value = "tools", label = "Again" }, { label = "no value" }, "nonsense" }
+  rows = keysPage(own, { [_G.rfsuite.require("app/pages/settings/dashboard/lib.lua").themeConfigKey(THEME.path, "theme_key_mdl")] = "tools",
+    key_page_up = "theme" })
+  local mdl = rows[3].node
+  check(#mdl.values == standard + 2 and mdl.values[standard + 1] == "Link page" and mdl.values[standard + 2] == "Own menu",
+    "the theme's own stand behind them, each once, and none in the place of the suite's", table.concat(mdl.values, ", "))
+  check(mdl.get() == standard + 2, "a stored one is the one shown", mdl.get())
+  -- Two forms of one copy of the file, the first with an own action.
+  local Form, counts = assert(loadScript(CORE .. "app/pages/settings/dashboard/fields_form.lua"))(), {}
+  for i, actions in ipairs({ own, false }) do
+    local children = {}
+    local form = Form.new(USER .. "mine/", {}, actions or nil)
+    form.build("keys", children, 0, 0, 800, {}, {})
+    for _, node in ipairs(children) do if node.type == "choice" then counts[i] = #node.values end end
+  end
+  check(counts[1] == standard + 2 and counts[2] == standard, "the next theme has the suite's alone again", counts[2])
+  check(string.find(rows[4].label, "theme_key_global", 1, true) ~= nil and rows[4].node.active ~= nil
+    and string.find(rows[2].label, "theme_key_global", 1, true) == nil, "a key the radio's Keys page holds is marked", rows[4].label)
+
+  local _, ctx = keysPage(nil)
+  check(ctx.fuelLevels.low == 30 and ctx.fuelLevels.critical == 15, "the battery levels with nothing chosen", ctx.fuelLevels.low)
+  _, ctx = keysPage(nil, { battery_low = 45, battery_critical = 20 })
+  check(ctx.fuelLevels.low == 45 and ctx.fuelLevels.critical == 20, "and as the pilot has chosen them", ctx.fuelLevels.low)
+end
+
+local GROUPS = { settings = settingsChecks, log = logChecks, look = lookChecks, picture = pictureChecks }
 
 if selfTest then
   local API = "widgets/dashboard/theme_api.lua"
@@ -254,12 +310,18 @@ if selfTest then
     { "log", "the theme not named", API, "\"theme.\" .. suite.path", "\"theme\"" },
     { "log", "no question whether there is a log", API, "    if not Log then return end\n", "" },
   }
+  local FORM, OPTIONS = "app/pages/settings/dashboard/fields_form.lua", "app/pages/settings/dashboard/theme_options.lua"
   local DERIVED = "widgets/dashboard/derived.lua"
   local DETAIL = "widgets/dashboard/theme_views/detail.lua"
   for _, m in ipairs({
     { "look", "the units always on", DETAIL, 'rawget(own, "units") ~= false and "on" or "off"', '"on"' },
     { "look", "nonsense for the units taken as off", DETAIL, 'rawget(own, "units") ~= false', '(rawget(own, "units") == nil or rawget(own, "units") == true)' },
     { "look", "the temperatures' steps not handed on", DETAIL, 'rawget(own, "tempColors")', "nil" },
+    { "settings", "own actions not handed on", OPTIONS, ".dir, files, actions)", ".dir, files)" },
+    { "settings", "own actions put into the suite's list", FORM, "    keyOptions = {}\n", "" },
+    { "settings", "one of the suite's words taken over", FORM, " and not taken[action.value] then", " then" },
+    { "settings", "an entry without a value taken", FORM, 'type(action.value) == "string" and ', "" },
+    { "settings", "the levels of no settings", OPTIONS, "ThemeApi.choices(at.preferences or _G.rfsuite.preferences)", "ThemeApi.choices(nil)" },
     { "picture", "read for every theme", DERIVED, "if sized then snap", "if true then snap" },
     { "picture", "read with every reading", DERIVED, "  if file == sizedFile then return size end\n", "" },
     { "picture", "one picture's size for all", DERIVED, "if file == sizedFile", "if sizedFile" },
@@ -285,7 +347,7 @@ if selfTest then
   os.exit(missed == 0 and 0 or 1)
 end
 
-for _, name in ipairs({ "log", "look", "picture" }) do GROUPS[name]() end
+for _, name in ipairs({ "log", "look", "picture", "settings" }) do GROUPS[name]() end
 dropFolder()
 Stubs.releaseCard()
 print(string.format("theme additions: %d checks, %d failures", checks, failures))
