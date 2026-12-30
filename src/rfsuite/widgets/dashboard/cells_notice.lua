@@ -22,7 +22,7 @@ local MAX_W = 560
 -- The most of the zone it may take, and the most it needs for two rows.
 local SHARE, MAX_H = 0.4, 64
 -- A cut save has more to say, and is worth more of it.
-local CUT_SHARE, CUT_MAX_H = 0.6, 96
+local CUT_SHARE, CUT_MAX_H, CUT_MAX_W = 0.6, 96, 720
 local PADDING_X, PADDING_Y = 8, 5
 -- How long the count and the word on the theme stand, in hundredths of a second from when it is drawn: the pilot
 -- plugs the pack in at the model and looks at the radio after that.
@@ -125,8 +125,7 @@ function M.make(widget)
   local Notice = assert(loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/notice.lua", _G.rfsuite.loadMode or "t"))()
   local colors = _G.rfsuite.require("lib/color_schemes.lua").colors(tile.scheme)
   local t = widget.i18n and widget.i18n.t
-  local text, short
-  local lines = {}
+  local text, more, short
   local result = cut and cut.result
   if cut and result.saved then
     -- Stored, and only the restart is missing: saving again would find nothing changed.
@@ -135,11 +134,11 @@ function M.make(widget)
     -- The EEPROM write was out: its answer can have been on the way, and one refused for the arm is made up for at the disarm.
     text = (t and t("widgets.dashboard.save_unconfirmed")) or "Armed before the save was confirmed. Please check the settings."
     if result.reboot then
-      lines[1] = (t and t("app.save.restart_unconfirmed_failed")) or "The flight controller's restart could not be confirmed. Power it off and on before flying."
+      more = (t and t("app.save.restart_unconfirmed_failed")) or "The flight controller's restart could not be confirmed. Power it off and on before flying."
     end
   elseif cut then
     text = (t and t("widgets.dashboard.save_cut")) or "Save cut short by arming. Please save again."
-    if result.sentAny then lines[1] = (t and t("widgets.dashboard.save_cut_running")) or "Some of the new values may already be in use." end
+    if result.sentAny then more = (t and t("widgets.dashboard.save_cut_running")) or "Some of the new values may already be in use." end
   elseif newer then
     text = (t and t("widgets.dashboard.theme_newer")) or "This theme is written for a newer RFSuite. Some of it may not work."
     short = (t and t("widgets.dashboard.theme_newer_short")) or "Theme for a newer RFSuite"
@@ -150,7 +149,7 @@ function M.make(widget)
   else
     text = (t and t("widgets.dashboard.cells_detected")) or "%dS detected"
   end
-  local w = math.min(MAX_W, zone.w - 2 * MARGIN)
+  local w = math.min(cut and CUT_MAX_W or MAX_W, zone.w - 2 * MARGIN)
   if count then
     text = string.format(text, count.cells)
     -- No wider than its few words.
@@ -160,10 +159,21 @@ function M.make(widget)
   local x = math.floor((zone.w - w) / 2)
   local room = math.min(cut and CUT_MAX_H or MAX_H, math.floor(zone.h * (cut and CUT_SHARE or SHARE)))
   local nodes = {}
-  -- In a small zone the short words, or the first sentence alone.
-  if not (Notice.append(nodes, x, 0, w, room, text, lines, colors)
-      or (short or lines[1]) and Notice.append(nodes, x, 0, w, room, short or text, {}, colors)) then
+  local shown
+  if cut then
+    -- The first sentence is the title, and the rest one paragraph under it. In a small zone without what is said beside it, or alone.
+    local title, rest = string.match(text, "^(.-%.) (.+)$")
+    title = title or text
+    shown = more and Notice.append(nodes, x, 0, w, room, title, { (rest and rest .. " " or "") .. more }, colors)
+      or rest and Notice.append(nodes, x, 0, w, room, title, { rest }, colors)
+      or Notice.append(nodes, x, 0, w, room, title, {}, colors)
+  else
+    -- In a small zone the short words.
+    shown = Notice.append(nodes, x, 0, w, room, text, {}, colors) or short and Notice.append(nodes, x, 0, w, room, short, {}, colors)
+  end
+  if not shown then
     log("debug", "line at the lower edge: no room in %sx%s", tostring(zone.w), tostring(zone.h))
+    -- For the cut save alone: another kind that finds no room either would call it back, and the two would take turns for ever.
     if cut then widget._cutTooBig = cut end
     return
   end

@@ -1027,7 +1027,7 @@ if selfTest then
     { "newer", "without an end", NOTICE, "if newer.till and getTime() >= newer.till or", "if false or" },
     { "newer", "no line in the log", NOTICE, 'log("info", "%s is written', 'log("debug", "%s is written' },
     { "newer", "nobody asks", RUNTIME, "(saves and saves.cutByArm or self._newerTheme ~= nil) and", "(saves and saves.cutByArm) and" },
-    { "fit", "the short words not tried", NOTICE, "(short or lines[1]) and Notice.append(nodes, x, 0, w, room, short or text, {}, colors)", "lines[1] and Notice.append(nodes, x, 0, w, room, text, {}, colors)" },
+    { "fit", "the short words not tried", NOTICE, "short and Notice.append(nodes, x, 0, w, room, short, {}, colors)", "false" },
     { "fit", "ahead of a cut save", NOTICE, "  if cut then return cut end\n", "" },
     { "fit", "the file let go while a cut save waits", NOTICE, "if not (saves and saves.cutByArm) then _G", "if true then _G" },
     { "fit", "two lines without room in turns", NOTICE, "if cut then widget._cutTooBig = cut end", "widget._cutTooBig = cut" },

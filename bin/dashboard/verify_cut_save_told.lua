@@ -305,7 +305,7 @@ do
   -- A zone too small for it, and a cell count that has room there.
   set = Widths.std
   _G.rfsuite.tasks.savePipeline.cutByArm = { result = { sentAny = true } }
-  local w = { zone = { w = 120, h = 60 }, i18n = {}, preferences = {}, state = { fblConnected = true, armed = false, cellsCounted = { cells = 6 } } }
+  local w = { zone = { w = 100, h = 58 }, i18n = {}, preferences = {}, state = { fblConnected = true, armed = false, cellsCounted = { cells = 6 } } }
   for _ = 1, 4 do
     Notice.step(w)
     if w._job then w._job.step(w) end
@@ -314,6 +314,19 @@ do
   end
   local nodes = w._cellsTile and w._cellsTile.nodes
   check(nodes ~= nil and nodes[2].text == "6S detected", "no room for it: the cell count keeps its place", nodes and nodes[2].text)
+  -- No room for either: each is tried once, and not in turns for as long as they are due.
+  local real, made = _G.loadScript, 0
+  _G.loadScript = function(path, ...) if string.find(path, "dashboard/notice.lua", 1, true) then made = made + 1 end return real(path, ...) end
+  w = { zone = { w = 90, h = 30 }, i18n = {}, preferences = {}, state = { fblConnected = true, armed = false, cellsUnclear = true } }
+  for _ = 1, 50 do
+    Notice = _G.rfsuite.require("widgets/dashboard/cells_notice.lua")
+    Notice.step(w)
+    if w._job then w._job.step(w) end
+    w._job = nil
+  end
+  _G.loadScript = real
+  check(made == 2, "no room for it nor for the doubt about the count: each is tried once", made)
+  Notice = _G.rfsuite.require("widgets/dashboard/cells_notice.lua")
 end
 for _, language in ipairs({ "en", "de" }) do
   local strings = assert(loadfile("src/rfsuite/i18n/" .. language .. ".lua"))()
@@ -339,6 +352,12 @@ for _, language in ipairs({ "en", "de" }) do
         end
         inside = inside and node.x >= 0 and node.y >= 0 and node.x + node.w <= zone[2] and node.y + node.h <= zone[3]
       end
+      -- The first sentence in the title's colour on all its rows, and nothing else in it.
+      local accent, title = nodes and nodes[2].color, {}
+      for _, node in ipairs(nodes or {}) do if node.type == "label" and node.color == accent then title[#title + 1] = node.text end end
+      title = table.concat(title, " ")
+      check(string.sub(title, -1) == "." and not string.find(title, "%. "), label .. ": the title is the first sentence", title)
+      check(zone[2] ~= 800 or NAMES[nodes[2].font] == "STD", label .. ": in the large type at 800x480", nodes and NAMES[nodes[2].font])
       check(inside, label .. ": it stays inside", rows .. " rows, " .. (card and card.h or 0) .. " high, font " .. tostring(nodes and NAMES[nodes[2].font]))
     end
   end
