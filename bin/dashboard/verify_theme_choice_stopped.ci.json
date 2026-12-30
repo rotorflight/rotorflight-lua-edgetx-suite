@@ -1,0 +1,8 @@
+{
+  "id": "theme-choice-stopped",
+  "name": "The model's theme behind a stop at the instruction limit",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_choice_stopped.lua",
+    "lua5.3 bin/dashboard/verify_theme_choice_stopped.lua --self-test"
+  ]
+}
