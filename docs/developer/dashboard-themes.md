@@ -1764,7 +1764,7 @@ return M
 | --- | --- |
 | `id`, `label`, `unit` | Its name, its word in the package's language, and its unit, `""` without one. |
 | `sample` | A text about as wide as the reading gets, to choose a font by. |
-| `value()` | The reading as text, without its unit; `-` while there is none. The throttle is a word while the model is disarmed, so its text carries the per cent sign itself. That goes for a sensor that is not there as well. |
+| `value()` | The reading as text, without its unit; `-` while there is none, also where the model has no such sensor. The throttle is a word while the model is disarmed, so its text carries the per cent sign itself. |
 | `number()` | The same as a number, `nil` where it is none. |
 | `percent()` | How far a bar for it is filled, 0 to 100, `nil` while there is no reading. The field is missing where a bar says nothing. `warning` and `error` are the places of the two limits on that bar, where there are any. |
 | `level()` | The suite's verdict: `"ok"`, `"warning"` or `"error"`, `nil` without one. The field is missing where the suite gives none. The battery's `level` is a warning as well while `state.packNotFull` says the pack was not full when it was plugged in, as the suite's own battery is orange then. |
