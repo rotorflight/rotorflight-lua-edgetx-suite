@@ -210,11 +210,19 @@ local function dashboardChecks()
 
   -- A view of the installed theme in the small widget goes with it, on the dashboard whose theme failed and on the other.
   newWorld(true, with({
-    ["urban/init.lua"] = 'return { name = "Urban", preflight = "ground.lua", inflight = "flight.lua", views = { { id = "v", module = "view.lua", where = "zone", openWhen = function() return true end } } }',
+    ["urban/init.lua"] = '_G.manifests = (_G.manifests or 0) + 1 return { name = "Urban", preflight = "ground.lua", inflight = "flight.lua", views = { { id = "f", module = "view.lua", where = "fullscreen", openWhen = function() return false end }, { id = "v", module = "view.lua", where = "zone", openWhen = function() return true end } } }',
     ["urban/view.lua"] = 'return { build = function(children) children[#children + 1] = { type = "label", x = 0, y = 0, text = "INSTALLED view" } end }',
     ["urban/flight.lua"] = 'if _G.broken then error("no such thing", 0) end ' .. string.format(SCENE, "flight") }))
   first = newWidget(chosen())
   settle(first, "preflight")
+  -- Once in full screen and back, so the list of the views there holds one of the installed theme's.
+  local function listed(widget)
+    for _, entry in ipairs(widget._viewRegistry or {}) do if entry.id == "f" then return true end end
+    return false
+  end
+  pass(first, 30, 0)
+  check(listed(first), "control: its view in full screen is listed")
+  pass(first, 200)
   local viewed = shows("INSTALLED view")
   second = newWidget(chosen())
   settle(second, "preflight")
@@ -224,6 +232,7 @@ local function dashboardChecks()
   settle(first, "inflight")
   _G.broken = nil
   local firstText = texts()
+  check(not listed(first), "and its view in full screen goes with it, without full screen being opened again")
   settle(second, "inflight")
   pass(second, 60)
   -- The shipped one has a view of its own there.
@@ -321,19 +330,21 @@ local function dashboardChecks()
     pass(w, 200, event or nil)
     local before = texts()
     fly()
-    local others, failed, most, frames = 0, false, 0, 0
+    local others, failed, most, frames, again = 0, false, 0, 0, 0
     for _ = 1, 600 do
       _G.manifest = 0
+      local gone = failed
       pass(w, 1, event or nil)
       most = math.max(most, _G.manifest)
-      failed = failed or w.themePath ~= "user/urban"
+      if gone and _G.manifest > 0 then again = again + 1 end
+      failed = failed or w._themeShown ~= "user/urban"
       local now = texts()
       if now == before and failed then frames = frames + 1 end
       if string.find(now, "INSTALLED ground", 1, true) == nil and w._themeShown ~= "system/urban" or now == "" then others = others + 1 end
     end
     check(string.find(before, "INSTALLED ground", 1, true) ~= nil and w._themeShown == "system/urban" and not shows("INSTALLED") and others == 0 and frames > 0,
       "the scene of before stands until the shipped one is drawn, " .. label, others .. " of 600, " .. frames .. " with the one of before, " .. tostring(w._themeShown))
-    check(most <= 1, "its init.lua is read once in a call, " .. label, most)
+    check(most == 1 and again == 0, "its init.lua is read once in a call, and not again behind the place given back, " .. label, most .. " " .. again)
   end
 
   -- A pilot's own copy keeps its own entry, and the shipped theme its place.
@@ -480,6 +491,8 @@ if selfTest then
     { "dashboard", "an init.lua asked for again", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace and not (again and (utils.themeStopped or not initTable)) then" },
     { "dashboard", "the place given back for the choice and not for the files", API, "_G.rfsuite.themeFiles[path], _G.rfsuite.themeFiles[system] = system, system", "_G.rfsuite.themeFiles[path] = system" },
     { "dashboard", "a scene built while the place goes back", RUNTIME, "if staged and (switching or utils.themeGivenUp) then", "if staged and switching then" },
+    { "dashboard", "its init.lua read again in full screen", RUNTIME, 'self.themePath, self._viewRegistry = "system/default", nil', "self._viewRegistry = nil" },
+    { "dashboard", "its views in full screen kept", RUNTIME, 'self.themePath, self._viewRegistry = "system/default", nil', 'self.themePath = "system/default"' },
     { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not inPlace then", "if true then" },
     { "dashboard", "noted as asked ahead of the asking", RUNTIME, "    for _, from in ipairs({ dashboard, modelDashboard }) do", "    themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard\n    for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, 'if path then utils.themePath("files", path) end', "" },
