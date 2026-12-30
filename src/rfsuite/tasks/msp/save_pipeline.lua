@@ -1952,11 +1952,12 @@ function M.wakeup()
 end
 
 --- The run that still has something to send, or nil. Behind the restart's command a save only waits for the flight controller.
--- The run keeps its result as it ends, see leftUndone.
+-- The run keeps its result as it ends, see leftUndone. One that stands here with its result was stopped as it ended: what it
+-- owes comes with the next wakeup.
 function M.stillSending()
   if S.owedRestart then driveOwedRestart() end
   local run = S.run
-  if run and not run.result and (run.release or run.phase ~= PHASE.PROBE and run.phase ~= PHASE.ONCONNECT and run.phase ~= PHASE.VERIFY) then
+  if run and (run.result or run.release or run.phase ~= PHASE.PROBE and run.phase ~= PHASE.ONCONNECT and run.phase ~= PHASE.VERIFY) then
     return run
   end
 end

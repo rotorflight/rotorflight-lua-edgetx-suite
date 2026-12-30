@@ -512,5 +512,60 @@ for _, case in ipairs({ { "goes out behind a save", nil, false }, { "refused beh
   check((said == true) == case[3], label .. (case[3] and ": said" or ": nothing is said"), said)
 end
 
+-- The write itself on its way as the tool is closed, and passes from then on stopped at the instruction limit: `stopHere` is asked at
+-- each line of the save pipeline and of the closing. Answers how many were stopped, and what is wrong where the restart neither goes out,
+-- once, nor is said to be missing. `before`: the tool is closed only once the write is answered and its end was stopped.
+local function closedAndStopped(wait, stopHere, before)
+  openPage("setup_mixer_swashgeometry_page")
+  local Pipeline, link = _G.rfsuite.require("tasks/msp/save_pipeline.lua"), _G.rfsuite.require("tasks/msp/runtime.lua").getState().link
+  sent, delay = {}, wait
+  assert(Pipeline.startBackground({ pageId = "elrs_fc_sync", restartBehind = true, ticket = {},
+    steps = { { command = 37, label = "write", payload = { table.unpack(FC.replies[36]) } } } }, { link = link, id = link.id }), "the write was not taken")
+  if not before then home.requestClose() end
+  local tool, stops, said, restarts = home.run, 0, false, 0
+  home.run = function(event)
+    debug.sethook(function()
+      local info = debug.getinfo(2, "Snf")
+      if (info.func == tool or info.func ~= home.closeHeld and not string.find(info.source, "save_pipeline.lua", 1, true)) or not stopHere(info.name) then return end
+      debug.sethook()
+      stops = stops + 1
+      error("CPU limit", 0)
+    end, "l")
+    local ok, answer = pcall(tool, event)
+    debug.sethook()
+    if not ok and not string.find(tostring(answer), "CPU limit", 1, true) then error(answer, 0) end
+    return ok and answer or 0
+  end
+  if before then
+    assert(run(60, function() local write = _G.rfsuite.tasks.savePipeline.run return write and write.result end), "the write is not answered")
+    run(3)
+    before()
+    home.requestClose()
+  end
+  run(900, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+  for i = 1, #sent do if sent[i] == 68 then restarts = restarts + 1 end end
+  local right = ended and (restarts == 1 or restarts == 0 and said)
+  return stops, not right and string.format("closed %s, sent %s, said %s", tostring(ended), table.concat(sent, " "), tostring(said)) or nil
+end
+do
+  local places, bad, first = 0, 0, nil
+  for at = 1, 2000, 29 do
+    local lines = 0
+    local stops, wrong = closedAndStopped(4, function() lines = lines + 1 return lines == at end)
+    if wrong then bad, first = bad + 1, first or at .. ": " .. wrong end
+    if stops == 0 then break end
+    places = places + 1
+  end
+  check(places > 20 and bad == 0, string.format("a write that owes a restart, the tool closed on it and one pass stopped, at %d places: one restart, or said", places), first)
+  for times = 1, 4 do
+    local left = times
+    local stops, wrong = closedAndStopped(4, function(name) if name ~= "settle" or left == 0 then return false end left = left - 1 return true end)
+    check(stops == times and not wrong, "the same, stopped as the write settles in " .. times .. " passes", wrong or stops .. " stops")
+  end
+  local closing = false
+  local stops, wrong = closedAndStopped(0, function(name) return name == "settle" and not closing end, function() closing = true end)
+  check(stops > 2 and not wrong, "the same, stopped there in each pass until the tool is closed", wrong or stops .. " stops")
+end
+
 print(string.format("tool close waits: %d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
