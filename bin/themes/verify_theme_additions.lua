@@ -749,6 +749,22 @@ local function newerChecks()
     check(stands(w, 60) == 0 and told() == 0 and _G.rfsuite.newerThemes == nil, "contract = " .. contract .. ": nothing is said, nothing kept")
   end
 
+  -- A model without an arm sensor: the word waits, and its file is not read again and again for that.
+  newWorld()
+  newerTheme(9)
+  w = newWidget("user/mine")
+  Stubs.sensors["ARM"], Stubs.sensors["ARMD"] = nil, nil
+  settle(w, "preflight")
+  local reads, plainLoad = 0, _G.loadScript
+  _G.loadScript = function(path, ...)
+    if string.find(path, NOTICE_FILE, 1, true) then reads = reads + 1 end
+    return plainLoad(path, ...)
+  end
+  check(stands(w, 200) == 0 and w._newerTheme ~= nil and w.state.armedTaken ~= true and reads <= 1, "waiting for the arm state reads nothing", reads)
+  _G.loadScript = plainLoad
+  Stubs.sensors["ARM"], Stubs.sensors["ARMD"] = 0, 0
+  check(stands(w, 300) > 800 and not kept(), "and the word comes with it")
+
   -- One that raises gives its place to Default, as before.
   newWorld()
   newerTheme(9)
@@ -916,7 +932,8 @@ if selfTest then
     { "zone", "the view's own sources read in the widget", RUNTIME, "if not inWidget then add(view) end", "add(view)" },
     { "newer", "taken away by a saved setting", RUNTIME, "if newer ~= nil and newer.path == selectedTheme then", "if false then" },
     { "newer", "kept over another theme", RUNTIME, "    local newer = self._newerTheme\n    self._newerTheme = nil\n", "    local newer = self._newerTheme\n" },
-    { "newer", "its file kept behind a flight", NOTICE, "elseif tile == nil and _G.rfsuite.clearModule then", "elseif false then" },
+    { "newer", "its file kept behind a flight", NOTICE, "elseif tile == nil and widget._newerTheme == nil and _G.rfsuite.clearModule then", "elseif false then" },
+    { "newer", "its file read in each pass while it waits", NOTICE, "tile == nil and widget._newerTheme == nil and", "tile == nil and" },
     { "zone", "the page kept under the waiting screen", RUNTIME, "          utils.dropZonePages(self)\n          self._viewSourcesMemo = nil\n", "" },
     { "newer", "its file read at each load", RUNTIME, "elseif told == nil or told[selectedTheme] ~= true then", "else" },
     { "settings", "a word of the suite's that it does not offer here", FORM, "for i = 1, #GlobalKeys.OPTIONS do taken[GlobalKeys.OPTIONS[i].value] = true end", "for i = 1, #GlobalKeys.THEME_OPTIONS do taken[GlobalKeys.THEME_OPTIONS[i].value] = true end" },
