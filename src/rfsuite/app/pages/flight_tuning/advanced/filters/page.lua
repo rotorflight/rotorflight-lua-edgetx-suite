@@ -12,6 +12,7 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
+local Rows = nil
 local Common = nil
 local ApiVersion = nil
 local t = nil
@@ -61,17 +62,6 @@ local function canEdit(visit, token)
   return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
 end
 
-local function formatValue(val, spec)
-  val = tonumber(val) or 0
-  local scale = spec.scale or 1
-  local mult = spec.mult or 1
-  local decimals = spec.decimals or 0
-  
-  local displayVal = (val * mult) / scale
-  local fmt = "%." .. tostring(decimals) .. "f"
-  return string.format(fmt, displayVal)
-end
-
 local function isAtLeastVersion(req)
   local session = getSession()
   local rawApiVersion = session and session.apiVersion
@@ -81,8 +71,13 @@ local function isAtLeastVersion(req)
   return ApiVersion and ApiVersion.isAtLeast and ApiVersion.isAtLeast(rawApiVersion, req)
 end
 
+local function field(label, key, spec)
+  local made = Rows.field(ui, label, key, spec)
+  made.set = Reader.setter(ui, RECORD, made.set)
+  return made
+end
+
 local function appendSingleFieldRow(children, x, y, w, labelText, label1, key1, spec1, customLabelW)
-  local visit, token = ui.runtime, ui.runtime.readToken
   local rowH = (Controls and Controls.ROW_H) or 40
   local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
   local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
@@ -121,165 +116,7 @@ local function appendSingleFieldRow(children, x, y, w, labelText, label1, key1, 
     }
   end
 
-  local rawMin = spec1.min or 0
-  local rawMax = spec1.max or 1000
-  local stepSize = spec1.step or 1
-
-  children[#children + 1] = {
-    type = "numberEdit",
-    x = xEdit1,
-    y = cellTop,
-    w = editW1,
-    min = math.floor(rawMin / stepSize),
-    max = math.ceil(rawMax / stepSize),
-    active = function() return true end,
-    get = function()
-      local rVal = ui.config[key1] or rawMin
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      return math.floor(rVal / stepSize)
-    end,
-    set = function(val)
-      if not canEdit(visit, token) then return end
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      ui.config[key1] = rVal
-      ui.dirty = true
-    end,
-    display = function(val)
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      return formatValue(rVal, spec1) .. spec1.suffix
-    end
-  }
-
-  children[#children + 1] = {
-    type   = "rectangle",
-    x = x, y = y + rowH,
-    w = w, h = 1,
-    color  = Palette.border, filled = true
-  }
-
-  return rowH + 1
-end
-
-local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spec1, label2, key2, spec2, customLabelW)
-  local visit, token = ui.runtime, ui.runtime.readToken
-  local rowH = (Controls and Controls.ROW_H) or 40
-  local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
-  local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
-  
-  local editW   = math.floor(w * 0.24)
-  local labelW  = customLabelW or math.floor(w * 0.14)
-  local gap     = 8
-  local margin  = 10
-  local labelGap = 4
-  
-  local xEdit2  = x + w - editW - margin
-  local xLabel2 = xEdit2 - labelW - gap
-  local xEdit1  = xLabel2 - editW - gap
-  local xLabel1 = xEdit1 - labelW - gap
-  local mainW   = xLabel1 - x - 8
-  
-  -- Left main label
-  if rowLabel and rowLabel ~= "" then
-    children[#children + 1] = {
-      type  = "label",
-      x = x, y = labelY,
-      w = mainW,
-      text  = rowLabel,
-      color = Palette.text,
-      font  = SMLSIZE
-    }
-  end
-  
-  -- Column 1
-  children[#children + 1] = {
-    type  = "label",
-    x = xLabel1, y = labelY,
-    w = labelW - labelGap,
-    text  = label1,
-    color = Palette.text,
-    font  = SMLSIZE,
-    align = RIGHT
-  }
-  
-  local spec = spec1
-  local rawMin = spec.min or 0
-  local rawMax = spec.max or 1000
-  local stepSize = spec.step or 1
-  children[#children + 1] = {
-    type = "numberEdit",
-    x = xEdit1,
-    y = cellTop,
-    w = editW,
-    min = math.floor(rawMin / stepSize),
-    max = math.ceil(rawMax / stepSize),
-    active = function() return true end,
-    get = function()
-      local rVal = ui.config[key1] or rawMin
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      return math.floor(rVal / stepSize)
-    end,
-    set = function(val)
-      if not canEdit(visit, token) then return end
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      ui.config[key1] = rVal
-      ui.dirty = true
-    end,
-    display = function(val)
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      return formatValue(rVal, spec) .. spec.suffix
-    end
-  }
-
-  -- Column 2
-  if label2 and key2 and spec2 then
-    children[#children + 1] = {
-      type  = "label",
-      x = xLabel2, y = labelY,
-      w = labelW - labelGap,
-      text  = label2,
-      color = Palette.text,
-      font  = SMLSIZE,
-      align = RIGHT
-    }
-    
-    local specB = spec2
-    local rawMinB = specB.min or 0
-    local rawMaxB = specB.max or 1000
-    local stepSizeB = specB.step or 1
-    children[#children + 1] = {
-      type = "numberEdit",
-      x = xEdit2,
-      y = cellTop,
-      w = editW,
-      min = math.floor(rawMinB / stepSizeB),
-      max = math.ceil(rawMaxB / stepSizeB),
-      active = function() return true end,
-      get = function()
-        local rVal = ui.config[key2] or rawMinB
-        if rVal < rawMinB then rVal = rawMinB end
-        if rVal > rawMaxB then rVal = rawMaxB end
-        return math.floor(rVal / stepSizeB)
-      end,
-      set = function(val)
-        if not canEdit(visit, token) then return end
-        local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
-        if rVal < rawMinB then rVal = rawMinB end
-        if rVal > rawMaxB then rVal = rawMaxB end
-        ui.config[key2] = rVal
-        ui.dirty = true
-      end,
-      display = function(val)
-        local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
-        return formatValue(rVal, specB) .. specB.suffix
-      end
-    }
-  end
+  Rows.place(children, xEdit1, cellTop, editW1, field(label1, key1, spec1))
 
   children[#children + 1] = {
     type   = "rectangle",
@@ -371,6 +208,7 @@ function M.getViewState(requestRebuild, i18n)
 end
 
 function M.build(ctx)
+  if not Rows then Rows = loadModule("ui/field_rows.lua")(Controls) end
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -391,12 +229,12 @@ function M.build(ctx)
   end
 
   -- Specs
-  local specHz = { scale=1, mult=1, min=0, max=4000, suffix="Hz", decimals=0 }
-  local specQ  = { scale=10, mult=1, min=0, max=100, suffix="", decimals=1 }
-  local specCount = { scale=1, mult=1, min=0, max=8, suffix="", decimals=0 }
-  local specMinHz = { scale=1, mult=1, min=10, max=200, suffix="Hz", decimals=0 }
-  local specMaxHz = { scale=1, mult=1, min=100, max=500, suffix="Hz", decimals=0 }
-  local specRpmMin = { scale=1, mult=1, min=1, max=100, suffix="Hz", decimals=0 }
+  local specHz = { scale=1, min=0, max=4000, suffix="Hz", decimals=0 }
+  local specQ  = { scale=10, min=0, max=100, suffix="", decimals=1 }
+  local specCount = { scale=1, min=0, max=8, suffix="", decimals=0 }
+  local specMinHz = { scale=1, min=10, max=200, suffix="Hz", decimals=0 }
+  local specMaxHz = { scale=1, min=100, max=500, suffix="Hz", decimals=0 }
+  local specRpmMin = { scale=1, min=1, max=100, suffix="Hz", decimals=0 }
 
   local lpfOptions = {
     { value = 0, label = pageText(i18n, "tbl_none", "NONE") },
@@ -438,36 +276,24 @@ function M.build(ctx)
     "", "gyro_lpf2_static_hz", specHz
   )
 
-  -- 6) Notch 1 Center & Cutoff
-  cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-    pageText(i18n, "notch_1", "Notch 1"),
-    pageText(i18n, "center", "Center"), "gyro_soft_notch_hz_1", specHz,
-    pageText(i18n, "cutoff", "Cutoff"), "gyro_soft_notch_cutoff_1", specHz
-  )
-
-  -- 7) Notch 2 Center & Cutoff
-  cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-    pageText(i18n, "notch_2", "Notch 2"),
-    pageText(i18n, "center", "Center"), "gyro_soft_notch_hz_2", specHz,
-    pageText(i18n, "cutoff", "Cutoff"), "gyro_soft_notch_cutoff_2", specHz
-  )
-
-  -- 8) Dynamic Filters: Notch Count & Notch Q
-  local filterLabelW = math.floor(w * 0.18)
-  cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-    pageText(i18n, "dyn_notch", "Dynamic Filters"),
-    pageText(i18n, "notch_c", "Notch Count"), "dyn_notch_count", specCount,
-    pageText(i18n, "notch_q", "Notch Q"), "dyn_notch_q", specQ,
-    filterLabelW
-  )
-
-  -- 9) Dynamic Filters: Min & Max HZ
-  cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-    "",
-    pageText(i18n, "notch_min_hz", "Min"), "dyn_notch_min_hz", specMinHz,
-    pageText(i18n, "notch_max_hz", "Max"), "dyn_notch_max_hz", specMaxHz,
-    filterLabelW
-  )
+  cursorY = cursorY + Rows.appendAll(children, x, cursorY, w, {
+    -- 6) Notch 1 Center & Cutoff
+    { name = pageText(i18n, "notch_1", "Notch 1"),
+      left = field(pageText(i18n, "center", "Center"), "gyro_soft_notch_hz_1", specHz),
+      right = field(pageText(i18n, "cutoff", "Cutoff"), "gyro_soft_notch_cutoff_1", specHz) },
+    -- 7) Notch 2 Center & Cutoff
+    { name = pageText(i18n, "notch_2", "Notch 2"),
+      left = field(pageText(i18n, "center", "Center"), "gyro_soft_notch_hz_2", specHz),
+      right = field(pageText(i18n, "cutoff", "Cutoff"), "gyro_soft_notch_cutoff_2", specHz) },
+    -- 8) Dynamic Filters: Notch Count & Notch Q
+    { name = pageText(i18n, "dyn_notch", "Dynamic Filters"),
+      left = field(pageText(i18n, "notch_c", "Notch Count"), "dyn_notch_count", specCount),
+      right = field(pageText(i18n, "notch_q", "Notch Q"), "dyn_notch_q", specQ) },
+    -- 9) Dynamic Filters: Min & Max HZ
+    { name = "",
+      left = field(pageText(i18n, "notch_min_hz", "Min"), "dyn_notch_min_hz", specMinHz),
+      right = field(pageText(i18n, "notch_max_hz", "Max"), "dyn_notch_max_hz", specMaxHz) }
+  })
 
   -- 10) RPM Filter (only version >= 12.0.8)
   local showRpm = isAtLeastVersion({12, 0, 8})
@@ -535,6 +361,7 @@ function M.onClose()
   end
   ui.loading = false
   Controls = nil
+  Rows = nil
   Common = nil
   Reader = nil
   ApiVersion = nil
