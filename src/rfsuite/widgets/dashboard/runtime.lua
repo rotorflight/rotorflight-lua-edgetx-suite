@@ -6591,7 +6591,12 @@ function Runtime.new(zone, options)
     end
 
     self._passWork = "state"
+    local readAt = self._lastTelemetryReadAt
     local ready = performBackgroundWork(self, false)
+    -- A closed tool on its way out of memory (widgets/dashboard/tool_host.lua). Behind the state half, which
+    -- has read the arming: with that, behind a telemetry read or with a job queued there is no share. A build decided
+    -- further down runs on a pass of its own, as ever.
+    if _G.rfsuite.returnTool ~= nil then _G.rfsuite.returnTool(self, touchState, self._lastTelemetryReadAt ~= readAt) end
     local tuningMode = inflightMode(self, event ~= nil)
 
     local dashboardPrefs = (self.preferences and self.preferences.dashboard) or EMPTY_DASHBOARD

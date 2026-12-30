@@ -1,0 +1,8 @@
+{
+  "id": "tool-return",
+  "name": "Closed tool given back by the dashboard",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_tool_return.lua"
+  ],
+  "step": "Check that a closed tool leaves the memory in small steps, and that it opens again without a full collection"
+}

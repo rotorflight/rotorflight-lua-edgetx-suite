@@ -66,9 +66,16 @@ local CPU_GIVE_UP = 12
 -- (app/pages/helicopter_setup/controller.lua, MEMORY_WARN_KB).
 local LOW_FREE_KB = 350
 
+-- Free radio memory in kB from which a tool is opened on top of the last one's garbage: what counts as low, and the
+-- 680 kB the dearest visit took on a TX15 (load included). With less, or with no figure, that garbage is collected first.
+local ENOUGH_FREE_KB = 1050
+
 -- The last closed tool's own tables, held weakly. Kept here, not on the widget: the heap belongs to
 -- this Lua state, which every dashboard widget shares and which outlives a recreated widget.
 local toolLeft = nil
+
+-- While the dashboard's passes return it: when that began, and what it has cost so far (returnShare).
+local returning = nil
 
 local requireModule = (_G.rfsuite and _G.rfsuite.require) or function(path)
   local fullPath = string.sub(path, 1, 1) == "/" and path or (BASE_PATH .. path)
@@ -151,13 +158,85 @@ function M.garbagePending()
   return toolLeft ~= nil and next(toolLeft) ~= nil
 end
 
--- Before a tool loads: a page opened again before the collector has returned the last close's
--- garbage would be built on top of one or two previous visits' garbage, so that is collected first;
--- so is anything when free memory is low. The collect holds the screen as the close's used to, but
--- only on such an open. It runs once per open, before anything is loaded.
+local function modelArmed()
+  local Armed = requireModule("lib/armed.lua")
+  return type(Armed) == "table" and type(Armed.isArmed) == "function" and Armed.isArmed() == true
+end
+
+-- `took` and `from` are the ticks of the share that ended the marking and the heap before it. That share is told apart from
+-- the dearest of the others, which mark or free: what is slow on a radio, and whether it can be divided, is read off the two.
+local function endReturn(how, took, from)
+  local r = returning
+  returning, _G.rfsuite.returnTool = nil, nil
+  if r == nil or not _G.rfsuite.logSteps then return end
+  local line = string.format("closed tool %s %.0f ms after the close: %d steps in %d passes, %.0f ms, "
+    .. "dearest %.0f ms (lua %.0f -> %.0f kB)", how, (getTime() - r.at) * 10, r.steps, r.passes, r.spent * 10, r.longest * 10, r.from, r.to)
+  if took then
+    line = line .. string.format("; the last one ended the marking, %.0f ms (lua %.0f -> %.0f kB)", took * 10, from,
+      collectgarbage("count"))
+  end
+  hostStep(line)
+end
+
+-- One pass's share in returning the closed tool, so that a tool opened again soon finds it gone. Published as
+-- rfsuite.returnTool while one is waiting; the dashboard calls it behind the state half of a pass, never on one that builds.
+-- A pass that has read the telemetry takes none: it is the dearest of a connected dashboard, and what EdgeTX asks the scene
+-- behind it runs on the same instruction limit. A share costs less than the read, so the dearest pass has only the first
+-- questions here on top.
+-- The radio's own step takes many passes for a cycle, and one step of it is priced by Lua's count of objects, not by what the
+-- radio's free() needs for each. So the smallest step there is, and the clock behind every one: a share is 48 steps, or ends
+-- with the one that reaches 20 ms (2 ticks). One step cannot be divided, the end of the marking, and it may take longer. Once
+-- the tool is found dead the rest, the sweep, is the radio's as before. Stopped half way, a share leaves nothing to repair.
+-- One needs a value of the arming sensor that says "disarmed" and was written to it behind the close, within the last 3.5 s:
+-- by default Rotorflight sends it about every 3 s while it stands and within 0.2 s of a change. No sensor, no link, or one
+-- that has fallen silent: no share, since most readers answer "not armed" there as well. Once anybody has seen the model
+-- armed it is over for this closed tool.
+local function returnShare(widget, touchState, hasRead)
+  local clock, collect = getTime, collectgarbage
+  local r, now = returning, clock()
+  if r == nil then _G.rfsuite.returnTool = nil return end
+  if touchState ~= nil then r.touched = now end
+  if not M.garbagePending() then return endReturn("gone") end
+  -- 30 s behind the close something holds it, a save that runs on for one: the rest is left to the radio.
+  if now - r.at > 3000 then return endReturn("still held") end
+  local armed = widget.state.armed == true
+  local MspRuntime = requireModule("tasks/msp/runtime.lua")
+  if type(MspRuntime) ~= "table" or type(MspRuntime.armedReading) ~= "function" then return end
+  if not armed then
+    local _
+    _, _, armed = MspRuntime.passNews()
+  end
+  local ready = not hasRead and widget.built == true and widget._job == nil
+  if ready and not armed then
+    local current, fresh
+    armed, current, fresh = MspRuntime.armedReading()
+    -- A frame from before the close can wait in the queue and be written once the dashboard passes again: nothing counts in
+    -- the first second it stands. "Fresh" holds 0.32 s behind the writing, which is added to the age.
+    r.standsAt = r.standsAt or now
+    if armed ~= false or not current then r.disarmedAt = nil
+    elseif fresh and now - r.standsAt > 100 then r.disarmedAt = now - 32 end
+  end
+  if armed then return endReturn("left to the radio, the model armed,") end
+  if not ready or r.disarmedAt == nil or now - r.disarmedAt > 350 then return end
+  if widget.inflightFullscreen == true or (r.touched ~= nil and now - r.touched < 100) then return end
+  local left, from, steps, took = toolLeft, collect("count"), 0
+  repeat
+    collect("step")
+    steps, took = steps + 1, clock() - now
+  until took >= 2 or steps >= 48 or next(left) == nil
+  r.passes, r.steps, r.spent = r.passes + 1, r.steps + steps, r.spent + took
+  if next(left) == nil then return endReturn("gone", took, from) end
+  if took >= r.longest then r.longest, r.from, r.to = took, from, collect("count") end
+end
+
+-- Before a tool loads: one or two previous visits' garbage may still be there. It is collected first when free memory is
+-- low, and where the new tool would not fit on top of it. That collect holds the screen, for seconds on a radio, so with
+-- memory enough the tool opens at once and the radio returns the garbage meanwhile. It runs once per open, before anything
+-- is loaded.
 local function collectLeftGarbage()
-  local pending = M.garbagePending()
-  if pending or memoryLow() then
+  local pending, free = M.garbagePending(), freeMemoryKb()
+  endReturn(pending and "not yet gone" or "gone")
+  if (pending and (free == nil or free < ENOUGH_FREE_KB)) or (free ~= nil and free < LOW_FREE_KB) then
     local before = collectgarbage("count")
     collectgarbage("collect")
     -- A full collection returns every dead object; whatever of the last tool is still held after
@@ -169,7 +248,8 @@ local function collectLeftGarbage()
         math.floor(collectgarbage("count") + 0.5)))
     end
   elseif toolLeft ~= nil and _G.rfsuite.logSteps then
-    hostStep("garbage of the last close already returned by the radio")
+    hostStep(pending and "garbage of the last close not yet returned, memory enough to open on top of it"
+      or "garbage of the last close already returned")
   end
   toolLeft = nil
 end
@@ -178,11 +258,6 @@ local function isCpuLimit(err)
   local fn = _G.rfsuite and _G.rfsuite.isCpuLimitError
   if type(fn) == "function" then return fn(err) == true end
   return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil
-end
-
-local function modelArmed()
-  local Armed = requireModule("lib/armed.lua")
-  return type(Armed) == "table" and type(Armed.isArmed) == "function" and Armed.isArmed() == true
 end
 
 -- The tool's work runs under the widget's event context: the MSP queue then bounds its loops by
@@ -429,15 +504,19 @@ local function finish(widget, reason, outcome)
   widget._cachedFullscreenKey = nil
   -- No full collection here, unless free memory is low. This runs inside the one widget call the
   -- pilot is waiting on, and a full collect of this state is not counted by the instruction hook:
-  -- on a radio it took 0.4 to 4.5 s with the closing screen frozen. The radio steps this state's
-  -- collector on every GUI pass (luaDoGc), so what the tool left is collected over the passes that follow -- within one
-  -- or two collector cycles. A tool opened again before that collects it first
-  -- (collectLeftGarbage). The figures on the closed line below are then taken before that
-  -- collection, not after it. With little free memory the dashboard, built again on the next pass,
+  -- on a radio it took 0.4 to 4.5 s with the closing screen frozen. What the tool left is collected
+  -- over the passes that follow, within one or two collector cycles: by the radio, which steps this
+  -- state's collector on every GUI pass (luaDoGc), and by the dashboard's shares (returnShare). A tool
+  -- opened again before that collects it first where memory is short (collectLeftGarbage). The figures
+  -- on the closed line below are then taken before that collection, not after it. With little free memory the dashboard, built again on the next pass,
   -- must not come on top of the closed tool, so that close does collect. This call and the ones
   -- above it still hold the tool's own tables then, and with them a good part of its memory, so the
-  -- watch stays for them and an open right after this close collects once more.
+  -- watch stays for them, and an open right after this close collects once more where memory is short.
   if left ~= nil then
+    -- The watch last: a stop before it leaves no share without one, and the watch never without its shares.
+    returning = { at = type(getTime) == "function" and getTime() or 0,
+      passes = 0, steps = 0, spent = 0, longest = 0, from = 0, to = 0 }
+    root.returnTool = returnShare
     toolLeft = setmetatable(left, { __mode = "v" })
     if memoryLow() then
       local before = collectgarbage("count")
@@ -447,7 +526,7 @@ local function finish(widget, reason, outcome)
           math.floor(before + 0.5), math.floor(collectgarbage("count") + 0.5)))
       end
     elseif _G.rfsuite.logSteps then
-      hostStep("tool garbage left to the radio's collector")
+      hostStep("tool garbage left to the passes that follow")
     end
   end
   hostLogTransition("tool closed (" .. tostring(reason) .. ")")
