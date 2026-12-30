@@ -1687,10 +1687,11 @@ function utils.buildThemeView(self, view, entry, nodes, ctx)
   self._viewBuilding = nil
   if not ok and isCpuLimitError(err) then error(err, 0) end
   if entry.again then
-    entry.tries = (entry.tries or 0) + 1
-    if entry.tries < utils.PAGE_TRIES then return nil end
+    -- Counted on the job, so a view that is opened another time has all its tries.
+    local job = self._job
+    job.pageTries = (job.pageTries or 0) + 1
+    if job.pageTries < utils.PAGE_TRIES then return nil end
   end
-  entry.tries = nil
   return ok, err
 end
 
@@ -1918,8 +1919,9 @@ local function viewSnapshotSources(self, entry, inWidget)
   local function add(module)
     if type(module.sources) ~= "function" then return end
     local ok, declared = pcall(module.sources, self.zone, self.state)
-    -- A stop is none of the module's: the list would stand without its readings for as long as the view does.
-    if not ok and isCpuLimitError(declared) then error(declared, 0) end
+    -- Stopped in one of the suite's pages, which ends by itself: asked again in the next pass, else the list would stand
+    -- without its readings for as long as the view does. A theme's own may have no end, so it is not.
+    if not ok and module ~= view and isCpuLimitError(declared) then error(declared, 0) end
     if not ok or type(declared) ~= "table" then return end
     for i = 1, #declared do
       local src = declared[i]

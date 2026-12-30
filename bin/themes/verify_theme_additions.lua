@@ -527,6 +527,20 @@ local function zoneChecks()
   _G.viewOpen = true
   for _ = 1, 60 do pcall(pass, w) end
   check(_G.built <= 16 and w._job == nil, "a page that is stopped each time ends the tries", _G.built)
+  -- Closed in the middle of its tries and opened again without the stop, it has all of them.
+  _G.viewOpen = false
+  pass(w, 20)
+  _G.viewOpen = true
+  for _ = 1, 40 do
+    pcall(pass, w)
+    if w._job and (w._job.pageTries or 0) >= 6 then break end
+  end
+  local tried = w._job and w._job.pageTries
+  _G.viewOpen, _G.loadScript = false, plainLoad
+  pass(w, 20)
+  _G.viewOpen = true
+  pass(w, 40)
+  check(tried == 6 and shows("snr=9"), "opened another time it has all its tries", tostring(tried) .. " " .. texts())
 
   -- A link lost in flight closes the view, and the page's code goes.
   newWorld()
@@ -827,7 +841,7 @@ if selfTest then
     { "zone", "the page's key not asked", RUNTIME, "if entry.pages ~= nil then return viewsModule().viewKey(self, entry, entry.id) end", 'if entry.pages ~= nil then return "" end' },
     { "zone", "the page kept behind the view", RUNTIME, "if self._zoneViews ~= nil then self._zoneViews.details = nil end", "" },
     { "zone", "a caught stop taken for the end", RUNTIME, "    held = entry.again\n    entry.again = true\n", "    held = entry.again\n" },
-    { "zone", "tries without an end", RUNTIME, "if entry.tries < utils.PAGE_TRIES then return nil end", "if true then return nil end" },
+    { "zone", "tries without an end", RUNTIME, "if job.pageTries < utils.PAGE_TRIES then return nil end", "if true then return nil end" },
     { "zone", "a fourth argument for every theme", RUNTIME, "  if ctx ~= nil then\n    ok, err", "  if true then\n    ok, err" },
     { "zone", "the page kept over a lost link", RUNTIME, "      utils.closeZoneView(self)\n      self._treeKind", "      self._zoneView = nil\n      self._treeKind" },
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
