@@ -1619,6 +1619,21 @@ function M.tick(widget, drive)
     end
   end
 
+  -- A number in the latch: the automatic start was stopped at the instruction limit. It is the failed read of that number, however
+  -- often this is stopped as well, and is made again as one. A run that stands after all goes on.
+  local starting = drive._primeAutoDone
+  if type(starting) == "number" then
+    if M.isRunning(drive) then
+      drive._primeAutoDone = true
+    else
+      drive._primeFails = starting
+      -- The run given up before it, for an arm or the link, does not ask for another one past the budget.
+      drive.primeInterrupted = nil
+      drive._primeAutoDone = starting > AUTO_RETRY_LIMIT
+      logPrime("the start of the read was stopped, failed reads: %d", starting)
+    end
+  end
+
   -- Failed runs consume the existing per-link retry budget; armed aborts wait for ground.
   if drive._primeAutoDone == true and not M.isRunning(drive) then
     local phase = (type(drive.prime) == "table") and drive.prime.phase or nil
@@ -1635,8 +1650,10 @@ function M.tick(widget, drive)
   if (now - drive._primeLinkSince) < AUTO_DELAY_TICKS then return end
   if M.isRunning(drive) then return end
 
-  drive._primeAutoDone = true
+  -- What the start counts as where it is stopped, until it is back.
+  drive._primeAutoDone = (drive._primeFails or 0) + 1
   M.start(widget, drive, true)
+  drive._primeAutoDone = true
 end
 
 return M

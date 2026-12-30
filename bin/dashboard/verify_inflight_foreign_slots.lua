@@ -682,6 +682,94 @@ do
   check(places > 50 and held == 0, "a start stopped anywhere never pairs the old set with other bank values (" .. held .. " of "
     .. places .. ")")
   check(stuck == 0, "a start stopped before its first request does not wait for an answer (" .. stuck .. " of " .. places .. ")")
+  -- The automatic start stopped at the instruction limit: it is made again by itself within the two retries of a failed read, and
+  -- given up after them. The run before it has failed, was given up for an arm, or there is none.
+  local start, at, starts = Prime.start, nil, 0
+  local function stopAfter(n)
+    debug.sethook(function() debug.sethook(); error("stopped at the instruction limit", 0) end, "", n)
+  end
+  Prime.start = function(...)
+    starts = starts + 1
+    if at then stopAfter(at) end
+    local ok, reason = start(...)
+    debug.sethook()
+    return ok, reason
+  end
+  local function automatic(phase)
+    d.prime, d.setSource, d.bankValues, d.readRequired, d.board, sent = phase and {phase = phase}, "board", {-59}, nil, nil, 0
+    d._primeFails, d._primeAutoDone, d._primeLinkSince = phase == Prime.PHASE_ERROR and 1 or nil, false, -100000
+    d.sessionExpired, d.readAgain, d.primeInterrupted = nil, nil, phase == Prime.PHASE_IDLE or nil
+    starts = 0
+  end
+  local function ticks(n)
+    local stops = 0
+    for _ = 1, n do
+      widget._job, widget._primeSkips = nil, nil
+      if not pcall(Prime.tick, widget, d) then stops = stops + 1 end
+      debug.sethook()
+    end
+    return stops
+  end
+  for _, case in ipairs({ {"with no read before", nil, 3}, {"behind a failed read", Prime.PHASE_ERROR, 2},
+      {"behind a read given up for an arm", Prime.PHASE_IDLE, 3} }) do
+    local places, lost, wrong, first = 0, 0, 0, nil
+    for stopAt = 1, 20000 do
+      automatic(case[2])
+      at = stopAt
+      if ticks(1) == 0 then break end
+      places = places + 1
+      at = nil
+      ticks(6)
+      if not (Prime.isRunning(d) and sent > 0) then lost, first = lost + 1, first or stopAt end
+      automatic(case[2])
+      at = stopAt
+      ticks(30)
+      -- Stopped behind its last work the run stands, and goes on.
+      if starts ~= case[3] and not (starts == 1 and Prime.isRunning(d) and sent > 0) then wrong, first = wrong + 1, first or stopAt end
+    end
+    check(places > 50 and lost == 0, "an automatic start " .. case[1] .. " stopped anywhere is made again (" .. lost .. " of " .. places
+      .. " places lose it, first " .. tostring(first) .. ")")
+    check(wrong == 0, "one stopped every time is tried " .. case[3] .. " times (" .. wrong .. " of " .. places .. " places differ, first "
+      .. tostring(first) .. ")")
+    -- The passes behind such a stop, stopped as well: at each instruction once, the count stays the same.
+    local spots, off = 0, 0
+    for stopAt = 1, 20000 do
+      automatic(case[2])
+      at = 100
+      ticks(1)
+      widget._job, widget._primeSkips = nil, nil
+      local before, announced = starts, d._primeAutoDone
+      local whole = pcall(function() stopAfter(stopAt) Prime.tick(widget, d) end)
+      debug.sethook()
+      if whole or starts > before then break end
+      spots = spots + 1
+      -- Stopped with the next try announced and not called yet, it has been one.
+      local tries = case[3]
+      if type(d._primeAutoDone) == "number" and d._primeAutoDone > announced then tries = tries - 1 end
+      ticks(30)
+      if starts ~= tries then off, first = off + 1, first or stopAt end
+    end
+    check(spots > 30 and off == 0, "also where the pass that counts it is stopped (" .. off .. " of " .. spots .. " places differ, first "
+      .. tostring(first) .. ")")
+  end
+  -- Another link has its own budget.
+  automatic(nil)
+  at = 100
+  ticks(1)
+  d:invalidateRead()
+  d.readRequired, d._primeLinkSince = nil, -100000
+  starts = 0
+  ticks(30)
+  check(starts == 3, "a start stopped on the link before does not count on the next one (" .. starts .. " starts)")
+  at = nil
+  -- One that answers no is not a stopped one.
+  automatic(nil)
+  state.queue = nil
+  ticks(1)
+  state.queue = {add = function() sent = sent + 1 return true end}
+  ticks(6)
+  check(d.prime == nil and sent == 0 and d._primeAutoDone == true, "an automatic start that is refused stays refused, as before")
+  Prime.start = start
   d.prime, d.setSource, d.bankValues, sent = nil, "board", {-98}, 0
   d.bankWritten, d.bankFm = -98, 0
   local started, why = Prime.start(widget, d, true)
