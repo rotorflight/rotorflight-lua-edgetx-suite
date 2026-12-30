@@ -24,7 +24,6 @@
 -- MSP_TLM_OUTBUF_SIZE = 320 bytes and sbufWriteU8 has no bound check, so the reply is written past the end of a static buffer.
 -- Over USB that buffer is much larger and the command is safe there, which is why this is not visible from the configurator.
 
-local MSP_SET_SERVO_OVERRIDE_ALL = 196
 local MSP_SET_SERVO_CONFIGURATION = 212
 local MSP_SET_SERVO_CENTER = 213
 -- 0 holds every servo at its centre; 2001 hands them back to the flight controller.
@@ -122,7 +121,7 @@ return function(ui, page)
   -- is on. Reused in every pass, so that nothing is allocated while nothing changes.
   local shown = {}
   local LIVE = {
-    command = MSP_SET_SERVO_OVERRIDE_ALL,
+    api = "servo_override_all",
     on = SERVO_OVERRIDE_CENTER,
     off = SERVO_OVERRIDE_OFF,
     cadence = "periodic",

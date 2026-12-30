@@ -15,7 +15,6 @@ local Common = nil
 local LiveOverride = nil
 local t = nil
 
-local MSP_SET_MIXER_OVERRIDE = 191
 local MIXER_OVERRIDE_OFF = 2501
 -- Passthrough: the sticks still move the swashplate through the mixer, so the geometry can be
 -- watched while it is set. The firmware has it from API 12.0.8; the suite connects from 12.09.
@@ -229,7 +228,7 @@ function M.canSave()
 end
 
 local LIVE = {
-  command = MSP_SET_MIXER_OVERRIDE,
+  api = "mixer_override",
   inputs = OVERRIDE_INPUTS,
   on = MIXER_OVERRIDE_PASSTHROUGH,
   off = MIXER_OVERRIDE_OFF,
@@ -288,7 +287,7 @@ function M.build(ctx)
   local i18n = ctx.i18n
 
   local displayTitle = getBaseTitle()
-  if overrideActive() then
+  if ui.override and ui.override:confirmed() then
     displayTitle = displayTitle .. " *"
   end
 
@@ -551,6 +550,11 @@ function M.onClose()
   LiveOverride = nil
   Reader = nil
   t = nil
+end
+
+-- Asked before the page is left (ui/home.lua): true while an edit here is not saved.
+function M.hasUnsavedChanges()
+  return ui.dirty == true
 end
 
 return M

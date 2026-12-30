@@ -10,7 +10,7 @@ whole table. Signed commands retain their two's-complement wire representation.
 The caller must supply an index from 0 through 28. OFF is 2501; passthrough is 2502.
 
 `servo_override` retains command 192/read and 193/write. Writes contain U8
-`servo_id` and U16 `action`; OFF is 2001. The new `servo_override_all` codec writes
+`servo_id` and U16 `action`; OFF is 2001. The `servo_override_all` codec writes
 command 196 with a single U16 `value`.
 
 All three builders append an optional U16 timeout, in milliseconds, **only when
@@ -25,7 +25,9 @@ the API version or a successful five-byte write alone. Establish support for eac
 command independently. A caller can send OFF only and require both an ACK for the
 valid five-byte form and an explicit protocol refusal for the invalid four-byte
 form. A transport timeout is not that refusal, and servo support does not prove
-mixer support. Command 196 support likewise does not prove command 191 support.
+mixer support. Command 196 support likewise does not prove command 191 support. The OFF that asks each
+command, and what its answer means, is in `lib/override_timeout.lua`, for the setup assistant and for the
+live overrides of the setup pages.
 
 Callers own safe values, arming inhibition, refresh and acknowledged release of
 every override on exit or failure. These modules add no timer, background work,

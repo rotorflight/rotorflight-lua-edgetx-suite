@@ -62,14 +62,15 @@ function M.sessionIdentityCurrent(Runtime, evidence)
     and state.lastConnected == true and state.lastArmed ~= true and not state.unsupportedApi
 end
 
-function M.queueSessionWrite(Runtime, evidence, message)
+--- `inFront` as in the queue's add.
+function M.queueSessionWrite(Runtime, evidence, message, inFront)
   if not M.sessionIdentityCurrent(Runtime, evidence) then return false, "read_required" end
   local original = message.sendIf
   message.forLink = evidence.link
   message.sendIf = function(msg)
     return M.sessionIdentityCurrent(Runtime, evidence) and (not original or original(msg))
   end
-  Runtime.getState().queue:add(message)
+  Runtime.getState().queue:add(message, inFront)
   return true
 end
 
@@ -220,7 +221,7 @@ function M.new(Runtime, state, getUid)
     completeLiveRecord = function() M.completeLiveRecord(Runtime, state) end,
     pageIdentityCurrent = function(evidence) return M.pageIdentityCurrent(Runtime, state, evidence) end,
     sessionIdentityCurrent = function(evidence) return M.sessionIdentityCurrent(Runtime, evidence) end,
-    queueSessionWrite = function(evidence, message) return M.queueSessionWrite(Runtime, evidence, message) end,
+    queueSessionWrite = function(evidence, message, inFront) return M.queueSessionWrite(Runtime, evidence, message, inFront) end,
     queueSessionRelease = function(evidence, message) return M.queueSessionRelease(Runtime, evidence, message) end,
     admitPageIdentity = function(evidence, ready, refused)
       return M.admitPageIdentity(Runtime, state, evidence, ready, refused, getUid())

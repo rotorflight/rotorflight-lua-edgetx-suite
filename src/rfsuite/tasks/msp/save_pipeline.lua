@@ -565,7 +565,7 @@ local function driveRelease(now)
   end
   logf("trace", "release page=%s command=%s", tostring(run.desc.pageId), tostring(release.command))
   local message = { command = release.command, payload = release.payload, isWrite = true, client = RELEASE_CLIENT, forLink = run.link,
-    maxRetries = 0, sendIf = mine,
+    maxRetries = 0, sendIf = mine, readBack = true,
     processReply = look, errorHandler = look }
   queue:add(message)
   run.waitsFor = message
@@ -1188,6 +1188,8 @@ queueWrite = function(run, index, step, payload)
     -- Sent once, so the one reply window has to hold a slow link: it opens at the first part of the
     -- record, which goes out in up to seven.
     timeout = profile ~= nil and 5.0 or nil,
+    -- A lost answer is made up for by the read, or by the question behind the release, see writesLost in the queue.
+    readBack = step.readCommand ~= nil or step.release ~= nil,
     processReply = function(given)
       if (given.__retryCount or 0) > 1 then noteRepeated(step.command) end
       if not isCurrent(run, given) then return end
@@ -1933,16 +1935,34 @@ function M.wakeup()
   end
 end
 
+--- The run that still has something to send, or nil. Behind the restart's command a save only waits for the flight controller.
+-- The run keeps its result as it ends, see leftUndone.
+function M.stillSending()
+  local run = S.run
+  if run and not run.result and (run.release or run.phase ~= PHASE.PROBE and run.phase ~= PHASE.ONCONNECT and run.phase ~= PHASE.VERIFY) then
+    return run
+  end
+end
+
+--- Whether an ended run did less than was asked for: nothing taken or stored, or stored without the restart it needs. Told
+-- by the closing tool, as no page is left to show the outcome. A block against arming that may still stand counts as well.
+function M.leftUndone(run)
+  local result = run and run.result
+  return result ~= nil and (result.stillBlocked or not (result.saved or result.applied)
+    or result.status == "done" and result.reboot and result.rebootProven == nil)
+end
+
 --- Has a step of the save set something that is still to be taken back? The closing tool stays for it (ui/home.lua).
 function M.owesRelease()
   return S.run ~= nil and S.run.result == nil and S.run.release ~= nil
 end
 
---- End a save that takes too long for a closing tool. What it has set is taken back all the same.
+--- End a save that takes too long for a closing tool; true where there was one to end. What it has set is taken back all the same.
 function M.cutShort()
   if M.owesRelease() and not S.run.verdict then
     logf("warn", "cut short by the closing tool page=%s", tostring(S.run.desc.pageId))
     finish("failed")
+    return true
   end
 end
 

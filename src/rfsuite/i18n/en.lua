@@ -55,6 +55,9 @@ return {
     live_override = {
       ended_title = "Live adjustment ended",
       ended_message = "The link was lost for a moment.",
+      lapsed_message = "The radio and the flight controller were out of touch for a few seconds. The flight controller moves the servos itself again.",
+      unconfirmed_title = "Live adjustment not started",
+      unconfirmed_message = "The flight controller did not confirm it. Check the connection and press * again.",
     },
     save = {
       rebooting = "Restarting the flight controller...",
@@ -125,6 +128,7 @@ return {
       write_not_sent = "The values could not be sent, so nothing was saved. Check the connection, then save again.",
     },
     closing_rfsuite = "Closing RFSuite...",
+    closing_not_sent = "Not everything reached the flight controller.\nSwitch it off and on before you fly.",
     model_armed_title = "Model Armed",
     model_armed_badge = "!",
     model_armed_banner = "Model is ARMED - settings locked",
