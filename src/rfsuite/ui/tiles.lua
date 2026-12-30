@@ -32,21 +32,25 @@ local function textWidth(text, font)
   return nil
 end
 
--- Breaks `text` in two lines of at most `room` pixels each, or answers nil: behind a space or a hyphen, else
--- between two syllables with a hyphen. Of the breaks that fit it is the one with the shortest longer line.
+-- Breaks `text` in two lines of at most `room` pixels each, or answers nil: behind a space or a hyphen of its own,
+-- or with `parted` between two syllables, with a hyphen put in. Of the breaks that fit it is the one with the
+-- shortest longer line. A step's number is not put on a line of its own here.
 -- A syllable begins with its last consonant, or with letters that stay together: "sch", "ch", "st", "pr" and
 -- their like. That is right for German and for the few English names.
 -- "\195" is the first byte of a German umlaut.
-local function breakToFit(text, font, room)
+local function breakToFit(text, font, room, parted)
   local best, bestW
   local function try(first, second)
     local w = math.max(textWidth(first, font) or 0, textWidth(second, font) or 0)
     if w <= room and (bestW == nil or w < bestW) then best, bestW = first .. "\n" .. second, w end
   end
-  for at, mark in string.gmatch(text, "()([ %-])") do
-    try(string.sub(text, 1, mark == "-" and at or at - 1), string.sub(text, at + 1))
+  if not parted then
+    for at, mark in string.gmatch(text, "()([ %-])") do
+      local first = string.sub(text, 1, mark == "-" and at or at - 1)
+      if not string.find(first, "^%d+%.$") then try(first, string.sub(text, at + 1)) end
+    end
+    return best
   end
-  if best then return best end
   -- Only the places where each line can fit, by the length: the room in characters, and a little more.
   local low, chars = string.lower(text), #text * room / math.max(1, textWidth(text, font) or 1) * 1.15
   if #text > 2 * chars then return nil end
@@ -67,6 +71,7 @@ end
 
 -- A tile's name on two lines, and the font it is drawn in. More than eleven characters are broken at the space
 -- nearest the middle, as long as both lines fit the tile; EdgeTX would break a longer word at any letter.
+-- A smaller font at a space comes before a parted word.
 local function formatTileText(text, room)
   if type(text) ~= "string" then return "", SMLSIZE end
   local len = string.len(text)
@@ -84,9 +89,13 @@ local function formatTileText(text, room)
   elseif whole == nil or whole <= room then
     return text, SMLSIZE
   end
-  local broken = breakToFit(text, SMLSIZE, room)
-  if broken then return broken, SMLSIZE end
-  return breakToFit(text, TINSIZE, room) or text, TINSIZE
+  for _, parted in ipairs({ false, true }) do
+    for _, font in ipairs({ SMLSIZE, TINSIZE }) do
+      local broken = breakToFit(text, font, room, parted)
+      if broken then return broken, font end
+    end
+  end
+  return text, TINSIZE
 end
 
 -- The line height of one font, measured. `lcd.sizeText(text, flags)` answers for the font the
