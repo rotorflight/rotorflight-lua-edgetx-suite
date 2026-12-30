@@ -207,10 +207,46 @@ local function dashboardChecks()
   check(first._themeBase ~= USER and second._themeBase ~= USER and second.themePath == "system/urban" and kept == 0,
     "one dashboard's theme that fails is given up on the other as well", tostring(second._themeBase) .. " " .. kept)
 
-  -- A stop while the card is asked for the flight's theme: the next call asks.
+  -- A view of the installed theme in the small widget goes with it, on the dashboard whose theme failed and on the other.
+  newWorld(true, with({
+    ["urban/init.lua"] = 'return { name = "Urban", preflight = "ground.lua", inflight = "flight.lua", views = { { id = "v", module = "view.lua", where = "zone", openWhen = function() return true end } } }',
+    ["urban/view.lua"] = 'return { build = function(children) children[#children + 1] = { type = "label", x = 0, y = 0, text = "INSTALLED view" } end }',
+    ["urban/flight.lua"] = 'if _G.broken then error("no such thing", 0) end ' .. string.format(SCENE, "flight") }))
+  first = newWidget(chosen())
+  settle(first, "preflight")
+  local viewed = shows("INSTALLED view")
+  second = newWidget(chosen())
+  settle(second, "preflight")
+  check(viewed and first._zoneViews ~= nil and second._zoneViews ~= nil, "control: the view shows", texts())
+  _G.broken = true
+  fly()
+  settle(first, "inflight")
+  _G.broken = nil
+  local firstText = texts()
+  settle(second, "inflight")
+  pass(second, 60)
+  -- The shipped one has a view of its own there.
+  local function id(widget) return widget._zoneViews and widget._zoneViews[1].id end
+  check(first._themeBase ~= USER and not string.find(firstText, "INSTALLED", 1, true) and id(first) == "urban_link", "its view in the widget goes with it", firstText)
+  check(second._themeBase ~= USER and not shows("INSTALLED") and id(second) == "urban_link", "and on the other dashboard", texts())
+
+  -- An init.lua that fails or is stopped: no other file of the theme is run.
+  for label, raised in pairs({ ["fails"] = "no such thing", ["is stopped"] = "CPU limit" }) do
+    newWorld(true, with({ ["urban/init.lua"] = 'error("' .. raised .. '", 0)', ["urban/widget.lua"] = "_G.ranWidget = true\n" .. string.format(SCENE, "widget") }))
+    _G.rfsuite.isCpuLimitError = function(err) return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil end
+    _G.ranWidget = nil
+    w = newWidget(chosen())
+    check(settle(w, "preflight") and _G.ranWidget == nil and w._themeShown == "system/urban" and not shows("INSTALLED"),
+      "an init.lua that " .. label .. ": the shipped one, and no other file is run", tostring(_G.ranWidget) .. " " .. tostring(w._themeShown))
+  end
+
+  -- A stop while the card is asked for the flight's theme, chosen by a saved setting: the next call asks.
   newWorld(true, INSTALLED)
   _G.rfsuite.isCpuLimitError = function(err) return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil end
-  w = newWidget({ theme_preflight = "user/urban2", theme_per_phase = true, theme_inflight = "system/urban" })
+  w = newWidget({ theme_preflight = "user/urban2", theme_per_phase = true })
+  settle(w, "preflight")
+  w.preferences.dashboard = { theme_preflight = "user/urban2", theme_per_phase = true, theme_inflight = "system/urban", standby_intro_seen = true }
+  w.theme, w.themePath = nil, nil
   local Api = _G.rfsuite.require("widgets/dashboard/theme_api.lua")
   local stands, cut, again = Api.stands, 0, 0
   Api.stands = function(name)
@@ -341,9 +377,11 @@ if selfTest then
     { "dashboard", "a half installed one taken", API, ' and there(folder .. "init.lua")', "" },
     { "dashboard", "asked at each load", API, "if known[name] == nil then", "if true then" },
     { "dashboard", "the theme told the user path", API, '(user and not M.stands(name) and "user/" or "system/")', '(user and "user/" or "system/")' },
-    { "dashboard", "a theme that does not load leaves Default", RUNTIME, 'if base == USER_THEME_BASE and parseThemePath(themePath) == "system" then', "if false then" },
+    { "dashboard", "a theme that does not load leaves Default", RUNTIME, "  if inPlace then\n", "  if false then\n" },
     { "dashboard", "its files kept behind that", RUNTIME, "if utils.placesGiven ~= self._placesGiven then", "if false then" },
     { "dashboard", "the other dashboard left with it", RUNTIME, 'self._themeReloadPending = self._themeReloadPending or "preferences"\n      else', "else" },
+    { "dashboard", "the view in the widget kept", RUNTIME, " or self._zoneViewsGiven ~= utils.placesGiven then", " then" },
+    { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not inPlace then", "if true then" },
     { "dashboard", "noted as asked ahead of the asking", RUNTIME, "      for _, from in ipairs({ dashboard, modelDashboard }) do", "      themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard\n      for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "run by the theme's place and not by where it came from", RUNTIME, "local run = self._themeBase == SYSTEM_THEME_BASE", "local run = utils.themePlace(self._themeShown) == SYSTEM_THEME_BASE" },
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, "if folder then ThemeApi.stands(folder) end", "" },

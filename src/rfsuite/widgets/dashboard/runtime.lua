@@ -3717,7 +3717,11 @@ local function loadThemeModuleForState(themePath, flightMode)
     scriptPath = base .. folder .. "/widget.lua"
   end
 
-  local chunk, loadError = loadScript(scriptPath, themeLoadMode(base))
+  -- An installed theme that stands in the place of a shipped one gives it back where it does not load. One whose init.lua
+  -- cannot be read or was stopped has no other file of it run: it has nothing to say which, and a stop has spent the limit.
+  local inPlace = base == USER_THEME_BASE and parseThemePath(themePath) == "system"
+  local chunk, loadError = nil, "init.lua"
+  if initTable or not inPlace then chunk, loadError = loadScript(scriptPath, themeLoadMode(base)) end
   if chunk then
     local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/")
     if ok and type(theme) == "table" and (
@@ -3731,8 +3735,7 @@ local function loadThemeModuleForState(themePath, flightMode)
     end
     loadError = ok and "not a theme module" or theme
   end
-  -- An installed theme that stands in the place of a shipped one gives it back.
-  if base == USER_THEME_BASE and parseThemePath(themePath) == "system" then
+  if inPlace then
     utils.themeApi.giveUp(folder)
     utils.placesGiven = (utils.placesGiven or 0) + 1
     if Log and type(Log.emitf) == "function" then
@@ -4186,11 +4189,11 @@ end
 --- The module of the zone view the scene build draws, or nil for the theme itself.
 ---
 --- The theme's `views` are read once per theme path, here: the first scene build of a free-form
---- theme after the path has changed. The view to show is decided then as well, so the first
+--- theme after the path has changed, or after an installed theme has given its place back, with the path as it was. The view to show is decided then as well, so the first
 --- frame is the right one, and from then on by the wrapper. A zone view's module is loaded when
 --- it is first shown, through the theme loader; one that does not load is not asked for again.
 zoneViewFor = function(self)
-  if self._zoneViewsPath ~= self.themePath then
+  if self._zoneViewsPath ~= self.themePath or self._zoneViewsGiven ~= utils.placesGiven then
     local initTable, base, folder = loadThemeInit(self.themePath)
     local list = themeViewList(initTable, base, folder, "zone")
     if list ~= nil and #list == 0 then list = nil end
@@ -4202,7 +4205,7 @@ zoneViewFor = function(self)
     self._zoneViewKey = nil
     if list ~= nil then installZoneViewRefresh(self) end
     -- Behind all of it: a call that is stopped on the way has the next one do it again.
-    self._zoneViewsPath = self.themePath
+    self._zoneViewsPath, self._zoneViewsGiven = self.themePath, utils.placesGiven
     if list == nil then return nil end
     self._zoneView = pickZoneView(self)
   end
