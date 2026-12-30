@@ -4506,9 +4506,11 @@ function M.closeHeld(event)
     return stood <= 300 and (stood < 100 or event == nil or event == 0)
   end
   -- A save sends its next write when the one before it is answered or read back, so between two of them the queue holds none.
-  local save = state.closeSave
-  local waiting = queue:holdsWrite() or save and SavePipeline.stillSending() == save
-  local failed = save and SavePipeline.leftUndone(save)
+  local save, sending = state.closeSave, SavePipeline and SavePipeline.stillSending()
+  local waiting = queue:holdsWrite() or sending ~= nil
+  local failed = SavePipeline and SavePipeline.leftUndone(save)
+  -- The restart owed behind a stored write begins once the save before it has ended: from then on it is the one to wait for.
+  if sending and not failed then state.closeSave = sending end
   if not waiting and not failed and queue.writesLost <= (state.closeLost or 0) then return false end
   if not state.closeSendSince then
     state.closeSendSince = now

@@ -490,6 +490,27 @@ for _, case in ipairs({ { "it goes out", {}, false }, { "another flight controll
   check((said == true) == case[3], label .. (case[3] and ": said" or ": nothing is said"), said)
 end
 nameless = nil
+-- The same while another save is still on its way as the tool is closed: the restart begins behind it, or is refused then. And refused
+-- in a pass that was stopped before the closing tool took note of it: the notice that stands says it.
+for _, case in ipairs({ { "goes out behind a save", nil, false }, { "refused behind a save", "another", true }, { "refused before the tool looked", "another", true, true } }) do
+  openPage("setup_mixer_trims_page")
+  local Pipeline, shared = _G.rfsuite.require("tasks/msp/save_pipeline.lua"), _G.rfsuite.tasks.savePipeline
+  sent, delay = {}, case[4] and 0 or 3
+  if not case[4] then
+    page.onSave({ requestRebuild = function() end, reportSave = function() end })
+    assert(run(60, function() return shared.run ~= nil and #sent > 0 end), "no save is on its way")
+  end
+  shared.owedRestart = { result = { status = "done", saved = true, pageId = "diagnostics_elrs_link_page", mcuId = case[2] or _G.rfsuite.session.mcu_id },
+    armed = _G.rfsuite.require("lib/armed.lua").changeCount(), at = _G.getTime() / 100 }
+  if case[4] then Pipeline.stillSending() end
+  home.requestClose()
+  local said
+  local took = run(600, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+  local label, wire = "a restart owed behind a stored write, " .. case[1], table.concat(sent, " ")
+  check(ended and shared.owedRestart == nil, label .. ": the tool closes, and it is not owed any more", took)
+  check((string.sub(wire, -6) == "250 68") == (case[1] == "goes out behind a save"), label .. ": the restart", wire)
+  check((said == true) == case[3], label .. (case[3] and ": said" or ": nothing is said"), said)
+end
 
 print(string.format("tool close waits: %d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

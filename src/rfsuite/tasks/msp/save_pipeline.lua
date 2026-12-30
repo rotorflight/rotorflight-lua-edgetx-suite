@@ -1834,7 +1834,7 @@ local function driveOwedRestart()
   else ok, why = restartBoard(owed.result, "a stored background write") end
   if not ok then
     logf("warn", "restart behind a stored write not sent page=%s reason=%s", tostring(owed.result.pageId), tostring(why))
-    S.outcome = { status = "done", result = { status = "done", saved = true, reboot = true, pageId = owed.result.pageId } }
+    S.outcome = { status = "done", result = { status = "done", saved = true, reboot = true, refused = true, pageId = owed.result.pageId } }
     changed()
   end
   S.owedRestart = nil
@@ -1954,11 +1954,7 @@ end
 --- The run that still has something to send, or nil. Behind the restart's command a save only waits for the flight controller.
 -- The run keeps its result as it ends, see leftUndone.
 function M.stillSending()
-  if S.owedRestart then
-    driveOwedRestart()
-    -- Refused, the restart has no run. The closing tool gets its outcome in the place of one, for leftUndone below.
-    if not S.run then return { result = S.outcome.result } end
-  end
+  if S.owedRestart then driveOwedRestart() end
   local run = S.run
   if run and not run.result and (run.release or run.phase ~= PHASE.PROBE and run.phase ~= PHASE.ONCONNECT and run.phase ~= PHASE.VERIFY) then
     return run
@@ -1966,8 +1962,11 @@ function M.stillSending()
 end
 
 --- Whether an ended run did less than was asked for: nothing taken or stored, or stored without the restart it needs. Told
--- by the closing tool, as no page is left to show the outcome. A block against arming that may still stand counts as well.
+-- by the closing tool, as no page is left to show the outcome. A block against arming that may still stand counts as well, and
+-- so does a restart behind a stored write that was refused: it had no run, its notice stands until it has been read.
 function M.leftUndone(run)
+  local refused = S.outcome and S.outcome.result
+  if refused and refused.refused then return true end
   local result = run and run.result
   return result ~= nil and (result.stillBlocked or not (result.saved or result.applied)
     or result.status == "done" and result.reboot and result.rebootProven == nil)
