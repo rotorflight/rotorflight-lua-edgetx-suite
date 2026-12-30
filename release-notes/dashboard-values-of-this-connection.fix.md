@@ -1,0 +1,1 @@
+- **The dashboard no longer shows the last helicopter's figures; a value this one has not sent is a dash (`widgets/dashboard`)** (#1585)

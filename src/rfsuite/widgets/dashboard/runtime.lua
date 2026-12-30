@@ -4541,7 +4541,7 @@ readTelemetry = function(state, audioState)
   local armState = getSensor("armflags")
   local armTaken = armState
   if armFlagsRefused(armState) then armTaken = nil end
-  setField("armFlags", roundInt(armTaken or state.armFlags, state.armFlags or 0))
+  setField("armFlags", roundInt(armTaken, nil))
   local armDisableFlagsValue = getSensor("armdisableflags")
   if type(armDisableFlagsValue) == "number" then
     setField("armDisableFlags", math.max(0, math.floor(armDisableFlagsValue + 0.5)))
@@ -4549,7 +4549,7 @@ readTelemetry = function(state, audioState)
     state.armDisableSeen = true
   end
   local governorValue = getSensor("governor")
-  setField("governor", roundInt(governorValue or state.governor, state.governor or 0))
+  setField("governor", roundInt(governorValue, nil))
   -- Whether it was read at all: 0 is a state of the governor, throttle off, only then. Behind the value, as a pass can be
   -- stopped in between and the value before it may be another model's.
   if type(governorValue) == "number" then state.governorSeen = true end
@@ -4587,10 +4587,10 @@ readTelemetry = function(state, audioState)
     state.governorMode = governorMode
     telemetryChanged = true
   end
-  setField("mcuTemp", roundInt(getSensor("temp_mcu") or state.mcuTemp, state.mcuTemp or 0))
-  setField("escTemp", roundInt(getSensor("temp_esc") or state.escTemp, state.escTemp or 0))
-  setField("bec_voltage", getSensor("bec_voltage") or state.bec_voltage)
-  setField("throttlePercent", roundInt(getSensor("throttle_percent") or state.throttlePercent, state.throttlePercent or 0))
+  setField("mcuTemp", roundInt(getSensor("temp_mcu"), nil))
+  setField("escTemp", roundInt(getSensor("temp_esc"), nil))
+  setField("bec_voltage", getSensor("bec_voltage"))
+  setField("throttlePercent", roundInt(getSensor("throttle_percent"), nil))
   local currentValue = getSensor("current")
   local voltageValue = getSensor("voltage")
   local wattsValue = getSensor("watts")
@@ -4598,10 +4598,10 @@ readTelemetry = function(state, audioState)
     wattsValue = voltageValue * currentValue
   end
 
-  setField("current", currentValue or state.current)
+  setField("current", currentValue)
   -- For the unplug pattern in lib/audio.lua, which takes the current as evidence.
   state.currentStopped, state.currentReadAt = Sensors.readingStopped("current", currentValue, state.currentStopped, state.currentReadAt)
-  setField("watts", wattsValue or state.watts)
+  setField("watts", wattsValue)
 
   -- ESC load: the current as a share of the limit the speed controller is set to allow. Derived
   -- here beside the watts above rather than read from anywhere: one division on a pass that has
@@ -4621,7 +4621,7 @@ readTelemetry = function(state, audioState)
   elseif currentValue ~= nil or not _G.rfsuite.streamGone then
     state.escLoad = nil
   end
-  setField("altitude", getSensor("altitude") or state.altitude)
+  setField("altitude", getSensor("altitude"))
   -- SmartFuel computes these two in this same Lua state and hands them over there
   -- (tasks/events/telemetry_bg/smart.lua), so neither has to travel out to a telemetry sensor
   -- and back in again. The sensor search stays behind the hand-over rather than instead of it:
@@ -4635,7 +4635,7 @@ readTelemetry = function(state, audioState)
     state.fuel, state.consumedMah = nil, nil
     state.fuelTelemetrySeen = false
   else
-    setField("consumedMah", (smart and smart.consumption) or getSensor("smartconsumption") or state.consumedMah)
+    setField("consumedMah", (smart and smart.consumption) or getSensor("smartconsumption"))
     local fuel = (smart and smart.fuel) or getSensor("smartfuel") or getSensor("fuel")
     if type(fuel) == "number" then
       local f = fuel
@@ -4837,6 +4837,54 @@ function utils.takeDisarm(state, flags, due)
 end
 end -- of the block scoping the telemetry read's helpers
 
+-- The readings that have no mark beside them saying whether they were read: the sensor each one comes from, and `true`
+-- where the read rounds it. Not read is nil, which the suite draws as a dash.
+utils.READINGS = {
+  rpm = { "rpm" }, current = { "current" }, watts = { "watts" }, throttlePercent = { "throttle_percent", true },
+  voltage = { "voltage" }, bec_voltage = { "bec_voltage" }, consumedMah = { "smartconsumption" },
+  escTemp = { "temp_esc", true }, mcuTemp = { "temp_mcu", true }, altitude = { "altitude" },
+  lq = { "link" }, rss1 = { RSS1_SOURCES }, rss2 = { RSS2_SOURCES },
+}
+
+--- Forgets what the connection before has sent, at the start and with each new session: only what this one sends is shown.
+--- `read` asks a sensor: what has come since the link is up stays. The four numbers with a mark beside them are 0 until the
+--- mark says that they were read, as the flight phase and the announcements reckon with them. Not at a link lost in
+--- flight: that flight goes on, with its figures.
+function utils.forgetReadings(state, read)
+  -- The last pack's voltage stays for one use alone: the count the voltage bounds are guessed by until this one is read.
+  state.voltageBefore = state.voltage or state.voltageBefore
+  for field, from in pairs(utils.READINGS) do
+    local value = nil
+    if read then
+      if type(from[1]) == "table" then value = readFirstNumber(from[1], nil) else value = read(from[1]) end
+    end
+    if type(value) ~= "number" then value = nil elseif from[2] then value = roundInt(value, nil) end
+    state[field] = value
+  end
+  state.lqSource, state.escLoad = nil, nil
+  state.profile, state.rateProfile, state.batteryProfile = nil, nil, nil
+  state.lastFlightEndingVoltage, state.lastFlightEndingCells = nil, nil
+  state.armFlags = 0
+  state.armDisableSeen, state.armDisableFlags = false, 0
+  state.governorSeen, state.governor = false, 0
+end
+
+--- Says what a theme meets where a reading of `utils.READINGS` was not read. nil, but a theme that is not the suite's and
+--- not written for version 2 of the contract goes on reading 0 (stateCompatMeta), as version 1 has promised: its functions
+--- would raise on a nil. So its page leaves the screen before that ends.
+function utils.themeReadsZero(self, path, declares)
+  local state = self.state
+  if string.sub(path, 1, 7) ~= "system/" and (tonumber(declares and declares.contract) or 1) < 2 then
+    state.unreadIsZero = true
+  elseif state.unreadIsZero then
+    if self._treeKind ~= "tuning_fs" and self._treeKind ~= "standby" then
+      lvgl.clear()
+      self._treeKind, self._treeKey = nil, nil
+    end
+    state.unreadIsZero = nil
+  end
+end
+
 local function computeFlightMode(state)
   local isArmed = state.armed == true
   local wasArmed = state.prevArmed == true
@@ -4932,7 +4980,12 @@ end
 local stateCompatMeta = {
   __index = function(state, key)
     local entry = compatNames[key]
-    if entry == nil then return nil end
+    if entry == nil then
+      -- Not for `consumedMah`, which version 1 of the contract lets be nil already.
+      local from = utils.READINGS[key]
+      if from and key ~= "consumedMah" and rawget(state, "unreadIsZero") then return from[2] and 0 or 0.0 end
+      return nil
+    end
     local flight = rawget(state, "flight")
     local record = flight and flight[entry[1]]
     return record and record[entry[2]]
@@ -5003,44 +5056,22 @@ function Runtime.new(zone, options)
       wasArmed = false,
       fblConnected = false,
       connectionReady = false,
-      -- Fields that take raw readings are seeded with the float 0.0: EdgeTX's Lua floors a float
-      -- compared with an integer, so an integer 0 here would make setField drop readings below 1.
-      rpm = 0.0,
-      profile = nil,
-      rateProfile = nil,
-      batteryProfile = nil,
-      armFlags = 0,
-      armDisableFlags = 0,
       -- The event history (noteEvent above): a table from here on, never nil, empty until the first
       -- transition.
       eventLog = {},
       -- The flight log's battery prompt. A table from here on, never nil: see
       -- newBatteryPickState above.
       batteryPick = newBatteryPickState(),
-      governor = 0,
-      governorSeen = false,
       -- The effective governor mode, computed from the session in readTelemetry; nil until
       -- the connect chain has read the stored mode or found the governor feature off.
       governorMode = nil,
-      throttlePercent = 0,
-      mcuTemp = 0,
-      escTemp = 0,
-      bec_voltage = 0.0,
-      current = 0.0,
-      watts = 0.0,
-      altitude = 0.0,
-      consumedMah = 0.0,
       -- The per-flight extremes are not here any more: they are the record's, under
       -- rfsuite.session.flight, and `state.flight` below points at it. The four scalars that
       -- follow are read from the record once per pass and kept under the names they have
       -- always had, because lib/audio.lua and the time objects read them here.
       flight = nil,
       flights = 0,
-      lq = 0.0,
-      rss1 = 0.0,
-      rss2 = 0.0,
       fuel = 0.0,
-      voltage = 0.0,
       batteryCellCount = 0,
       flightSeconds = 0,
       lastFlightSeconds = 0,
@@ -5092,6 +5123,7 @@ function Runtime.new(zone, options)
     mspAttached = false,
     mspLastTick = 0
   }
+  utils.forgetReadings(widget.state)
   _G.rfsuite.dashboardStandbyOwnerSeq = (_G.rfsuite.dashboardStandbyOwnerSeq or 0) + 1
   widget._standbyElrsOwner = "standby:" .. tostring(_G.rfsuite.dashboardStandbyOwnerSeq)
   widget._standbyModuleOwner = "standby-module:" .. tostring(_G.rfsuite.dashboardStandbyOwnerSeq)
@@ -5123,7 +5155,7 @@ function Runtime.new(zone, options)
       return math.floor(sessionCells + 0.5), false
     end
 
-    local voltage = tonumber(state and state.voltage)
+    local voltage = tonumber(state and (state.voltage or state.voltageBefore))
     if type(voltage) == "number" and voltage > 0 then
       local packCells = requireModule("lib/pack_cells.lua")
       local implied = packCells and packCells.guess(voltage, batteryConfig) or 0
@@ -5536,6 +5568,7 @@ function Runtime.new(zone, options)
     -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
+    utils.themeReadsZero(self, utils.themeFellBack and "system/default" or selectedTheme, declares)
     self.theme, self.themeStateKey = module, stateKey
     if module ~= nil then self._startLoad = nil end
     -- A theme that says it shows a link lost in flight itself, with a module of its own that can: boxes cannot, and
@@ -5858,8 +5891,9 @@ function Runtime.new(zone, options)
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
       self.state.armedTaken = false
-      self.state.armDisableSeen, self.state.armDisableFlags = false, 0
-      self.state.governorSeen = false
+      -- Ahead of the reset of the sensors below: until they are found again, a second or two, no figure this connection has
+      -- sent already goes back to a dash, and the cell count is guessed from this pack's voltage.
+      utils.forgetReadings(self.state, Sensors and Sensors.getValue)
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:
@@ -5889,9 +5923,6 @@ function Runtime.new(zone, options)
       -- between: this branch has just torn the scene down, and the splash stands until the
       -- connect chain has run.
       self.state.lastDisarmAt = nil
-      self.state.profile = nil
-      self.state.rateProfile = nil
-      self.state.batteryProfile = nil
       -- The worst the speed controller has reported since it was last asked, kept by the
       -- `esc_status` box source in widgets/dashboard/objects/common.lua. A new flight controller
       -- is a new answer to that question, and nothing else clears it -- a fault the controller
@@ -5934,13 +5965,6 @@ function Runtime.new(zone, options)
       self._cachedRenderKey = nil
       self._renderKeyCached = nil
       self._job = nil
-      -- The read has left this call to the answer that found the flight controller. The pack voltage is still taken here,
-      -- because the reset below forgets the sensors: until they are found again, a second or two, the last connection's
-      -- voltage would stand, and a cell count guessed from it would pass for this pack's.
-      if not readThisPass and Sensors and type(Sensors.getValue) == "function" then
-        local voltage = Sensors.getValue("voltage")
-        if type(voltage) == "number" then self.state.voltage = voltage end
-      end
       if Sensors and type(Sensors.reset) == "function" then
         Sensors.reset()
       end

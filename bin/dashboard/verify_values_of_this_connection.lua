@@ -1,0 +1,415 @@
+-- The dashboard shows only what the connection that stands has sent. Offline, the real dashboard and the real MSP runtime on a
+-- stubbed radio (bin/accounting/stubs):
+--
+--   lua5.3 bin/dashboard/verify_values_of_this_connection.lua [--verbose]
+--
+-- One radio model for two helicopters. The first sends everything and flies; the second, another flight controller, sends only
+-- its voltage, the link and the arm state. The rows of the first stay in the radio, with their last value and not current.
+--
+--   other    behind the change nothing of the first one is left, in the state and on the pages of every shipped theme, in the
+--            zone, in full screen and on the telemetry page;
+--   first    a value never sent is a dash on a first connection, also where the radio has the row; one sent as 0 is a 0;
+--   phase    the last one's governor state, headspeed or throttle brings up no in-flight screen as the next one is armed;
+--   kept     a link lost in flight and back moves no figure of the same flight;
+--   back     a figure this connection has sent never goes back to none, wherever in a pass the link is lost;
+--   outside  a theme that is not the suite's reads 0 for a value not read, as version 1 of the theme contract says, and one
+--            written for version 2 reads nil. A switch between them raises in no function of either page.
+--
+-- Exit status: 0 green, 1 failed expectations.
+local verbose = arg and arg[1] == "--verbose"
+local SRC, USER = "src/rfsuite/", "/SCRIPTS/RFSUITE/user/dashboard/"
+local API_DIR = SRC .. "tasks/msp/api"
+
+local failures, checks = 0, 0
+local function expect(ok, label, detail)
+  checks = checks + 1
+  if not ok then failures = failures + 1 end
+  if ok and not verbose then return end
+  print((ok and "ok   " or "FAIL ") .. label .. ((not ok and detail ~= nil) and (": " .. tostring(detail)) or ""))
+end
+
+local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
+local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
+local function list(folder, pattern)
+  local names, pipe = {}, assert(io.popen("ls -1 " .. folder))
+  for name in pipe:lines() do if string.find(name, pattern) then names[#names + 1] = name end end
+  pipe:close()
+  table.sort(names)
+  return names
+end
+local apiFiles = list(API_DIR, "%.lua$")
+
+-- Two themes of a pilot that differ in the version of the contract alone.
+local OWN = {}
+for id, contract in pairs({ one = "", two = "contract = 2, " }) do
+  OWN[USER .. id .. "/init.lua"] = "return { name = 'Own', version = 1, " .. contract
+    .. "preflight = 'p.lua', inflight = 'p.lua', postflight = 'p.lua' }"
+end
+OWN[USER .. "one/p.lua"] = [[return { build = function(zone, state)
+  local first = state.voltage > 0 and "volts" or "none"
+  return { { type = "label", text = first }, { type = "label", text = function()
+    return string.format("%d rpm %d A", state.rpm, state.current) .. " " .. state.escTemp .. " C " .. tostring(state.consumedMah) end } } end }]]
+OWN[USER .. "two/p.lua"] = [[return { build = function(zone, state)
+  return { { type = "label", text = function() return "two " .. tostring(state.rpm) .. " " .. tostring(state.escTemp) end } } end }]]
+
+-- The dashboard's files as the packager leaves them, their texts filled in.
+local English = assert(loadfile(SRC .. "i18n/en.lua"))()
+local function packaged(path)
+  local file = io.open(SRC .. string.match(path, "core/(.+)$"), "rb")
+  if file == nil then return nil end
+  local text = string.gsub(file:read("a"), "@i18n%(([%w_%.]+)%)(:?[%w%(%)]*)@", function(key, upper)
+    local node = English
+    for part in string.gmatch(key, "[^.]+") do node = type(node) == "table" and node[part] or nil end
+    if type(node) ~= "string" then return nil end
+    return upper == ":upper()" and string.upper(node) or node
+  end)
+  file:close()
+  return load(text, "@" .. path)
+end
+
+local ALL = { ["Vbat"] = 24.6, ["Curr"] = 0, ["Capa"] = 0, ["Bat%"] = 100, ["Cel#"] = 6, ["Hspd"] = 0, ["RQly"] = 96, ["1RSS"] = -42,
+  ["2RSS"] = -45, ["Vbec"] = 8.1, ["EscT"] = 30, ["Tmcu"] = 39, ["Thr%"] = 0, ["PID#"] = 1, ["RTE#"] = 1, ["BatP"] = 1, ["Alt"] = 0.5,
+  ["ARM"] = 0, ["ARMD"] = 0, ["Gov"] = 0 }
+local FLIGHT = { ["Vbat"] = 23.1, ["Curr"] = 41, ["Capa"] = 850, ["Hspd"] = 1910, ["EscT"] = 71, ["Tmcu"] = 52, ["Thr%"] = 63,
+  ["Alt"] = 12.5, ["Gov"] = 4, ["Vbec"] = 7.9 }
+-- What the second helicopter sends.
+local FEW = { ["Vbat"] = true, ["RQly"] = true, ["1RSS"] = true, ["2RSS"] = true, ["ARM"] = true, ["ARMD"] = true, ["Cel#"] = true }
+local READINGS = { rpm = "Hspd", current = "Curr", bec_voltage = "Vbec", escTemp = "EscT", mcuTemp = "Tmcu", throttlePercent = "Thr%",
+  altitude = "Alt", consumedMah = "Capa", voltage = "Vbat", lq = "RQly", rss1 = "1RSS", rss2 = "2RSS" }
+
+local w
+local function set(values) for name, value in pairs(values) do Stubs.sensors[name] = value end end
+local function pass()
+  Stubs.tick()
+  w.count = w.count + 1
+  w.widget.refresh(w.widget, w.event, nil)
+end
+local function run(seconds) for _ = 1, math.ceil(seconds * 10) do pass() end end
+local function settle()
+  for _ = 1, 900 do
+    if w.widget.connectionReady and w.widget.built and w.widget.state.fblConnected then return true end
+    pass()
+  end
+  return false
+end
+
+-- `sends`: the only rows there are, nil for all of them. `never`: rows the radio has and never received.
+local function world(theme, sends, never)
+  Stubs.clearCard()
+  Stubs.install(".")
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  FC.loadReplies(API_DIR, apiFiles)
+  w = { linkUp = true, count = 0, backAt = -100, board = 0, stopped = {}, never = never or {} }
+  for name, value in pairs(ALL) do if sends == nil or sends[name] or w.never[name] then Stubs.sensors[name] = value end end
+  FC.dynamicReply = function(cmd)
+    local reply = FC.replies[cmd]
+    if cmd ~= 160 or w.board == 0 or reply == nil then return reply end
+    local other = {}
+    for i = 1, #reply do other[i] = reply[i] end
+    other[1] = (other[1] + w.board) & 0xFF
+    return other
+  end
+  local push = Stubs.onPush
+  Stubs.onPush = function(frameType, payload)
+    if not w.linkUp then return true end
+    return push(frameType, payload)
+  end
+  _G.getRSSI = function() return w.linkUp and 90 or 0, 45, 42 end
+  local stubValue = _G.getValue
+  _G.getValue = function(name)
+    if Stubs.sensors[name] ~= nil and (not w.linkUp or w.never[name]) then return 0 end
+    return stubValue(name)
+  end
+  -- Every row is an old one until it is received again, two passes behind the link.
+  _G.getSourceValue = function(name)
+    local value = Stubs.sensors[name]
+    if value == nil or w.never[name] then return nil end
+    local current = w.linkUp and w.count - w.backAt >= 2 and not w.stopped[name]
+    return value, current, current
+  end
+  local real = _G.loadScript
+  _G.loadScript = function(path, ...)
+    if OWN[path] then return load(OWN[path], "@" .. path) end
+    if string.find(path, "core/widgets/dashboard/", 1, true) then
+      local chunk = packaged(path)
+      if chunk then return chunk end
+    end
+    return real(path, ...)
+  end
+  w.widget = _G.rfsuite.require("widgets/dashboard/runtime.lua").new({ x = 0, y = 0, w = 800, h = 458 }, {})
+  w.widget.preferences = w.widget.preferences or {}
+  w.widget.preferences.dashboard = { theme_preflight = theme, standby_intro_seen = true }
+  local up = settle()
+  run(6)
+  expect(up and w.widget.themePath == theme, "control: " .. theme .. " is on the dashboard", w.widget.themePath)
+end
+
+local function away(seconds) w.linkUp = false; run(seconds) end
+local function back() w.linkUp, w.backAt = true, w.count + 1 end
+local function fly()
+  set({ ["ARM"] = 1, ["Gov"] = 2 })
+  run(2)
+  set(FLIGHT)
+  run(6)
+end
+local function land(last)
+  set({ ["ARM"] = 0, ["Gov"] = 0 })
+  if last then set(last) end
+  run(4)
+end
+-- The second helicopter in the place of the first; `more`: what it sends besides.
+local function change(more)
+  away(30)
+  w.board = 1
+  for name in pairs(ALL) do w.stopped[name] = not FEW[name] and not (more and more[name] ~= nil) or nil end
+  set({ ["Vbat"] = 22.6, ["RQly"] = 88, ["1RSS"] = -61, ["2RSS"] = -62, ["ARM"] = 0 })
+  if more then set(more) end
+  back()
+  expect(settle(), "control: the second helicopter is on the dashboard")
+  run(20)
+end
+-- A flight phase is worked out where a telemetry value has moved.
+local function moving(seconds)
+  local seen = {}
+  for i = 1, seconds * 10 do
+    set({ ["Vbat"] = 22.6 - (i // 10 % 3) * 0.1 })
+    pass()
+    seen[tostring(w.widget.flightMode)] = true
+  end
+  return seen
+end
+
+-- Every function of the tree on screen asked once, as the radio asks them, and the texts.
+local function screen()
+  local texts, raised, seen = {}, {}, {}
+  local function walk(nodes)
+    for _, node in ipairs(nodes) do
+      if type(node) == "table" and not seen[node] then
+        seen[node] = true
+        if type(node.type) == "string" then
+          for key, value in pairs(node) do
+            if type(value) == "function" and key ~= "press" and key ~= "set" and key ~= "get" then
+              local ok, answer = pcall(value)
+              if ok then value = answer else raised[#raised + 1] = tostring(answer) end
+            end
+            if key == "text" and type(value) == "string" and value ~= "" then texts[#texts + 1] = value end
+          end
+          if type(node.children) == "table" then walk(node.children) end
+        else
+          walk(node)
+        end
+      end
+    end
+  end
+  walk(Stubs.lvgl.trees)
+  return texts, raised
+end
+-- The first one's figures on screen. Nothing else of this radio reads like them.
+local OLD = { ["1910"] = "headspeed", ["41"] = "current", ["41.0"] = "current", ["947"] = "power", ["7.9"] = "BEC", ["7.90"] = "BEC",
+  ["71"] = "ESC temperature", ["52"] = "MCU temperature", ["63"] = "throttle", ["12.5"] = "altitude", ["850"] = "used" }
+local function old(texts)
+  local found, names = {}, {}
+  for _, text in ipairs(texts) do
+    for word in string.gmatch(text, "[%d%.]+") do if OLD[word] then found[OLD[word]] = true end end
+  end
+  for name in pairs(found) do names[#names + 1] = name end
+  table.sort(names)
+  return table.concat(names, ", ")
+end
+local function telemetryPage()
+  local Views = _G.rfsuite.require("widgets/dashboard/views.lua")
+  w.event = 0
+  run(2)
+  Views.navigate(w.widget, "openView:detail_telemetry")
+  run(2)
+  expect(Views.top(w.widget) == "detail_telemetry", "control: the telemetry page is open", Views.top(w.widget))
+  return screen()
+end
+
+-- other: the state.
+do
+  world("system/default")
+  fly()
+  land()
+  local state = w.widget.state
+  for field, name in pairs(READINGS) do
+    expect(state[field] == Stubs.sensors[name], "control: the first one's " .. field, state[field])
+  end
+  expect(state.lastFlightEndingVoltage == 23.1 and state.lastFlightEndingCells == 6, "control: its landing voltage and cells")
+  change()
+  for field, name in pairs(READINGS) do
+    local want = FEW[name] and Stubs.sensors[name] or nil
+    expect(rawget(state, field) == want, "other: " .. field, tostring(rawget(state, field)) .. ", not " .. tostring(want))
+  end
+  for _, field in ipairs({ "watts", "escLoad", "lastFlightEndingVoltage", "lastFlightEndingCells", "profile", "rateProfile", "batteryProfile" }) do
+    expect(state[field] == nil, "other: " .. field, state[field])
+  end
+  expect(state.governorSeen == false and state.governor == 0, "other: the governor", state.governor)
+end
+
+-- other: every page of every shipped theme.
+for _, name in ipairs(list(SRC .. "widgets/dashboard/themes", ".")) do
+  for _, full in ipairs({ false, true }) do
+    local where = "other: " .. name .. (full and " in full screen" or " in the zone")
+    world("system/" .. name)
+    w.event = full and 0 or nil
+    run(1)
+    fly()
+    land()
+    change()
+    local texts, raised = screen()
+    expect(old(texts) == "", where .. ", on the ground", old(texts))
+    expect(#raised == 0, where .. ", on the ground: no function raises", raised[1])
+    set({ ["ARM"] = 1 })
+    moving(4)
+    texts, raised = screen()
+    expect(old(texts) == "", where .. ", armed", old(texts))
+    expect(#raised == 0, where .. ", armed: no function raises", raised[1])
+    if full then
+      set({ ["ARM"] = 0 })
+      run(3)
+      texts, raised = telemetryPage()
+      expect(old(texts) == "", where .. ", the telemetry page", old(texts))
+      expect(#raised == 0, where .. ", the telemetry page: no function raises", raised[1])
+    end
+  end
+end
+do
+  world("system/rfstatus")
+  fly()
+  land()
+  local texts = telemetryPage()
+  expect(string.find(old(texts), "headspeed", 1, true) and string.find(old(texts), "used", 1, true) and true,
+    "control: the telemetry page shows the first one's own figures", old(texts))
+end
+
+-- first
+local function used(texts)
+  for i, text in ipairs(texts) do if text == English.widgets.dashboard.urban_used then return texts[i + 1] end end
+end
+local function usedOn(theme, sends, never)
+  world(theme, sends, never)
+  local texts = telemetryPage()
+  return used(texts), used(texts) or table.concat(texts, " | ")
+end
+do
+  local never, sent = {}, {}
+  for name in pairs(ALL) do if not FEW[name] then never[name] = true end end
+  for name in pairs(FEW) do sent[name] = true end
+  sent["Capa"] = true
+  for _, case in ipairs({ { "no row of it", FEW, nil, "-" }, { "a row never received", FEW, never, "-" }, { "sent as 0", sent, nil, "0" } }) do
+    local shown, detail = usedOn("system/rfstatus", case[2], case[3])
+    expect(shown ~= nil and string.match(shown, "^%S+") == case[4], "first: the used capacity, " .. case[1], detail)
+  end
+end
+
+-- phase
+for _, case in ipairs({
+  { "the governor active", { ["Gov"] = 4, ["Thr%"] = 0, ["Curr"] = 0, ["Hspd"] = 0 } },
+  { "the governor off and the rotor at 640 rpm", { ["Thr%"] = 0, ["Curr"] = 0, ["Hspd"] = 640 } },
+  { "the governor off and the throttle at 63 %", { ["Curr"] = 0, ["Hspd"] = 0 } },
+}) do
+  world("system/default")
+  fly()
+  land(case[2])
+  change()
+  set({ ["ARM"] = 1 })
+  local seen = moving(6)
+  expect(seen.armed and not seen.inflight, "phase: the last one ended with " .. case[1])
+end
+do
+  world("system/default")
+  fly()
+  land()
+  change({ ["Gov"] = 4 })
+  set({ ["ARM"] = 1 })
+  expect(moving(6).inflight, "control: a governor state that is sent brings up the in-flight screen")
+end
+
+-- kept
+for _, seconds in ipairs({ 1, 3, 8 }) do
+  world("system/default")
+  fly()
+  local before, moved = {}, {}
+  for field in pairs(READINGS) do before[field] = w.widget.state[field] end
+  local function look()
+    for field in pairs(READINGS) do
+      if w.widget.state[field] ~= before[field] then moved[#moved + 1] = field .. " " .. tostring(w.widget.state[field]) end
+    end
+  end
+  w.linkUp = false
+  for _ = 1, seconds * 10 do pass() look() end
+  back()
+  for _ = 1, 100 do pass() look() end
+  expect(w.widget.flightMode == "inflight" and #moved == 0, "kept: a link away for " .. seconds .. " s in flight", moved[1])
+end
+
+-- back
+do
+  local NEW = { ["Hspd"] = 333, ["Curr"] = 7, ["Vbec"] = 8.4, ["EscT"] = 33, ["Tmcu"] = 34, ["Thr%"] = 9, ["Alt"] = 3.3, ["Capa"] = 77,
+    ["Vbat"] = 24.1, ["RQly"] = 77, ["1RSS"] = -71, ["2RSS"] = -72 }
+  for _, seconds in ipairs({ 0.3, 1, 3 }) do
+    for board = 0, 1 do
+      for shift = 0, 4 do
+        world("system/default")
+        for _ = 1, shift do pass() end
+        away(seconds)
+        w.board = board
+        set(NEW)
+        back()
+        local had, count, fell = {}, 0, nil
+        for _ = 1, 150 do
+          pass()
+          for field, name in pairs(READINGS) do
+            if rawget(w.widget.state, field) == NEW[name] then
+              if not had[field] then had[field], count = true, count + 1 end
+            elseif had[field] then
+              fell = field .. " " .. tostring(rawget(w.widget.state, field))
+            end
+          end
+        end
+        local where = string.format("back: %.1f s without a link, %s helicopter, %d passes in", seconds, board == 0 and "the same" or "another", shift)
+        expect(count == 12, "control: " .. where .. ": all are read", count)
+        expect(fell == nil, where, fell)
+      end
+    end
+  end
+end
+
+-- outside
+local function choose(theme)
+  local Preferences = _G.rfsuite.require("lib/preferences.lua")
+  local prefs = Preferences.load()
+  prefs.dashboard = prefs.dashboard or {}
+  prefs.dashboard.theme_preflight, prefs.dashboard.standby_intro_seen = theme, true
+  assert(Preferences.save(prefs))
+  w.widget.reload(w.widget, true)
+end
+do
+  local ONE, TWO = "volts | 0 rpm 0 A 0 C nil", "two nil nil"
+  for _, order in ipairs({ { "user/one", "system/deck", "user/one" }, { "user/one", "user/two", "user/one" }, { "user/two", "system/deck", "user/two" } }) do
+    world(order[1], FEW)
+    local raises = nil
+    for i, theme in ipairs(order) do
+      if i > 1 then
+        choose(theme)
+        local _, raised = screen()
+        raises = raises or raised[1]
+      end
+      for _ = 1, 30 do
+        pass()
+        local _, raised = screen()
+        raises = raises or raised[1]
+      end
+      local texts = table.concat((screen()), " | ")
+      local want = theme == "user/one" and ONE or theme == "user/two" and TWO or nil
+      expect(w.widget.themePath == theme and (want == nil or texts == want), "outside: " .. theme .. " as number " .. i .. " of " .. table.concat(order, ", "), texts)
+    end
+    expect(raises == nil, "outside: " .. table.concat(order, ", ") .. ": no function raises", raises)
+  end
+end
+
+print(string.format("%d checks, %d failed", checks, failures))
+os.exit(failures == 0 and 0 or 1)

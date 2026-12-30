@@ -1,0 +1,8 @@
+{
+  "id": "values-of-this-connection",
+  "name": "The dashboard shows only what this connection has sent",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_values_of_this_connection.lua"
+  ],
+  "step": "Check what is left of the last helicopter on the dashboard"
+}
