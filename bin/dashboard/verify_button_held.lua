@@ -334,10 +334,12 @@ do
     Views.navigate = real
     return table.concat(asked, "+")
   end
-  expect(finger2({}) == "openView:menu", "control: held and lifted it asks for the menu once", finger2({}))
+  local once = finger2({})
+  expect(once == "openView:menu", "control: held and lifted it asks for the menu once", once)
   expect(finger2({ { 25, 30 }, { 70, 60 } }) == "", "a slide presses nothing")
   expect(finger2({ { 13, 60 }, { 13, 25 } }) == "", "nor one that comes back to where it began")
   expect(finger2({ { 13, 25 }, { 15, 26 } }) == "openView:menu", "one that EdgeTX calls a slide and that stays in its place presses")
+  expect(finger2({ { 27, 27 } }) == "openTool", "one that slides a little presses what it is lifted beside")
   -- A key opens a view while the finger lies there.
   expect(finger2({}, function() Views.navigate(w, "openView:deck_battery") end) == "", "a finger over which a view was opened presses nothing")
   Views.navigate(w, "closeView")
@@ -351,8 +353,8 @@ do
     run(w, passes)
     return finger2({})
   end
-  expect(rebuilt(0) == "" and rebuilt(1) == "", "a finger told in the first two passes of a screen lay there before")
-  expect(rebuilt(2) == "openView:menu", "one told behind them came down on it")
+  expect(rebuilt(0) == "" and rebuilt(3) == "", "a finger told in the first four passes of a screen lay there before")
+  expect(rebuilt(4) == "openView:menu", "one told behind them came down on it")
   Stubs.releaseCard()
   W, H = 800, 480
 end
@@ -376,7 +378,9 @@ do
   expect(answers({ type = "button", x = 300, y = 200, w = 100, h = 100, press = function() end, children = { { type = "rectangle", x = 5, y = 5, w = 90, h = 90 } } }) == 1,
     "what lies in a button keeps its touches")
   expect(answers({ type = "image", x = 0, y = 40, w = 300, h = 300 }) == 1 and answers({ type = "arc", x = 200, y = 200, radius = 90 }) == 1, "and an image and an arc take none")
-  expect(answers({ type = "circle", x = 200, y = 200, radius = 90 }) == 0, "not where an object's width is not known")
+  expect(answers({ type = "circle", x = 200, y = 200, radius = 90 }) == 0 and answers({ type = "circle", x = 0, y = 0, w = 10, h = 10, radius = 90 }) == 0,
+    "not with a circle, whose place is its middle and whose width its radius")
+  expect(answers({ type = "box", x = 200, y = 200, w = 0, h = 20 }) == 0, "nor with a box whose content sets its width")
   expect(answers({ type = "box", x = 0, y = 0, w = 100, h = 100, pos = function() return 200, 200 end }) == 0, "nor where one moves")
 end
 

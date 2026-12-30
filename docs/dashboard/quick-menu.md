@@ -19,7 +19,7 @@ nothing while the dashboard itself is showing.
 Closing the menu returns to the dashboard.
 
 The buttons of the full screen also answer when they are held, and the menu and tool controls a tap just beside them. On
-Urban, Deck and Grid a finger held just beside one opens it too, as it is lifted.
+Urban, Deck and Grid a finger held just below or beside one opens it in most places too, as it is lifted.
 In-flight tuning has rules of its own.
 
 Other themes can also take full screen for themselves (a theme author's choice, see

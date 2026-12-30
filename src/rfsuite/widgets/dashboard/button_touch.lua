@@ -10,8 +10,8 @@
 --    EVT_TOUCH_FIRST, EVT_TOUCH_BREAK, and up to 250 ms an EVT_TOUCH_TAP behind them (radio/src/lua/lua_widget.cpp). The
 --    TAP carries its place on the screen. That of FIRST counts from the corner of the object hit, so it is the screen's
 --    only where that object begins there; a place that could as well lie in another one is left to the TAP, and does
---    nothing when it is held. Not behind a hold time: a finger that lies still sends nothing, and a screen built under it
---    would get a new press at once (LVGL's indev_proc_press). One that meets another button never gets here. The name is the
+--    nothing when it is held. Not behind a hold time: every pass would have to ask the clock, and a screen built under the
+--    finger would get a new press at once (LVGL's indev_proc_press). One that meets another button never gets here. The name is the
 --    one key EdgeTX takes on any object and does nothing with; another would raise "Invalid property". Such a button
 --    stands in the root list of the tree, with its place and size as numbers and no `pos`, `size`, `visible` or `active`.
 local M = {}
@@ -39,10 +39,11 @@ local function held(press)
 end
 
 -- Notes an object that hands a finger on to the widget and does not begin at the corner of the screen, by its width and
--- height: FIRST names a place within them for it. `unknown` where they are not plain numbers, or its content sets them.
-local function noted(others, node, inside)
+-- height: FIRST names a place within them for it. `unknown` where they are not plain numbers, where its content sets them,
+-- and for any other type, a circle for one, whose place is its middle.
+local function noted(others, kind, node, inside)
   local w, h = node.w, node.h
-  if type(w) ~= "number" or type(h) ~= "number" or w == 0 or h == 0 or node.size ~= nil then
+  if (kind ~= "rectangle" and kind ~= "box") or type(w) ~= "number" or type(h) ~= "number" or w == 0 or h == 0 or node.size ~= nil then
     others.unknown = true
   elseif inside or w < 0 or h < 0 or node.pos ~= nil or (node.x or 0) ~= 0 or (node.y or 0) ~= 0 then
     others[#others + 1] = math.abs(w)
@@ -74,7 +75,7 @@ function M.ready(nodes, from, others, inside)
         -- The same table without its press, taken away at arming for one: held it does nothing either.
         node.longpress = nil
       end
-      if others and kind ~= "button" and not PASSIVE[kind] then noted(others, node, inside) end
+      if others and kind ~= "button" and not PASSIVE[kind] then noted(others, kind, node, inside) end
       if children and type(children) == "table" then M.ready(children, 1, kind ~= "button" and others, true) end
     end
   end
@@ -100,19 +101,22 @@ function M.touch(self, event, touch)
   local x, y, view = touch.x or 0, touch.y or 0, stack and stack[#stack]
   if event == FIRST then
     -- One press a finger, and only on the tree and the view it came down on. A finger that lies on the screen while a new tree
-    -- is built is told as one that comes down on it, within the next two passes; nobody has seen that screen yet.
-    local passes = self._shmPass and wide.pass and self._shmPass - wide.pass or 3
-    wide.down = passes < 0 or passes > 2
+    -- is built is told as one that comes down on it: with the next reading, behind what waits in EdgeTX's queue of four events,
+    -- of which a pass takes one. Too soon for a finger that aims at what this screen shows.
+    local passes = self._shmPass and wide.pass and self._shmPass - wide.pass or 5
+    wide.down = passes < 0 or passes > 4
     wide.x, wide.y, wide.view = x, y, view
+    wide.toX, wide.toY = x, y
   elseif wide.down then
     if event == SLIDE then
       -- By the way it has gone, not by the event: behind a held swipe EdgeTX sends it for a finger that lies still as well.
       if math.max(math.abs(x - wide.x), math.abs(y - wide.y)) > reach then wide.down = false end
+      wide.toX, wide.toY = x, y
     elseif event == TAP or (event == BREAK and placed(wide)) then
       -- Held or not is not asked: EdgeTX sends the TAP by a clock of its own, and it finds `down` gone.
       wide.down = false
       if view ~= wide.view then return nil end
-      if event == BREAK then x, y = wide.x, wide.y end
+      if event == BREAK then x, y = wide.toX, wide.toY end
       local nearest, best = reach + 1, nil
       for i = 1, #wide do
         local node = wide[i]
@@ -123,6 +127,8 @@ function M.touch(self, event, touch)
         said("missed by a little")
         return best.press
       end
+    elseif event == BREAK and Log then
+      Log.emitf("rfsuite.widget.view", "trace", "finger lifted at %d,%d of an object not known, only a tap is answered", wide.toX, wide.toY)
     end
   end
   return nil

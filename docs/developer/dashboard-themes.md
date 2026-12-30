@@ -1466,8 +1466,9 @@ not keep a short tap away, only a held one.
 
 A finger held beside it, longer than 250 ms, does the same as it is lifted, unless it slid away or another view opened
 meanwhile. EdgeTX names the place of a held finger from the corner of the object it met, though, not of the screen. So it
-is answered only where no other `box`, `rectangle` or `circle` of the tree could have such a place: a background that
-begins at 0,0 is in nobody's way, a card of 200 by 100 elsewhere takes the first 200 by 100 pixels of the screen out.
+is answered only where no other `box` or `rectangle` of the tree could have such a place: a background that begins at 0,0
+is in nobody's way, a card of 200 by 100 elsewhere takes the first 200 by 100 pixels of the screen out. One without its
+place and size as numbers takes out all of it, and so does a `circle`.
 
 ### The theme draws, the widget acts
 
