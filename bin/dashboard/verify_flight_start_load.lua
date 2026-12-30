@@ -34,7 +34,8 @@ end
 
 --- Connected on the ground, armed, spooled up, in flight, landed. Answers what was read from the card in each part, the widget,
 --- and what the start of the flight found.
-local function fly(theme, files, before)
+-- `before` runs ahead of the first load, `ground` on the connected ground screen.
+local function fly(theme, files, before, ground)
   Stubs.install("."); FC.install(Stubs); Stubs.reset(); FC.reset(); Stubs.clearCard()
   for k, v in pairs({ ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6, ["Hspd"] = 0, ["RQly"] = 96, ["1RSS"] = -42,
     ["2RSS"] = -45, ["Vbec"] = 8.1, ["EscT"] = 48, ["Tmcu"] = 39, ["Thr%"] = 0, ["ARM"] = 0, ["ARMD"] = 0, ["Gov"] = 0 }) do Stubs.sensors[k] = v end
@@ -44,7 +45,7 @@ local function fly(theme, files, before)
   local file = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
   io.write(file, 'return {\n  dashboard = { theme_preflight = "' .. theme .. '", standby_intro_seen = true },\n}\n-- generation 1 \n')
   io.close(file)
-  LOADS, BUILDS, BREAK, RAISE = {}, 0, nil, nil
+  LOADS, BUILDS, BREAK, RAISE, STOPS = {}, 0, nil, nil, nil
   if before then before() end
   local read, load = {}, _G.loadScript
   _G.loadScript = function(path, mode)
@@ -57,8 +58,21 @@ local function fly(theme, files, before)
   local main = assert(loadScript("/WIDGETS/rfsuite/main.lua"))()
   local outer = main.create({ x = 0, y = 0, w = 800, h = 458 }, {})
   local w
+  if STOPS then
+    -- The second half of a theme load, stopped at the instruction limit in its snapshot as often as that: each try moves the count.
+    local Derived, seen = _G.rfsuite.require("widgets/dashboard/derived.lua"), nil
+    local build = Derived.build
+    Derived.build = function(...)
+      local tries = (outer.createdLater or outer)._themeSourcesTries
+      local new = tries ~= nil and tries ~= seen
+      seen = tries
+      if new and STOPS > 0 then STOPS = STOPS - 1; error("CPU limit", 0) end
+      return build(...)
+    end
+  end
   local function pass(n) for _ = 1, n do clock = clock + 10; main.refresh(outer, nil, nil); w = outer.createdLater or outer end end
   pass(300)
+  if ground then ground(w) end
   local r = { ground = w.flightMode, shownBefore = w._themeShown, faults = next(w._jobFaults) ~= nil }
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 1, 2, 900, 20
   pass(50)
@@ -70,6 +84,7 @@ local function fly(theme, files, before)
   pass(50)
   r.mode, r.shown, r.built, r.files = w.flightMode, w._themeShown, w.built, table.concat(read, " ")
   r.loads, r.builds, r.other, r.newAlerts = (LOADS.one or 0) - loads, BUILDS - builds, LOADS.other or 0, w.state.alerts ~= alerts
+  r.faultsLeft = next(w._jobFaults) ~= nil
   r.sources, r.key = table.concat(w.boxSources or {}, ","), w.state.themePhase
   Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Hspd"], Stubs.sensors["Thr%"] = 0, 0, 0, 0
   pass(80)
@@ -127,6 +142,19 @@ r = fly("user/mine", files("one.lua", true), function() RAISE = function() retur
 control(r, "a build that raised on the ground", "user/mine")
 check(r.faults and r.loads == 1 and r.builds >= 1, "a build that raised on the ground: the start of the flight is another try",
   tostring(r.faults) .. " " .. r.loads .. " " .. r.builds)
+
+-- A view over the theme counts under its own name.
+r = fly("system/deck", {}, nil, function(w) w._jobFaults.deck_link = 3 end)
+control(r, "a view given up on the ground", "system/deck")
+check(r.faults and not r.faultsLeft, "a view given up on the ground: the start of the flight gives it its tries back")
+
+-- The second half of the load, which collects the readings, is tried three times where it is stopped.
+for _, case in ipairs({ { 2, "stopped twice, then collected", true }, { 3, "stopped three times", false } }) do
+  r = fly("system/deck", {}, function() STOPS = case[1] end)
+  control(r, "readings " .. case[2], "system/deck")
+  check(STOPS == 0 and (r.files == "") == case[3], "readings " .. case[2] .. ": the start of the flight " .. (case[3] and "loads nothing" or "is another try"),
+    STOPS .. " stops left; " .. r.files)
+end
 
 Stubs.releaseCard()
 say(string.format("flight start load: %d checks, %d failures", checks, failures))

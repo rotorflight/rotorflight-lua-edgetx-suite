@@ -376,7 +376,7 @@ It is a promise, and the theme keeps it itself:
 - **`state.themePhase` stays `preflight`** in flight; `state.flightMode` says `inflight`.
 
 `state.alerts` is taken anew at that moment all the same, so read it from `state` each time. The word counts only where both keys name the
-same file. The start of the flight still loads where the Default theme stands in for the theme, where a build of the scene has raised or
+same file. The start of the flight still loads where the Default theme stands in for the theme, where a build of the scene or of a view has raised or
 the readings could not be collected, as another try, and where an `armed` module of its own stands. A theme that looks at the state for which screen to draw does without the word. A suite that does not know it
 loads as ever. Deck, Grid and Urban say it.
 

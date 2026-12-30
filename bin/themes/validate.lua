@@ -499,7 +499,7 @@ if not okInit or type(init) ~= "table" then
   io.stderr:write(folder .. "/init.lua does not return a table\n")
   os.exit(2)
 end
-screenStays = init.inflightStays == true and type(init.inflight) == "string" and init.inflight == init.preflight
+screenStays = init.inflightStays == true and type(init.inflight) == "string" and init.inflight ~= "" and init.inflight == init.preflight
 
 if type(init.look) == "string" then
   local chunk = loadfile(folder .. "/" .. init.look, "t")

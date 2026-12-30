@@ -6049,8 +6049,8 @@ function Runtime.new(zone, options)
       or not self.theme
       or (self._themeLoadTries or 3) < 3
       or (modeChanged and self.themeStateKeys[nextMode] ~= self.themeStateKey)
-      -- A scene whose build has raised gets its tries back as the flight begins, also where its module stays.
-      or (modeChanged and nextMode == "inflight" and (self._jobFaults.scene or self._jobFaults.fs_theme) ~= nil)
+      -- A scene or a view whose build has raised gets its tries back as the flight begins, also where the module stays.
+      or (modeChanged and nextMode == "inflight" and next(self._jobFaults) ~= nil)
 
     -- On a reconnect the edge above has dropped the model's preferences, and until this link's UID
     -- read has an outcome there is no board to load them by. A theme resolved in that window lands
@@ -6166,10 +6166,11 @@ function Runtime.new(zone, options)
         -- that is stopped each time leaves a dashboard without its readings and not none.
         local config = self._themeSourcesPending
         self._themeSourcesTries = (self._themeSourcesTries or 0) + 1
-        -- The start of a flight is then another try, also for a theme whose screen stays.
-        if self._themeSourcesTries >= 3 then self._themeSourcesPending, self.themeStateKeys.inflight = nil, "inflight" end
+        if self._themeSourcesTries >= 3 then self._themeSourcesPending = nil end
         ok, err = pcall(finishThemeLoad, self, config)
-        if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil end
+        if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil
+        -- Given up: the start of a flight is another try, also for a theme whose screen stays.
+        elseif not self._themeSourcesPending then self.themeStateKeys.inflight = "inflight" end
       end
       if not ok then
         -- A fault is no stop: it lies in the theme and would only come again, so nothing is tried a second time for it.

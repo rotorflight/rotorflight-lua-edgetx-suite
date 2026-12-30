@@ -106,12 +106,11 @@ local function pass()
   w.widget.refresh(w.widget, w.event, nil)
   local page = w.widget._treeKind and string.match(tostring(w.widget._treeKey), "|?(%a+flight)|") or nil
   -- A theme with one screen for the ground and the flight (`inflightStays`) keeps the ground's name in the key. It is the flight's
-  -- page from the start of a flight until another one is built, and the ground's again wherever the phase is `preflight`.
+  -- page as long as the very screen of the flight stands: one built behind the flight is what its key says.
   local stays = type(w.widget.themeStateKeys) == "table" and w.widget.themeStateKeys.inflight == "preflight"
   if page == "preflight" and stays then
-    if w.widget.flightMode == "inflight" then w.flightKey = w.widget._treeKey end
-    if w.widget.flightMode == "preflight" then w.flightKey = nil end
-    if w.flightKey == w.widget._treeKey then page = "inflight" end
+    if w.widget.flightMode == "inflight" then w.flightTree = Stubs.lvgl.trees end
+    if w.widget.flightMode ~= "preflight" and w.flightTree == Stubs.lvgl.trees then page = "inflight" end
   end
   if w.widget.built then w.page = page or w.widget._treeKind end
   w.drawn[w.page or "nothing"] = true
