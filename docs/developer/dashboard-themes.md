@@ -107,7 +107,7 @@ local Common = suite.load("common.lua")
 | `dir` | The theme's folder on the card, ending in `/`. |
 | `load(file)` | What `file`, a path inside the theme's folder, returned. It is run once, with the same `suite`, and kept: the phases, the views and a settings page opened from the dashboard then get the same value. Name a file the same way everywhere. A file that is missing or raises raises here too, and is not kept; one that returns nothing is run again at each call. |
 | `logo(scheme)` | The path of the suite's logo that can be read on a `"light"` or on a `"dark"` ground; anything else gives the light one. `suite.logo(state.scheme)` is the one for the scheme the pilot has chosen. |
-| `log(level, text, ...)` | Since version 2. A line in the suite's log under the theme's name; `...` is put into `text` as `string.format` does it, and only where the line is written. The levels are `"error"`, `"warn"`, `"info"`, `"debug"` and `"trace"`; another one is taken for `"debug"`. The log keeps the first three also while the pilot has it switched off, so a theme has twenty lines of them for each time it is loaded, the last of which says that there are no more. `debug` and `trace` cost about fifty instructions a call where they are off: not in a function that is asked on every frame. |
+| `log(level, text, ...)` | Since version 2. A line in the suite's log under the theme's name; `...` is put into `text` as `string.format` does it, and only where the line is written. The levels are `"error"`, `"warn"`, `"info"`, `"debug"` and `"trace"`; another one is taken for `"debug"`. The log keeps the first three also while the pilot has it switched off, so a theme has nineteen lines of them, and a twentieth says that there are no more. It has them again once the suite has let go of the theme, not with a setting that is saved. `debug` and `trace` cost about sixty instructions a call where they are off: not in a function that is asked on every frame. |
 
 So a theme names neither its own folder nor the suite's: a copy under another name loads its own
 files. What `load` keeps goes when the dashboard changes to another theme and no dashboard on the
@@ -1435,7 +1435,7 @@ the suite's in each row and are stored under the same names:
 local pages = ctx.phasePages({}, DEFAULTS, { { value = "link", label = "Link page" }, { value = "tools", label = "Own menu" } })
 ```
 
-`value` is what is stored, a word that is none of the suite's five; an entry without a `value` or a `label`, or with one of
+`value` is what is stored, a word that none of the suite's Keys pages stores; an entry without a `value` or a `label`, or with one of
 theirs, is left out. The widget does not know these words: the theme binds them in its build, `ctx.keys.mdl = "openView:link"`
 where `state.themeConfig.theme_key_mdl` is `"link"`. A theme made of boxes has no build of its own, so an action of its own
 would do nothing there.

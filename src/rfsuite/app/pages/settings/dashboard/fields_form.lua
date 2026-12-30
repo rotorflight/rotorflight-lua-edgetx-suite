@@ -110,8 +110,9 @@ function M.new(folder, phases, actions)
     keyOptions = {}
     for i = 1, #GlobalKeys.THEME_OPTIONS do
       keyOptions[i] = GlobalKeys.THEME_OPTIONS[i]
-      taken[keyOptions[i].value] = true
     end
+    -- Every word the host has an action for, also those it does not offer here.
+    for i = 1, #GlobalKeys.OPTIONS do taken[GlobalKeys.OPTIONS[i].value] = true end
     for i = 1, #actions do
       local action = actions[i]
       local value, label = type(action) == "table" and action.value, type(action) == "table" and action.label

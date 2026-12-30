@@ -28,7 +28,7 @@ local paths = _G.rfsuite.paths
 local USER_THEMES, SYSTEM_THEMES = paths.user .. "/dashboard/", paths.core .. "/widgets/dashboard/themes/"
 
 -- The levels a theme may log at, true for those the log keeps at every setting. The log's list holds 60 lines, so a theme
--- that writes one of these in each pass would push out all others: it has LOG_LINES of them for each time it is loaded.
+-- that writes one of these in each pass would push out all others: it has LOG_LINES of them while its `suite` is kept.
 -- Debug and trace are written only where somebody has asked for them.
 local LOG_LEVELS, LOG_LINES = { error = true, warn = true, info = true, debug = false, trace = false }, 20
 
@@ -76,7 +76,10 @@ local function newSuite(folder, modules)
     if kept then
       if left == 0 then return end
       left = left - 1
-      if left == 0 then level, text = "warn", "no more lines at info and above from this theme" end
+      if left == 0 then
+        Log.emitf(tag, "warn", "no more lines at info and above from this theme")
+        return
+      end
     end
     Log.emitf(tag, kept == nil and "debug" or level, text, ...)
   end

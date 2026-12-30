@@ -1695,10 +1695,15 @@ function utils.buildThemeView(self, view, entry, nodes, ctx)
   return ok, err
 end
 
---- The view in the widget is over: what it had of the suite's pages goes with it, their code as well.
-function utils.closeZoneView(self)
+--- Lets go of what the view in the widget has of the suite's pages, their code as well: it is over, or full screen stands
+--- in its place. A build of the view reads them again.
+function utils.dropZonePages(self)
   if self._zoneView ~= nil then self._zoneView.pages = nil end
   if self._zoneViews ~= nil then self._zoneViews.details = nil end
+end
+
+function utils.closeZoneView(self)
+  utils.dropZonePages(self)
   self._zoneView = nil
 end
 
@@ -5589,10 +5594,17 @@ function Runtime.new(zone, options)
     self.themeStateKeys = themeStateKeys(declares)
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
     -- A theme written for a newer suite is loaded like any other, and the pilot is told once (cells_notice.lua).
+    -- One whose word stands while it is loaded again keeps it; one that has been told of loads nothing for it.
+    local newer = self._newerTheme
     self._newerTheme = nil
     if declares ~= nil and declares.contract ~= nil and ThemeApi and ThemeApi.newer(declares.contract) then
-      local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
-      if CellsNotice then CellsNotice.noteTheme(self, selectedTheme, declares.contract) end
+      local told = _G.rfsuite.newerThemes
+      if newer ~= nil and newer.path == selectedTheme then
+        self._newerTheme = newer
+      elseif told == nil or told[selectedTheme] ~= true then
+        local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
+        if CellsNotice then CellsNotice.noteTheme(self, selectedTheme, declares.contract) end
+      end
     end
     local failedBefore = utils.themeFailRepeat
     utils.themeFailRepeat = nil
@@ -6898,6 +6910,7 @@ function Runtime.new(zone, options)
         viewId, viewKey = Views.resolve(self)
         if self._viewBase ~= nil then viewId, viewKey = resolveThemeMode(self, viewId, viewKey) end
         viewSources = viewId ~= nil and viewSnapshotSources(self, Views.find(self, viewId)) or nil
+        if self._zoneViews ~= nil and self._zoneViews.details ~= nil then utils.dropZonePages(self) end
       end
       self._viewId = viewId
       nextRenderKey = viewKey
