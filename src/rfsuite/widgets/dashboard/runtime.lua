@@ -258,22 +258,6 @@ function utils.log(self, msg, level)
   end
 end
 
---- Notes that the theme at `path` asks for version `contract` of the theme contract, newer than this suite's: a line in the
---- log, and the notice on the dashboard, once for each theme while the radio is on.
-function utils.noteNewerTheme(self, path, contract)
-  local told = _G.rfsuite.newerThemes
-  if told == nil then
-    told = {}
-    _G.rfsuite.newerThemes = told
-  end
-  if told[path] == nil then
-    told[path] = false
-    Log.emitf("rfsuite.widget.theme", "info", "%s is written for version %s of the theme contract, newer than this suite's", path,
-      tostring(contract))
-  end
-  if told[path] == false then self._newerTheme = { path = path } end
-end
-
 --- A milestone: one info line that ends with what this Lua state and the radio have left. Asked
 --- first, so with nobody recording it builds nothing and pushes no Session Logs entry out. For
 --- rare events only: creation, a phase, a theme, the connection.
@@ -5556,7 +5540,8 @@ function Runtime.new(zone, options)
     -- A theme written for a newer suite is loaded like any other, and the pilot is told once (cells_notice.lua).
     self._newerTheme = nil
     if declares ~= nil and declares.contract ~= nil and ThemeApi and ThemeApi.newer(declares.contract) then
-      utils.noteNewerTheme(self, selectedTheme, declares.contract)
+      local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
+      if CellsNotice then CellsNotice.noteTheme(self, selectedTheme, declares.contract) end
     end
     local failedBefore = utils.themeFailRepeat
     utils.themeFailRepeat = nil

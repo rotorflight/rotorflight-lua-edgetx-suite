@@ -3,8 +3,8 @@
 --
 --   the notice that the count is unclear, while `state.cellsUnclear` (lib/pack_cells.lua, `unclearNow`);
 --   the count in use for a moment, while `state.cellsCounted` holds one (`countNow` there);
---   for a moment that the theme is written for a newer suite, while `widget._newerTheme` says so (runtime.lua,
---   noteNewerTheme) and the arm state is read as disarmed. Once for each theme while the radio is on.
+--   for a moment that the theme is written for a newer suite, while `widget._newerTheme` says so (`noteTheme`)
+--   and the arm state is read as disarmed. Once for each theme while the radio is on.
 --
 -- `widget._cellsTile` is the line made for the zone, the language and the color scheme: made once in a job of its
 -- own, because fitting the text is most of its cost, and laid again over every scene built after that. The notice
@@ -59,6 +59,18 @@ local function drop(widget, tile)
   tile.what, tile.nodes = nil, nil
   widget._cellsTile = nil
   if _G.rfsuite.clearModule then _G.rfsuite.clearModule("widgets/dashboard/cells_notice.lua") end
+end
+
+--- The dashboard has loaded the theme at `path`, written for version `contract` of the theme contract, a newer one than this
+--- suite's: a line in the log, and the word on it is due, once for each theme while the radio is on.
+function M.noteTheme(widget, path, contract)
+  local told = _G.rfsuite.newerThemes or {}
+  _G.rfsuite.newerThemes = told
+  if told[path] == nil then
+    told[path] = false
+    log("info", "%s is written for version %s of the theme contract, newer than this suite's", path, tostring(contract))
+  end
+  if told[path] == false then widget._newerTheme = { path = path } end
 end
 
 --- Makes the line and puts it over the scene that is up. A zone too small for the text gets none.

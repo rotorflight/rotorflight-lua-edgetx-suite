@@ -134,7 +134,7 @@ Something that is to go is announced here a release before it does.
 | Version | What a theme can rely on from it on |
 | --- | --- |
 | 1 | What this page says without naming a version. |
-| 2 | `suite.log`; `state.writesHeld` and `state.inflight`; `ctx.fuelLevels` and own actions in `ctx.phasePages` in the settings module; [tile pictures](#the-manifest-initlua) for the dark scheme; [`ctx.page`](#a-theme-that-draws-the-pages-itself) for a view in the widget; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
+| 2 | `suite.log`; `state.writesHeld`, `state.inflight`, `state.rss1` and `state.rss2`; `ctx.fuelLevels` and own actions in `ctx.phasePages` in the settings module; [tile pictures](#the-manifest-initlua) for the dark scheme; [`ctx.page`](#a-theme-that-draws-the-pages-itself) for a view in the widget; `state.derived.model_image_size`; `units` and `tempColors` in a [look](#the-views-in-detail). |
 
 An older suite, from before the contract, hands over nothing: `suite` is `nil` there. A phase module
 that uses it without asking raises, and the widget draws the Default theme in its place.
@@ -935,6 +935,7 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.scheme` | The colour scheme chosen on *Settings* → *General* → *Appearance*, `"light"` or `"dark"`, for a theme that has colours for both. Nothing makes a theme follow it. |
 | `state.fuelLevels` | When the battery turns yellow and red, in percent of `state.fuel`, as chosen on *Settings* → *Dashboard* → *Theme*: `state.fuelLevels.low` is yellow at and below, `state.fuelLevels.critical` red. Both are whole numbers from 0 to 100, `critical` is not above `low`, and they are there with nothing chosen, 30 and 15. The suite's own percentage arcs take them for the battery. A theme with levels of its own puts them over these where the pilot has set them. Read only. |
 | `state.lqSource` | The name of the sensor `state.lq` was read from last, `nil` until one has answered. On `"1RSS"` and `"2RSS"` the figure is a signal strength in dBm, on the others a link quality in percent. |
+| `state.rss1`, `state.rss2` | Since version 2. The signal strength at the receiver's first and second antenna in dBm, whichever of its names the sensor has (`1RSS`, `RSS1`, `rssi1`); 0 until read, and for the second antenna where there is none. Read for every theme, so there is no need to name `1RSS` and `2RSS` in `sources` for it. |
 | `state.linkRfMode`, `state.linkGeneration` | The air-rate number the receiver reports (`RFMD`) and the ExpressLRS generation it has to be read by: 3, 4, or 0 for anything else. The first is read only while the theme names `link_packet_rate` or `link_floor`; the second is `nil` until that is known. |
 | `state.profile`, `state.rateProfile` | The numbers of the active PID profile and of the active rate profile as last read, `nil` until then. |
 | `state.batteryProfile` | The number of the battery profile as last read, `nil` until then. The profiles are 1 to 6. |

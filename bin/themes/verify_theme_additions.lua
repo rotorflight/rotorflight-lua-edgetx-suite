@@ -480,7 +480,7 @@ end
 
 local function heldChecks()
   local guide = bytes("docs/developer/dashboard-themes.md")
-  for _, name in ipairs({ "writesHeld", "inflight", "derived.model_image_size" }) do
+  for _, name in ipairs({ "writesHeld", "inflight", "derived.model_image_size", "rss1`, `state.rss2" }) do
     check(string.find(guide, "\n| `state." .. name .. "` | Since version 2.", 1, true) ~= nil, "the guide has a row for state." .. name)
   end
   -- What the menu's own key goes by is what the guide tells a theme to go by.
@@ -709,7 +709,7 @@ if selfTest then
     { "newer", "told at each load", NOTICE, "  if newer then _G.rfsuite.newerThemes[newer] = true end\n", "" },
     { "fit", "whatever the arm state is", NOTICE, "state.armedTaken == true and state.armed ~= true and newer or nil", "newer" },
     { "newer", "without an end", NOTICE, "if newer.till and getTime() >= newer.till then", "if false then" },
-    { "newer", "no line in the log", RUNTIME, 'Log.emitf("rfsuite.widget.theme", "info", "%s is written for version', 'Log.emitf("rfsuite.widget.theme", "debug", "%s is written for version' },
+    { "newer", "no line in the log", NOTICE, 'log("info",', 'log("debug",' },
     { "newer", "nobody asks", RUNTIME, "          or self._newerTheme ~= nil and self.state.armed ~= true)", "          )" },
     { "fit", "the short words not tried", NOTICE, "or short and Notice.append(nodes, x, 0, w, room, short, {}, colors)", "or false" },
     { "fit", "ahead of the cell count", NOTICE, "if state.cellsCounted or newer == nil then", "if newer == nil then" },
