@@ -692,7 +692,7 @@ state = {
     pendingValues = { pid_profile = nil, rate_profile = nil, battery_profile = nil },
     lastEnabled = { governor_state = nil }
   },
-  telemetryState = { profile = nil, rateProfile = nil, batteryProfile = nil, voltage = 0, bec_voltage = 0, escTemp = 0, fuel = 100, armFlags = 0, governor = 0, themeConfig = { v_min = 18.0 } },
+  telemetryState = { profile = nil, rateProfile = nil, batteryProfile = nil, voltage = 0, bec_voltage = 0, escTemp = 0, fuel = 100, armFlags = 0, governor = nil, themeConfig = { v_min = 18.0 } },
   -- Handed to the active page's wakeup and to the audio poll respectively, and refilled rather
   -- than rebuilt each time. They are containers only: nothing is read back out of them here.
   wakeupContext = {},
@@ -5256,7 +5256,10 @@ function M.run(event, touchState)
           if type(armDisableFlagsValue) == "number" then
             ts.armDisableFlags = math.max(0, math.floor(armDisableFlagsValue + 0.5))
           end
-          ts.governor = roundInt(Sensors.getValue("governor") or ts.governor, ts.governor or 0)
+          -- None until the sensor has answered: 0 is one of the states, and the first real one would be spoken as a change.
+          local governor = Sensors.getValue("governor")
+          if ts.governor == nil then Audio.governorRead(state.audioState, governor) end
+          ts.governor = roundInt(governor, ts.governor)
           -- This pass's reading and nil while nothing answers, never a held or a made-up 0:
           -- lib/audio.lua speaks a rescue on a change between two readings, and a 0 standing in
           -- for a sensor not found yet would make its first real reading look like one. Read

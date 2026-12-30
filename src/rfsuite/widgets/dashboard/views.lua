@@ -263,8 +263,6 @@ end
 local function switchIndex(entry, widget)
   local config = widget.state and widget.state.themeConfig or nil
   if entry.switchResolved and entry.switchFor == config then return entry.switchIndex end
-  entry.switchResolved = true
-  entry.switchFor = config
 
   local spec = entry.openWhen
   local name = spec.switch
@@ -288,9 +286,14 @@ local function switchIndex(entry, widget)
     elseif POSITION_SUFFIX[spec.pos] ~= nil then
       lookup = name .. POSITION_SUFFIX[spec.pos]
     end
-    if lookup ~= nil then index = callGlobal("getSwitchIndex", lookup) end
+    if lookup ~= nil then
+      index = callGlobal("getSwitchIndex", lookup)
+      if index == nil and _G.rfsuite.notePartFailed then _G.rfsuite.notePartFailed() end
+    end
   end
-  entry.switchIndex = index
+  -- Last, so that a lookup stopped on the way is made again.
+  entry.switchIndex, entry.switchFor = index, config
+  entry.switchResolved = true
   return index
 end
 
@@ -541,6 +544,7 @@ function M.fail(widget, entry, why)
   viewLog("view '" .. tostring(entry.id) .. "' of the theme " .. why)
   entry.load = nil
   entry.loaded = nil
+  if _G.rfsuite.notePartFailed then _G.rfsuite.notePartFailed() end
   if entry.theme then
     entry.failed = true
     local stack = widget._viewStack

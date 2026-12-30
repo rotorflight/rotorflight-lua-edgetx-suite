@@ -1,0 +1,8 @@
+{
+  "id": "arm-state-unknown",
+  "name": "No theme calls a model disarmed before its arm state was read",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_arm_state_unknown.lua"
+  ],
+  "step": "Check what the shipped themes say without an arm reading"
+}

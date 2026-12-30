@@ -233,7 +233,7 @@ local ONCONNECT_STEP_TEXT = {
   model_name_sync   = "@i18n(app.onconnect.model_name_sync)@"
 }
 
-local utils = {}
+local utils = { Governor = requireModule("lib/governor.lua") }
 
 --- Takes the tree off the screen, and with it the list of its controls that answer a tap beside them. Every tree goes this
 --- way, or it could be pressed after it has gone; releaseStandby above does the same for itself.
@@ -420,6 +420,9 @@ local function traceInstructionUsage(self)
   -- aside. The overlay's ground half is the one caller (inflight/prime.lua); nothing else reads it
   -- and nothing decides anything about the dashboard from it.
   self._usageLast = percent
+  -- The last call was stopped at the limit. The stop is raised once and the innermost pcall takes it, often for "nothing there", and
+  -- what was built of that can stand. A call that comes to 100 has gone through; the stop is counted as 101 (EdgeTX, widgets.cpp).
+  if percent > 100 then _G.rfsuite.notePartFailed() end
 
   -- The cheap path, taken on all but one pass in fifty: two comparisons and a clock read.
   -- Sampling has to happen on every pass, because the peak is the point of the line.
@@ -1804,6 +1807,7 @@ local function sceneJobStep(self)
         if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end
         return true
       end
+      _G.rfsuite.notePartFailed()
       -- Given up first: what a theme raises need not be a text, and may raise again when it is made one.
       entry.failed = true
       utils.closeZoneView(self)
@@ -1947,6 +1951,7 @@ local function viewSnapshotSources(self, entry, inWidget)
   local function add(module)
     if type(module.sources) ~= "function" then return end
     local ok, declared = pcall(module.sources, self.zone, self.state)
+    if not ok then _G.rfsuite.notePartFailed() end
     -- Stopped in one of the suite's pages, which ends by itself: asked again in the next pass, else the list would stand
     -- without its readings for as long as the view does. A theme's own may have no end, so it is not.
     if not ok and module ~= view and isCpuLimitError(declared) then error(declared, 0) end
@@ -3485,13 +3490,13 @@ local function noteEvent(state, kind, level, value, text)
 end
 
 -- The two readings with no edge of their own elsewhere, on a pass that read them. A connection's
--- first governor state is taken as the starting point and noted only once it moves; the speed
+-- first governor state, once it was read, is taken as the starting point and noted only once it moves; the speed
 -- controller's first verdict is noted, because it says which controller answered and how. A
 -- verdict the controller repeats is noted once, and a pass that resolved none (no link, nothing
 -- declared) leaves the last one standing.
 local function noteReadingEvents(state)
-  local governor = state.governor
-  if governor ~= state.eventGovernor then
+  local governor = utils.Governor.reading(state)
+  if governor ~= nil and governor ~= state.eventGovernor then
     if state.eventGovernor ~= nil then noteEvent(state, "governor", 1, governor) end
     state.eventGovernor = governor
   end
@@ -3634,6 +3639,7 @@ local function loadThemeInit(themePath)
     if Log and type(Log.emitf) == "function" then
       Log.emitf("rfsuite.widget.theme", "debug", "%s has no init.lua: %s", tostring(folder), tostring(initError))
     end
+    _G.rfsuite.notePartFailed()
     return nil, base, folder
   end
   local ok, initTable = (base == SYSTEM_THEME_BASE and runWhole or pcall)(initChunk)
@@ -3642,6 +3648,7 @@ local function loadThemeInit(themePath)
       Log.emitf("rfsuite.widget.theme", utils.themeFailRepeat and "debug" or "warn", "%s/init.lua did not load: %s",
         tostring(folder), tostring(initTable))
     end
+    _G.rfsuite.notePartFailed()
     return nil, base, folder
   end
   return initTable, base, folder
@@ -3667,6 +3674,11 @@ local PHASE_FALLBACK = {
 local function themeStateKey(declared, flightMode)
   local key = flightMode
   if PHASE_FALLBACK[key] == nil then key = "preflight" end
+  -- One file for the ground and the flight, and the theme says that its scene may stay: nothing is loaded as the flight begins.
+  if key == "inflight" and type(declared) == "table" and declared.inflightStays == true
+      and type(declared.inflight) == "string" and declared.inflight ~= "" and declared.inflight == declared.preflight then
+    key = "preflight"
+  end
   while true do
     if type(declared) == "table" and type(declared[key]) == "string" and declared[key] ~= "" then
       return key
@@ -3768,6 +3780,9 @@ local function loadThemeModuleForState(themePath, flightMode, again)
     utils.themeStopped = not ok and isCpuLimitError(theme)
   end
   utils.themeFellBack = true
+  _G.rfsuite.notePartFailed()
+  -- Default has a screen of its own for the flight, whatever the theme says of its one file.
+  if flightMode == "inflight" then stateKey = "inflight" end
   if inPlace and not (again and utils.themeStopped) then
     -- Its place goes back to the shipped one, which the next tick loads as another theme, in a call of its own.
     utils.themeApi.giveUp(themePath)
@@ -3894,6 +3909,7 @@ local function detailShared(self, registry)
     local ok, answer = false, reason
     if chunk then ok, answer = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/") end
     if ok and type(answer) == "function" then return answer end
+    _G.rfsuite.notePartFailed()
     Log.emitf("rfsuite.widget.view", "warn", "the look %s%s/%s is not used: %s", base, folder, file,
       ok and "it answers no function" or type(answer) == "string" and answer or "it raises")
     return nil
@@ -3907,6 +3923,7 @@ local function detailShared(self, registry)
       ok, view = runWhole(chunk, set, name, set.look or nil, state)
     end
     if ok then return view end
+    _G.rfsuite.notePartFailed()
     Log.emitf("rfsuite.widget.view", "error", "detail_%s did not load: %s", name, tostring(view))
     return nil
   end }
@@ -3977,7 +3994,11 @@ local function detailPage(self, name, list)
         entry.again = held
         return nil
       end
-      module.prepare()
+      local ok, err = pcall(module.prepare)
+      if not ok then
+        _G.rfsuite.notePartFailed()
+        error(err, 0)
+      end
       shared.pages[name] = module
     end
     error("ctx.page: the view is built in the next pass", 0)
@@ -4702,7 +4723,18 @@ readTelemetry = function(state, audioState)
     -- Whether they were read at all: 0 is "nothing in the way of arming" only then.
     state.armDisableSeen = true
   end
-  setField("governor", roundInt(getSensor("governor") or state.governor, state.governor or 0))
+  local governorValue = getSensor("governor")
+  if type(governorValue) == "number" and state.governorSeen == false then
+    -- The first one is where the governor stands, for the history and the announcement, which may look only behind the next.
+    -- Kept ahead of all else, since a pass can be stopped anywhere in between and the next one may read another.
+    state.governorFirst = state.governorFirst or roundInt(governorValue)
+    state.eventGovernor = state.eventGovernor or state.governorFirst
+    if DashboardAudio then DashboardAudio.governorRead(audioState, state.governorFirst) end
+  end
+  setField("governor", roundInt(governorValue or state.governor, state.governor or 0))
+  -- Whether it was read at all: 0 is a state of the governor, throttle off, only then. Behind the value, as a pass can be
+  -- stopped in between and the value before it may be another model's.
+  if type(governorValue) == "number" then state.governorSeen = true end
   -- The rescue state (rotorflight-firmware flight/rescue.h, 0 = off), for lib/audio.lua. The
   -- last reading, taken about TELEMETRY_READ_SECONDS (0.5 s) ago, on the ground one call more, because this runs
   -- only when a read is due, and nil while nothing answers. Assigned rather than set through setField,
@@ -4728,11 +4760,7 @@ readTelemetry = function(state, audioState)
   -- on this field ahead of the live value, so a stale mode has them say a governor state the model
   -- is not in -- the same treatment the battery configuration gets below.
   local rfRoot = type(_G) == "table" and _G.rfsuite or nil
-  -- The rule of lib/governor.lua getEffectiveMode, inline: this chunk sits at Lua's limit of 200
-  -- top-level locals, so it takes no module handle for two lines.
-  local govSession = rfRoot and rfRoot.session
-  local governorMode = govSession and govSession.governorMode
-  if govSession and govSession.governorFeature == false then governorMode = 0 end
+  local governorMode = utils.Governor.getEffectiveMode(rfRoot and rfRoot.session)
   if governorMode ~= state.governorMode then
     state.governorMode = governorMode
     telemetryChanged = true
@@ -5168,6 +5196,7 @@ function Runtime.new(zone, options)
       -- newBatteryPickState above.
       batteryPick = newBatteryPickState(),
       governor = 0,
+      governorSeen = false,
       -- The effective governor mode, computed from the session in readTelemetry; nil until
       -- the connect chain has read the stored mode or found the governor feature off.
       governorMode = nil,
@@ -5259,14 +5288,12 @@ function Runtime.new(zone, options)
 
   -- The count the bounds are derived for, and whether it is a guess from the pack voltage rather
   -- than the cell count sensor's or the flight controller's count.
-  local function resolveVoltageCellCount(state)
+  local function resolveVoltageCellCount(state, batteryConfig)
     local cells = tonumber(state and state.batteryCellCount)
     if cells and cells > 0 then
       return math.floor(cells + 0.5), state.batteryCellSource == "voltage"
     end
 
-    local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-    local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
     local sessionCells = tonumber(batteryConfig and batteryConfig.batteryCellCount)
     if sessionCells and sessionCells > 0 then
       return math.floor(sessionCells + 0.5), false
@@ -5285,9 +5312,7 @@ function Runtime.new(zone, options)
   -- The pack bounds the flight controller's cell limits give for this cell count. The limits are read by the rule
   -- the count goes by (lib/pack_cells.lua), kept here since the bounds are asked for on every logic tick.
   local normalizeCellVoltage = nil
-  local function normalizedVoltageBounds(cells)
-    local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-    local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
+  local function normalizedVoltageBounds(cells, batteryConfig)
     if not normalizeCellVoltage then
       local packCells = requireModule("lib/pack_cells.lua")
       if not packCells then return cells * 3.3, cells * 4.2 end
@@ -5296,6 +5321,19 @@ function Runtime.new(zone, options)
     local minCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmincellvoltage, 3.3)
     local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
     return cells * minCellVoltage, cells * maxCellVoltage
+  end
+
+  -- Whether the bounds in `config` were made from the cell limits in force: they may have been filled in before the flight
+  -- controller's settings were read, or the pilot has changed a limit since. Without settings there is nothing to hold against
+  -- them, as for a moment after a reconnect, and they stand.
+  local function sameCellLimits(config, limits)
+    return not limits or (config._limitMin == limits.vbatmincellvoltage and config._limitMax == limits.vbatmaxcellvoltage)
+  end
+
+  -- The bounds in `config` are the ones for this count and the limits in force.
+  local function tagBounds(config, cells, limits)
+    config._boundsCells = cells
+    config._limitMin, config._limitMax = limits and limits.vbatmincellvoltage, limits and limits.vbatmaxcellvoltage
   end
 
   -- Defined once per widget rather than once per updateVoltageThemeConfig call: that function
@@ -5307,8 +5345,6 @@ function Runtime.new(zone, options)
     local prevMax = tonumber(prev.v_max)
     local nextMin = tonumber(nextConfig and nextConfig.v_min)
     local nextMax = tonumber(nextConfig and nextConfig.v_max)
-
-    self.state.themeConfig = nextConfig
 
     local changed = (
       type(prevMin) ~= "number" or type(prevMax) ~= "number" or
@@ -5325,6 +5361,8 @@ function Runtime.new(zone, options)
       -- throttle computed the real key. Opening it keys the scene on the new bounds in this pass.
       self._lastUIRefresh = 0
     end
+    -- Last: a pass that is stopped before it finds the old bounds again, and marks the scene again.
+    self.state.themeConfig = nextConfig
   end
 
   local function logVoltageThemeDecision(self, reason, cells, inMin, inMax, outMin, outMax)
@@ -5355,6 +5393,10 @@ function Runtime.new(zone, options)
 
   local function updateVoltageThemeConfig(self)
     local currentConfig = self.state.themeConfig or {}
+    -- The flight controller's battery settings, the cell limits among them, nil before they were read: looked up once here for
+    -- everything below.
+    local session = _G.rfsuite.session
+    local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
 
     -- The steady-state pass allocates nothing. When the bounds in hand are already numeric,
     -- the four branches below that would end in a value-identical config -- custom bounds,
@@ -5381,18 +5423,20 @@ function Runtime.new(zone, options)
         logVoltageThemeDecision(self, "custom-config", nil, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
         return
       end
-      local cells, guessed = resolveVoltageCellCount(self.state)
+      local cells, guessed = resolveVoltageCellCount(self.state, batteryConfig)
       self._voltageCellsGuessed = guessed
       local sensorCells = self.state.cellSensorCount
       if guessed and sensorCells and cells ~= sensorCells then self._voltageBoundsPending = true end
       if not cells or cells <= 0 then
-        if math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01 then
+        if currentConfig._boundsCells == nil and math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01 then
           self._voltageBoundsPending = true
         end
         logVoltageThemeDecision(self, "no-cells", cells, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
         return
       end
-      local isExactDefault = math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01
+      -- 6S with 3.0/4.2 V cell limits gives the very pair of the defaults: with a count it was derived for it is none.
+      local boundsCells = currentConfig._boundsCells
+      local isExactDefault = boundsCells == nil and math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01
       local perCellMin = curMin / cells
       local perCellMax = curMax / cells
       local looksInvalidForCells = (
@@ -5400,8 +5444,8 @@ function Runtime.new(zone, options)
         perCellMax < 3.0 or perCellMax > 5.2 or
         perCellMax <= perCellMin
       )
-      local boundsCells = currentConfig._boundsCells
-      if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil or boundsCells == cells) then
+      if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil
+        or (boundsCells == cells and sameCellLimits(currentConfig, batteryConfig))) then
         logVoltageThemeDecision(self, "keep", cells, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
         return
       end
@@ -5411,9 +5455,9 @@ function Runtime.new(zone, options)
       -- values are compared, not curMin/curMax, so bounds held as strings still get converted.
       -- The bounds in hand are then the ones derived for this count, and say so: a tag left at
       -- another count would let them stand if the count ever moved back to it.
-      local nextMin, nextMax = normalizedVoltageBounds(cells)
+      local nextMin, nextMax = normalizedVoltageBounds(cells, batteryConfig)
       if currentConfig.v_min == nextMin and currentConfig.v_max == nextMax then
-        if boundsCells ~= cells then currentConfig._boundsCells = cells end
+        if boundsCells ~= cells or not sameCellLimits(currentConfig, batteryConfig) then tagBounds(currentConfig, cells, batteryConfig) end
         logVoltageThemeDecision(self, "normalize", cells, currentConfig.v_min, currentConfig.v_max, nextMin, nextMax)
         return
       end
@@ -5434,20 +5478,23 @@ function Runtime.new(zone, options)
 
     local defaultMin = 18.0
     local defaultMax = 25.2
-    local cells, guessed = resolveVoltageCellCount(self.state)
+    local cells, guessed = resolveVoltageCellCount(self.state, batteryConfig)
     self._voltageCellsGuessed = guessed
     local sensorCells = self.state.cellSensorCount
     if guessed and sensorCells and cells ~= sensorCells then self._voltageBoundsPending = true end
     if not cells or cells <= 0 then
       applyThemeConfig(self, nextConfig)
-      if math.abs(nextConfig.v_min - defaultMin) <= 0.01 and math.abs(nextConfig.v_max - defaultMax) <= 0.01 then
+      if currentConfig._boundsCells == nil and math.abs(nextConfig.v_min - defaultMin) <= 0.01
+        and math.abs(nextConfig.v_max - defaultMax) <= 0.01 then
         self._voltageBoundsPending = true
       end
       logVoltageThemeDecision(self, "no-cells", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
       return
     end
 
-    local isExactDefault = math.abs(nextConfig.v_min - defaultMin) <= 0.01 and math.abs(nextConfig.v_max - defaultMax) <= 0.01
+    local boundsCells = currentConfig._boundsCells
+    local isExactDefault = boundsCells == nil and math.abs(nextConfig.v_min - defaultMin) <= 0.01
+      and math.abs(nextConfig.v_max - defaultMax) <= 0.01
     local perCellMin = nextConfig.v_min / cells
     local perCellMax = nextConfig.v_max / cells
     -- Reconnect-safe: if configured bounds are implausible for detected cell count,
@@ -5461,16 +5508,16 @@ function Runtime.new(zone, options)
     -- again when the count moves, however plausible they still look per cell: a count inferred
     -- from a voltage that was still rising (11 for a 12S pack) gives bounds that pass the test
     -- above for the real count too, and the real count arriving half a second later has to
-    -- replace them. Bounds with no count of their own are judged by that test alone, as before.
-    local boundsCells = currentConfig._boundsCells
-    if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil or boundsCells == cells) then
+    -- replace them. So do other cell limits than those they were made from (sameCellLimits). Bounds with no count of their own are judged by that test alone, as before.
+    if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil
+        or (boundsCells == cells and sameCellLimits(currentConfig, batteryConfig))) then
       applyThemeConfig(self, nextConfig)
       logVoltageThemeDecision(self, "keep", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
       return
     end
 
-    nextConfig.v_min, nextConfig.v_max = normalizedVoltageBounds(cells)
-    nextConfig._boundsCells = cells
+    nextConfig.v_min, nextConfig.v_max = normalizedVoltageBounds(cells, batteryConfig)
+    tagBounds(nextConfig, cells, batteryConfig)
     applyThemeConfig(self, nextConfig)
     logVoltageThemeDecision(self, "normalize", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
   end
@@ -5494,6 +5541,7 @@ function Runtime.new(zone, options)
         if type(boxes) == "function" then
           local ok, b = run(boxes, nil, self.state)
           if ok and type(b) == "table" then parsedBoxes = b end
+          if not ok then _G.rfsuite.notePartFailed() end
         elseif type(boxes) == "table" then
           parsedBoxes = boxes
         end
@@ -5515,11 +5563,12 @@ function Runtime.new(zone, options)
       -- closures see a snapshot holding only the fixed state fields; and a box that draws a
       -- session minimum or maximum beside its live value reads three sources through one
       -- `source` field. The list is the phase module's own, which is what makes it per phase --
-      -- this runs again on every phase change, and the module standing here is the one being
+      -- this runs again on every phase change that loads a module, and the module standing here is the one being
       -- drawn, so a source declared for the ground is not read in the air.
       local function collectDeclared(declared)
         if type(declared) == "function" then
           local ok, list = run(declared, nil, self.state)
+          if not ok then _G.rfsuite.notePartFailed() end
           declared = (ok and type(list) == "table") and list or nil
         end
         if type(declared) ~= "table" then return end
@@ -5564,6 +5613,8 @@ function Runtime.new(zone, options)
   end
 
   local function reloadActiveTheme(self, staged)
+    -- What had failed by the time this load began: with one more, the start of the flight loads the theme (performBackgroundWork).
+    self._partsFailedAtLoad = _G.rfsuite.partsFailed
     -- Counted while the load runs and taken back where it ends. Left standing it says that this one was cut off on the way,
     -- and the next tick loads again: whatever the theme and its path say by then, they may belong to two different loads.
     -- Three times in a row at most, and only after a stop at the radio's instruction limit (performBackgroundWork).
@@ -6020,7 +6071,9 @@ function Runtime.new(zone, options)
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
       self.state.armedTaken = false
-      self.state.armDisableSeen = false
+      self.state.armDisableSeen, self.state.armDisableFlags = false, 0
+      -- The history's as well: a link lost in flight keeps the last model's governor state until the id behind it is read.
+      self.state.governorSeen, self.state.governorFirst, self.state.eventGovernor = false, nil, nil
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:
@@ -6226,6 +6279,10 @@ function Runtime.new(zone, options)
       or not self.theme
       or (self._themeLoadTries or 3) < 3
       or (modeChanged and self.themeStateKeys[nextMode] ~= self.themeStateKey)
+      -- A theme whose screen stays into the flight is loaded all the same where a part of it was not there or failed since its load
+      -- began, or a build has not come through: the start of the flight is another try for all of them.
+      or (modeChanged and nextMode == "inflight" and self.themeStateKeys.inflight == "preflight"
+        and (_G.rfsuite.partsFailed ~= self._partsFailedAtLoad or next(self._jobFaults) ~= nil))
 
     -- On a reconnect the edge above has dropped the model's preferences, and until this link's UID
     -- read has an outcome there is no board to load them by. A theme resolved in that window lands
@@ -6322,6 +6379,11 @@ function Runtime.new(zone, options)
           tostring(self.flightMode), tostring(nextMode), tostring(self.state.armed),
           tostring(isFblConnected), tostring(self.connectionReady))
       end
+      -- With no load at the start of the flight the levels are taken again here: the module's full power may have been read since.
+      if not wantReload and nextMode == "inflight" and nextMode ~= self.flightMode and self.themeStateKeys.inflight == "preflight"
+          and DashboardAudio and type(DashboardAudio.alertLevels) == "function" then
+        self.state.alerts = DashboardAudio.alertLevels(self.preferences and self.preferences.audio_events, self.audioState)
+      end
       self.flightMode = nextMode
       -- A switch of theme is staged over two logic ticks: the theme's module on this one, its field
       -- choices, readings and first snapshot on the next (finishThemeLoad). A reload that falls
@@ -6344,6 +6406,8 @@ function Runtime.new(zone, options)
       if not ok then
         -- A fault is no stop: it lies in the theme and would only come again, so nothing is tried a second time for it.
         if not isCpuLimitError(err) then self._themeLoadTries, self._themeSourcesPending, self._themeSourcesTries = nil, nil, nil end
+        -- Given up, the third stop as well.
+        if not self._themeSourcesPending then _G.rfsuite.notePartFailed() end
         error(err, 0)
       end
     end
@@ -7257,7 +7321,11 @@ function Runtime.new(zone, options)
       if type(ToolHost) == "table" then ToolHost.abandon(self, "widget in the background") end
       self._toolHost = nil
     end
+    -- What a call off the screen used the radio tells nobody, so a stop in here could go unseen: as if a part had failed, for this
+    -- pass and until the theme is loaded again on the screen.
+    self._partsFailedAtLoad = false
     performBackgroundWork(self, true)
+    self._partsFailedAtLoad = false
     return 0
   end
 

@@ -265,16 +265,6 @@ function M.longDuration(seconds)
   return string.format("%d:%02d h", math.floor(v / 3600), math.floor(v / 60) % 60)
 end
 
--- The bottom bar's arm state: "No FC connected" while no flight controller answers, since the
--- craft's state is then not known and "Disarmed" would be a claim.
-function M.armedText(state)
-  return function()
-    if state.rfConnected ~= true then return M.T.no_fc end
-    if state.armed then return M.T.armed end
-    return M.T.disarmed
-  end
-end
-
 -- ---------------------------------------------------------------------------
 -- the settings, as the theme reads them
 -- ---------------------------------------------------------------------------
@@ -499,6 +489,7 @@ function M.statusLine(state, capChars)
       return fit(esc), M.C.text
     end
     if state.armed == true then return M.T.armed_ok, M.C.disabled end
+    if not M.readyKnown(state) then return "-", M.C.disabled end
     return M.T.ready, M.C.disabled
   end
 end

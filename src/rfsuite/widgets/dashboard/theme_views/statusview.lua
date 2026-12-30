@@ -87,28 +87,6 @@ end
 
 M.describe = describe
 
--- Whether the arm state is known. It starts as not armed before it was ever read, stays so where no sensor carries it, and
--- may be a reading that was refused (`armedTaken`, widgets/dashboard/runtime.lua): nothing here may call the model disarmed,
--- ready or safe then. Ready needs the reasons against arming to have been read as well (`armDisableSeen`).
-local function armKnown(state)
-  return state.rfConnected == true and state.armedTaken == true
-end
-
-local function readyKnown(state)
-  return armKnown(state) and state.armDisableSeen == true
-end
-
--- The throttle cell, `-` while the arm state is not known: "Safe" is what it says of a model that is disarmed.
-local function throttleText(state)
-  local text = K.UD.throttleText(state)
-  return function()
-    if state.rfConnected == true and not armKnown(state) then return "-" end
-    return text()
-  end
-end
-
-M.armKnown, M.readyKnown, M.throttleText = armKnown, readyKnown, throttleText
-
 function M.build(children, zone, state, ctx)
   if type(K.begin) ~= "function" then return children end
   state = state or {}
@@ -152,11 +130,11 @@ function M.build(children, zone, state, ctx)
   -- controller the state is not known, so it says nothing and the line under it says why.
   local armColor = UD.armedColor(state)
   UD.label(children, x + tp, top + tp, armInner, armH, function()
-    if not armKnown(state) then return "-" end
+    if not UD.armKnown(state) then return "-" end
     if state.armed == true then return T.armed_caps end
     return T.disarmed_caps
   end, armFont, function()
-    if not armKnown(state) then return C.disabled end
+    if not UD.armKnown(state) then return C.disabled end
     return armColor()
   end, CENTER)
 
@@ -177,12 +155,12 @@ function M.build(children, zone, state, ctx)
   UD.label(children, x + tp, top + tp + armH, armInner, f.subH, function()
     if state.rfConnected ~= true then return T.no_fc end
     if state.armed == true then return "" end
-    return state.armDisableSeen == true and reasonText() or readyKnown(state) and T.ready_to_arm or "-"
+    return state.armDisableSeen == true and reasonText() or UD.readyKnown(state) and T.ready_to_arm or "-"
   end, f.sub, function()
     if state.rfConnected ~= true then return C.disabled end
     if state.armed == true then return C.text end
     if state.armDisableSeen == true and reasonText() ~= nil then return C.warning end
-    return readyKnown(state) and C.ok or C.disabled
+    return UD.readyKnown(state) and C.ok or C.disabled
   end, CENTER)
 
   -- Governor, throttle and speed controller: the name over the reading, left, centre and right.
@@ -209,7 +187,7 @@ function M.build(children, zone, state, ctx)
   UD.label(children, colX, labelY, govW, f.subH, T.governor, f.sub, C.label, LEFT)
   UD.label(children, colX, valueY, govW, valueH, UD.governorText(state), valueFont, C.text, LEFT)
   UD.label(children, colX + govW, labelY, thrW, f.subH, T.throttle, f.sub, C.label, CENTER)
-  UD.label(children, colX + govW, valueY, thrW, valueH, throttleText(state), valueFont, C.text, CENTER)
+  UD.label(children, colX + govW, valueY, thrW, valueH, UD.throttleText(state), valueFont, C.text, CENTER)
 
   -- The speed controller's live verdict, as the flight view reads it, in its level's
   -- colour; `-` without a link or without a verdict.

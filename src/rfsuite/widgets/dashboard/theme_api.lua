@@ -97,8 +97,13 @@ local function newSuite(folder, modules)
     local module = modules[path]
     if module ~= nil then return module end
     local chunk, err = loadScript(path, mode)
-    if not chunk then error(err or (path .. " cannot be read"), 0) end
-    module = chunk(suite)
+    local ok = chunk ~= nil
+    if ok then ok, module = pcall(chunk, suite) else module = err or (path .. " cannot be read") end
+    if not ok then
+      -- A theme can catch it and go on without the file.
+      if _G.rfsuite.notePartFailed then _G.rfsuite.notePartFailed() end
+      error(module, 0)
+    end
     modules[path] = module
     -- Under the flag lib/require.lua logs its loads under, for its reason: not in the first calls.
     local Log = _G.rfsuite.logModuleLoads and _G.rfsuite.Log

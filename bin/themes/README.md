@@ -107,6 +107,9 @@ cannot be read.
 
 ## A lost link
 
+A theme that says `inflightStays` in its `init.lua` is red where the word is not `true`, or where `preflight` and `inflight`
+do not name the same file: it does nothing there.
+
 A theme that says `linkLost = true` in its `init.lua` promises that its inflight page shows a
 [link lost in flight](../../docs/developer/dashboard-themes.md#a-link-lost-in-flight) itself. The page is built in the
 zone, and at the fullscreen size where the theme takes it, as in flight. Then the link goes in the fixture and comes back, and the

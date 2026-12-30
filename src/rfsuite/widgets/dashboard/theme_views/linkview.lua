@@ -358,10 +358,12 @@ function M.sources()
   return SOURCES
 end
 
--- The second antenna adds a row, once the host has seen it.
+-- The second antenna adds a row, once the host has seen it, and the transmitter power is drawn against a maximum that the
+-- module can tell later than the page was opened.
 function M.renderKey(_, state)
-  if type(L.diversity) == "function" and L.diversity(state) then return "div" end
-  return ""
+  local alerts = state and state.alerts
+  local power = type(alerts) == "table" and type(alerts.tpwr) == "table" and alerts.tpwr.max or ""
+  return (type(L.diversity) == "function" and L.diversity(state) and "div" or "") .. "|" .. tostring(power)
 end
 
 return M

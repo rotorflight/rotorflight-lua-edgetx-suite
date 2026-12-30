@@ -746,7 +746,7 @@ L.DEFAULT_SLOTS = { "rpm", "current", "esc_temp", "bec_voltage", "watts", "none"
 --
 -- A free-form theme declares no boxes, so the host has nothing to walk for the readings its
 -- closures want: this list is the only way any of them reaches `state.derived`. It is read on
--- every theme load and again on every phase change, with the module being drawn -- which is why
+-- every theme load and with every phase that has a module of its own, for the module being drawn -- which is why
 -- it belongs to the flight view and not to the statistics one. The statistics view reads the
 -- flight record, so a reading a pilot put on the flight screen costs nothing once the flight is
 -- over; the two link figures of its bottom bar are the exception, with a list of their own
@@ -1772,9 +1772,9 @@ end
 -- figures are sized from, the model picture, and the TX battery the pill was painted from.
 -- Without a key of its own a free-form theme is built once and never again, and a model
 -- change would leave the previous picture up. A slot change needs no term here: the
--- preference watcher reloads the theme and clears `built` itself. The phase is in the key
--- although the host reloads the theme on every mode change -- one tostring, and the key then
--- stays right on a host that stops doing so.
+-- preference watcher reloads the theme and clears `built` itself. The phase in the key is the
+-- one the file was loaded for: the start of a flight loads nothing (`inflightStays`), so the
+-- screen of the ground and of the flight have one key.
 --
 -- The battery pick's `pending` is a build-time reading for the same reason: the B-Profile
 -- label's colour is a constant of the build, so without the term the warn colour would never

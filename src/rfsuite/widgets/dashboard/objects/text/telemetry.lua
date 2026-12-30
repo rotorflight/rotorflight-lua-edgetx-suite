@@ -1,5 +1,7 @@
 local Render = {}
 
+local Governor = _G.rfsuite.require("lib/governor.lua")
+
 local boxConfigCache = setmetatable({}, { __mode = "k" })
 
 local FAST_STATE_SOURCES = {
@@ -10,7 +12,6 @@ local FAST_STATE_SOURCES = {
   voltage = "voltage",
   rpm = "rpm",
   fuel = "fuel",
-  governor = "governor",
   esc_temp = "escTemp",
   mcu_temp = "mcuTemp"
 }
@@ -52,6 +53,7 @@ local function mapSourceFast(source, state, utils)
     return nil
   end
 
+  if source == "governor" then return Governor.reading(state) end
   local stateKey = FAST_STATE_SOURCES[source]
   if stateKey and type(state) == "table" then
     local direct = state[stateKey]
