@@ -29,6 +29,28 @@ local function bytes(path)
   return (string.gsub(text, "\r\n", "\n"))
 end
 
+local function put(path, text)
+  local f = assert(io.open(path, "wb"))
+  f:write(text)
+  f:close()
+end
+
+-- What the theme checker (bin/themes/validate.lua) says about a theme of these files: whether it is green, and its words.
+local themeFolder = nil
+local function judge(files)
+  if themeFolder == nil then
+    themeFolder = os.tmpname()
+    os.remove(themeFolder)
+    assert(os.execute("mkdir " .. themeFolder))
+  end
+  for name, text in pairs(files) do put(themeFolder .. "/" .. name, text) end
+  local green = os.execute((arg[-1] or "lua5.3") .. " bin/themes/validate.lua " .. themeFolder .. " > " .. themeFolder .. "/out 2>&1") == true
+  return green, bytes(themeFolder .. "/out")
+end
+local function dropFolder()
+  if themeFolder then os.execute("rm -r " .. themeFolder) end
+end
+
 -- The one change of a self-test run: { file, from, to, applied }, taken wherever that file is loaded.
 local mutation = nil
 
@@ -109,7 +131,67 @@ local function logChecks()
   check(pcall(suite.log, "debug", "a"), "without the log nothing raises")
 end
 
-local GROUPS = { log = logChecks }
+-- ---------------------------------------------------------------------------
+-- `units` and `tempColors` in a look
+-- ---------------------------------------------------------------------------
+
+-- The suite's telemetry view for a look, with an ESC at 85 °C and a flight controller at 95: the units among its texts, the
+-- colours of the two temperatures, the view's colours and its nodes. Beside the three units it has ten texts.
+local function telemetry(look)
+  local make = assert(loadScript(CORE .. "widgets/dashboard/theme_views/detail.lua"))
+  local levels = { low = 30, critical = 15 }
+  local state = { escTemp = 85, mcuTemp = 95, voltage = 22.2, scheme = "light", fuelLevels = levels, derived = {},
+    units = { temperature = "C", altitude = "m" }, flight = {}, themeConfig = {}, batteryCellCount = 6 }
+  local shared, nodes = {}, {}
+  make(shared, "telemetry", look, state).build(nodes, { x = 0, y = 0, w = 800, h = 480 }, state, nil)
+  local units, colors = 0, {}
+  for _, node in ipairs(nodes) do
+    if node.type == "label" then units = units + 1 end
+    if type(node.text) == "function" and (node.text() == "85" or node.text() == "95") then
+      colors[node.text()] = type(node.color) == "function" and node.color() or node.color
+    end
+  end
+  return units - 10, colors, shared.UD.C, nodes
+end
+
+local function lookChecks()
+  newWorld()
+  local tiles = { "voltage", "esc_temp", "mcu_temp" }
+  local function asked(own)
+    return function() return { telemetry = tiles, units = own.units, tempColors = own.tempColors } end
+  end
+  local units, colors, C = telemetry(asked({}))
+  check(units == 3 and colors["85"] == C.text and colors["95"] == C.text, "without the two fields: units, and no colour", units)
+  units, colors, C = telemetry(asked({ units = false }))
+  check(units == 0 and colors["85"] == C.text, "units = false leaves them off", units)
+  units, colors, C = telemetry(asked({ tempColors = "standard" }))
+  check(units == 3 and colors["85"] == C.text and colors["95"] == C.crit, "the standard steps", tostring(colors["85"]) .. " " .. tostring(colors["95"]))
+  units, colors, C = telemetry(asked({ tempColors = "early" }))
+  check(colors["85"] == C.warn and colors["95"] == C.crit, "the early steps")
+  units, colors, C = telemetry(asked({ units = "no", tempColors = 7 }))
+  check(units == 3 and colors["85"] == C.text, "nonsense is the suite's own", units)
+  -- What a theme that names neither pays in functions asked on every frame: none more than one without a look.
+  local function getters(look)
+    local n = 0
+    for _, node in ipairs((select(4, telemetry(look)))) do if type(node.color) == "function" then n = n + 1 end end
+    return n
+  end
+  check(getters(asked({})) == getters(asked({ units = false })) and getters(asked({ tempColors = "early" })) == getters(asked({})) + 2,
+    "a colour is asked on a frame only where one was named", getters(asked({})))
+
+  if selfTest then return end
+  local function checker(fields)
+    return judge({ ["init.lua"] = 'return { name = "T", contract = 2, preflight = "widget.lua", look = "look.lua" }',
+      ["widget.lua"] = "return { build = function() return {} end }", ["look.lua"] = "return function() return { " .. fields .. " } end" })
+  end
+  check(checker('units = false, tempColors = "early"'), "checker: both fields are taken")
+  local green, words = checker('units = "off"')
+  check(not green and string.find(words, "units = off", 1, true) ~= nil, "checker: units that are no boolean", words)
+  green, words = checker('tempColors = true')
+  check(not green and string.find(words, "tempColors = true", 1, true) ~= nil, "checker: steps there are none of", words)
+end
+
+local GROUPS = { log = logChecks, look = lookChecks }
 
 if selfTest then
   local API = "widgets/dashboard/theme_api.lua"
@@ -123,6 +205,12 @@ if selfTest then
     { "log", "the theme not named", API, "\"theme.\" .. suite.path", "\"theme\"" },
     { "log", "no question whether there is a log", API, "    if not Log then return end\n", "" },
   }
+  local DETAIL = "widgets/dashboard/theme_views/detail.lua"
+  for _, m in ipairs({
+    { "look", "the units always on", DETAIL, 'rawget(own, "units") ~= false and "on" or "off"', '"on"' },
+    { "look", "nonsense for the units taken as off", DETAIL, 'rawget(own, "units") ~= false', '(rawget(own, "units") == nil or rawget(own, "units") == true)' },
+    { "look", "the temperatures' steps not handed on", DETAIL, 'rawget(own, "tempColors")', "nil" },
+  }) do MUTATIONS[#MUTATIONS + 1] = m end
   quiet = true
   for _, group in pairs(GROUPS) do group() end
   assert(failures == 0, "the unchanged code fails already")
@@ -135,12 +223,14 @@ if selfTest then
     if not caught then missed = missed + 1 end
     print((caught and "caught " or "MISSED ") .. m[2] .. (mutation.applied and "" or " (not applied)") .. (ok and "" or " (raised)"))
   end
+  dropFolder()
   Stubs.releaseCard()
   print(string.format("theme additions self-test: %d changes, %d missed", #MUTATIONS, missed))
   os.exit(missed == 0 and 0 or 1)
 end
 
-for _, name in ipairs({ "log" }) do GROUPS[name]() end
+for _, name in ipairs({ "log", "look" }) do GROUPS[name]() end
+dropFolder()
 Stubs.releaseCard()
 print(string.format("theme additions: %d checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)

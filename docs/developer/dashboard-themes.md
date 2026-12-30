@@ -126,7 +126,7 @@ Something that is to go is announced here a release before it does.
 | Version | What a theme can rely on from it on |
 | --- | --- |
 | 1 | What this page says without naming a version. |
-| 2 | `suite.log`. |
+| 2 | `suite.log`; `units` and `tempColors` in a [look](#the-views-in-detail). |
 
 An older suite, from before the contract, hands over nothing: `suite` is `nil` there. A phase module
 that uses it without asking raises, and the widget draws the Default theme in its place.
@@ -1700,6 +1700,8 @@ end
 | `textStep` | `-1`, `0` or `1`: the text one size smaller, as the suite picks it for the screen, or one size larger. |
 | `spacing` | `0.5` to `1.5`, times the suite's distances. With `textStep = 1` they are not widened. The close box keeps its size, it is made for a finger. |
 | `telemetry` | One to twelve readings for the tiles, by their `id` in `widgets/dashboard/theme_views/readings.lua`. Without it: voltage, cell voltage, current, capacity used, level, headspeed, the temperatures of the speed controller and the flight controller, BEC voltage, throttle, power and link quality. |
+| `units` | Since version 2. `false` leaves the units off the tiles. |
+| `tempColors` | Since version 2. `"standard"` colours the temperatures of the speed controller from 90 °C on as a warning and from 110 °C on as an error, those of the flight controller from 75 and 90 °C on; `"early"` ten degrees sooner. Without it they stand in the text's colour. |
 
 The function is asked each time a view is built, so it can answer for `state.scheme`; the tiles are taken once, when the
 telemetry view is first opened, and stand until the widget loads the theme again, as it does for a

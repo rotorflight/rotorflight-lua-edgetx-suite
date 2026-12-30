@@ -52,7 +52,8 @@
 --   * `look` names a file that does not load or answers no function, or the function raises or answers no table, in the light
 --     or in the dark scheme;
 --   * a colour is not one `lcd.RGB` gives or has a name the views do not know, `textStep` is not -1, 0 or 1, `spacing` is not
---     from 0.5 to 1.5, or `telemetry` is no list of one to twelve readings the suite knows;
+--     from 0.5 to 1.5, `telemetry` is no list of one to twelve readings the suite knows, `units` is no boolean, or
+--     `tempColors` is not "standard" or "early";
 --   * a text or a line cannot be told from its page, or a text from the bar it stands on, or one of the four does not build in that look, or `details` names none of the theme's views;
 --   * a key in the manifest's `keys` is none the widget answers, or is bound to an action it does not know.
 --
@@ -1113,6 +1114,11 @@ local function checkLook(file)
         once(red, at .. ": spacing = " .. shown(spacing) .. " is not from 0.5 to 1.5")
       elseif spacing ~= nil and spacing > 1 and step == 1 then
         once(note, at .. ": with textStep = 1 the distances stay at 1")
+      end
+      local units, temps = rawget(answer, "units"), rawget(answer, "tempColors")
+      if units ~= nil and type(units) ~= "boolean" then once(red, at .. ": units = " .. shown(units) .. " is not true or false") end
+      if temps ~= nil and temps ~= "standard" and temps ~= "early" then
+        once(red, at .. ": tempColors = " .. shown(temps) .. " is not \"standard\" or \"early\"")
       end
       if tiles ~= nil and (type(tiles) ~= "table" or rawlen(tiles) < 1 or rawlen(tiles) > 12) then
         once(red, at .. ": telemetry is no list of one to twelve readings")
