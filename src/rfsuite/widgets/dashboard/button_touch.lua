@@ -5,15 +5,20 @@
 --    `longpress` runs it and gets no click behind it (radio/src/gui/colorlcd/libui/button.cpp, onLongPress), so nothing
 --    runs twice. This goes for every button of the tree, a pilot's own theme included; one with a `longpress` keeps it.
 --
--- 2. A short tap just BESIDE a button named `wide` presses it. The menu and tool glyphs are as high as the top bar, 16 to
---    32 pixels, and a finger is wider than that. A tap that meets no button arrives in the widget's refresh, and
---    EVT_TOUCH_TAP carries its place on the screen (radio/src/lua/lua_widget.cpp, onClickedEvent; that of the other
---    touch events is relative to the object hit). One that meets another button never gets here. The name is the
+-- 2. A finger just BESIDE a button named `wide` presses it, as it is lifted. The menu and tool glyphs are as high as the top
+--    bar, 16 to 32 pixels, and a finger is wider than that. One that meets no button arrives in the widget's refresh:
+--    EVT_TOUCH_FIRST, EVT_TOUCH_BREAK, and up to 250 ms an EVT_TOUCH_TAP behind them (radio/src/lua/lua_widget.cpp). The
+--    TAP carries its place on the screen. That of FIRST counts from the corner of the object hit, so it is the screen's
+--    only where that object begins there; a place that could as well lie in another one is left to the TAP, and does
+--    nothing when it is held. Not behind a hold time: a finger that lies still sends nothing, and a screen built under it
+--    would get a new press at once (LVGL's indev_proc_press). One that meets another button never gets here. The name is the
 --    one key EdgeTX takes on any object and does nothing with; another would raise "Invalid property". Such a button
 --    stands in the root list of the tree, with its place and size as numbers and no `pos`, `size`, `visible` or `active`.
 local M = {}
 local Log = _G.rfsuite.require("lib/log.lua")
-local FIRST, TAP = _G.EVT_TOUCH_FIRST, _G.EVT_TOUCH_TAP
+local FIRST, SLIDE, BREAK, TAP = _G.EVT_TOUCH_FIRST, _G.EVT_TOUCH_SLIDE, _G.EVT_TOUCH_BREAK, _G.EVT_TOUCH_TAP
+-- What takes no press in EdgeTX's full screen: a finger on it meets what lies under it.
+local PASSIVE = { image = true, arc = true, hline = true, vline = true, triangle = true, qrcode = true }
 
 local function said(what)
   if Log then Log.emitf("rfsuite.widget.view", "debug", "button %s, taken as a press", what) end
@@ -33,11 +38,25 @@ local function held(press)
   return run
 end
 
+-- Notes an object that hands a finger on to the widget and does not begin at the corner of the screen, by its width and
+-- height: FIRST names a place within them for it. `unknown` where they are not plain numbers, or its content sets them.
+local function noted(others, node, inside)
+  local w, h = node.w, node.h
+  if type(w) ~= "number" or type(h) ~= "number" or w == 0 or h == 0 or node.size ~= nil then
+    others.unknown = true
+  elseif inside or w < 0 or h < 0 or node.pos ~= nil or (node.x or 0) ~= 0 or (node.y or 0) ~= 0 then
+    others[#others + 1] = math.abs(w)
+    others[#others + 1] = math.abs(h)
+  end
+end
+
 --- Readies the buttons of a tree from node `from` on, all of them without it, and answers those named `wide` for `touch`,
 --- or nil. Written for a pass that builds a hundred nodes, most of them lines and labels: those take no press and no
 --- children in EdgeTX (LvglSimpleWidgetObject, lua_lvgl_widget.h), so their type is all that is read of them.
-function M.ready(nodes, from)
+--- `others` and `inside` are its own, for the children of a node; false for those of a button, which keeps their touches.
+function M.ready(nodes, from, others, inside)
   local wide = nil
+  if others == nil then others = { unknown = (from or 1) > 1 } end
   for i = from or 1, #nodes do
     local node = nodes[i]
     local kind = node and node.type
@@ -55,32 +74,55 @@ function M.ready(nodes, from)
         -- The same table without its press, taken away at arming for one: held it does nothing either.
         node.longpress = nil
       end
-      if children and type(children) == "table" then M.ready(children) end
+      if others and kind ~= "button" and not PASSIVE[kind] then noted(others, node, inside) end
+      if children and type(children) == "table" then M.ready(children, 1, kind ~= "button" and others, true) end
     end
   end
+  if wide then wide.others = others end
   return wide
 end
 
---- A touch event that met no button, on a screen `height` high. Answers the press of the nearest button of `wide` where a
---- short tap lies within an eighteenth of the height of it, and nil for everything else. That makes a glyph of 16, 20 and
---- 32 pixels one of 46, 54 and 84 for the finger on the three screens, and leaves the clock beside it out.
-function M.touch(wide, event, touch, height)
+-- Whether the place of FIRST is the screen's: it lies in no object it could count from instead.
+local function placed(wide)
+  local others = wide.others
+  if others.unknown then return false end
+  for i = 1, #others, 2 do
+    if wide.x < others[i] and wide.y < others[i + 1] then return false end
+  end
+  return true
+end
+
+--- A touch event that met no button. Answers the press of the nearest of the widget's `wide` buttons where a finger that
+--- stayed in its place is lifted within an eighteenth of the screen's height of it, and nil for everything else. That makes
+--- a glyph of 16, 20 and 32 pixels one of 46, 54 and 84 for the finger on the three screens, and leaves the clock beside it out.
+function M.touch(self, event, touch)
+  local wide, reach, stack = self._wideButtons, self.zone.h // 18, self._viewStack
+  local x, y, view = touch.x or 0, touch.y or 0, stack and stack[#stack]
   if event == FIRST then
-    -- One press a finger: EdgeTX tells some taps twice. And only on the tree the finger came down on, whose list this is.
-    wide.down = true
-  elseif event == TAP then
-    local down, nearest, best = wide.down, height // 18 + 1, nil
-    wide.down = nil
-    if not down then return nil end
-    local x, y = touch.x or 0, touch.y or 0
-    for i = 1, #wide do
-      local node = wide[i]
-      local away = math.max(node.x - x, x - node.x - node.w + 1, node.y - y, y - node.y - node.h + 1, 0)
-      if away < nearest then nearest, best = away, node end
-    end
-    if best then
-      said("missed by a little")
-      return best.press
+    -- One press a finger, and only on the tree and the view it came down on. A finger that lies on the screen while a new tree
+    -- is built is told as one that comes down on it, within the next two passes; nobody has seen that screen yet.
+    local passes = self._shmPass and wide.pass and self._shmPass - wide.pass or 3
+    wide.down = passes < 0 or passes > 2
+    wide.x, wide.y, wide.view = x, y, view
+  elseif wide.down then
+    if event == SLIDE then
+      -- By the way it has gone, not by the event: behind a held swipe EdgeTX sends it for a finger that lies still as well.
+      if math.max(math.abs(x - wide.x), math.abs(y - wide.y)) > reach then wide.down = false end
+    elseif event == TAP or (event == BREAK and placed(wide)) then
+      -- Held or not is not asked: EdgeTX sends the TAP by a clock of its own, and it finds `down` gone.
+      wide.down = false
+      if view ~= wide.view then return nil end
+      if event == BREAK then x, y = wide.x, wide.y end
+      local nearest, best = reach + 1, nil
+      for i = 1, #wide do
+        local node = wide[i]
+        local away = math.max(node.x - x, x - node.x - node.w + 1, node.y - y, y - node.y - node.h + 1, 0)
+        if away < nearest then nearest, best = away, node end
+      end
+      if best then
+        said("missed by a little")
+        return best.press
+      end
     end
   end
   return nil

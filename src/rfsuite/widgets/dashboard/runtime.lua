@@ -244,7 +244,7 @@ end
 
 --- Puts the tree `nodes` on the screen in place of the one that stands. `from`: a tree of the full screen, whose buttons from
 --- that node on are readied for a finger (widgets/dashboard/button_touch.lua): each answers when it is held, and a control named
---- `wide` a tap just beside it. Nil for a zone, which takes no touch, and for in-flight tuning, where a held control has a
+--- `wide` a finger just beside it. Nil for a zone, which takes no touch, and for in-flight tuning, where a held control has a
 --- meaning of its own. The controls count once the tree stands: a build that raises leaves none. Answers when the old tree
 --- was gone, for the view's timing line.
 function utils.show(self, nodes, from)
@@ -256,6 +256,7 @@ function utils.show(self, nodes, from)
   utils.clear(self)
   local clearedAt = getTime and getTime() or 0
   lvgl.build(nodes)
+  if wide then wide.pass = self._shmPass end
   self._wideButtons = wide
   if from and self._traceOn then
     Log.emitf("rfsuite.widget.view", "trace", "screen of %d nodes stands, %d controls take a tap beside them", #nodes, wide and #wide or 0)
@@ -6271,9 +6272,9 @@ function Runtime.new(zone, options)
       updateInflightRelease(self)
     end
 
-    -- A tap just beside a button named `wide`, and its press. As a press between two passes: this one is over then.
+    -- A finger just beside a button named `wide`, and its press. As a press between two passes: this one is over then.
     if touchState ~= nil and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
-      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self._wideButtons, event, touchState, self.zone.h)
+      local press = requireModule("widgets/dashboard/button_touch.lua").touch(self, event, touchState)
       if press then
         press()
         self._passEndAt = nowSeconds()

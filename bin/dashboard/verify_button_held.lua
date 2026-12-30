@@ -12,7 +12,8 @@
 -- And a tap beside a button named `wide` (button_touch.lua). `under` finds the object at a place as LVGL does: the last one
 -- drawn there that takes a press, its children before it, and only inside it. Every third pixel of the screen is tapped, on
 -- three screens, and told to the widget as EdgeTX does: the places of the first events relative to the object, the tap's on
--- the screen, and the tap twice. A tap near enough presses the nearest such button once, every other one nothing.
+-- the screen, and the tap twice. A tap near enough presses the nearest such button once, every other one nothing. And held:
+-- then no tap follows, so it presses the same or, where the place could be one in another object, nothing.
 -- And every key of a tree's buttons is one EdgeTX takes: v2.11.8 and later raise on another.
 local verbose = arg and arg[1] == "--verbose"
 local API_DIR = "src/rfsuite/tasks/msp/api"
@@ -140,7 +141,8 @@ local function under(list, x, y, ox, oy, without)
       local nx, ny = ox + (node.x or 0), oy + (node.y or 0)
       if x >= nx and x < nx + w and y >= ny and y < ny + h then
         local inner, ix, iy
-        if type(node.children) == "table" then inner, ix, iy = under(node.children, x, y, nx, ny, without) end
+        -- What lies in a button hands its touches to the button, and that one keeps them.
+        if node.type ~= "button" and type(node.children) == "table" then inner, ix, iy = under(node.children, x, y, nx, ny, without) end
         if inner then return inner, ix, iy end
         return node, x - nx, y - ny
       end
@@ -151,8 +153,8 @@ local KEYS = {}
 for key in string.gmatch("type x y w h color press longpress name children text font textColor cornerRadius borderPad checked active visible size pos opacity floating", "%S+") do
   KEYS[key] = true
 end
--- The tap as the widget hears of it, and what it asked for.
-local function tap(w, tree, x, y)
+-- The tap as the widget hears of it, and what it asked for. Held: longer than 250 ms, which EdgeTX tells without a tap.
+local function tap(w, tree, x, y, held)
   local hit, rx, ry = under(tree, x, y, 0, 0)
   if hit == nil or hit.type == "button" then return nil, hit end
   local Views, asked = _G.rfsuite.require("widgets/dashboard/views.lua"), {}
@@ -160,8 +162,10 @@ local function tap(w, tree, x, y)
   Views.navigate = function(_, after) asked[#asked + 1] = after end
   w.refresh(w, EVT_TOUCH_FIRST, { x = rx, y = ry })
   w.refresh(w, EVT_TOUCH_BREAK, { x = 0, y = 0 })
-  w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
-  w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
+  if not held then
+    w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
+    w.refresh(w, EVT_TOUCH_TAP, { x = x, y = y, tapCount = 1 })
+  end
   Views.navigate = real
   return asked, hit
 end
@@ -179,6 +183,7 @@ for _, size in ipairs({ { 480, 272 }, { 480, 320 }, { 800, 480 } }) do
     expect(unknown == nil, tag .. ": EdgeTX takes every key of the buttons", unknown)
     expect(#wide == ((theme == "default" or theme == "rfstatus") and 3 or 2), tag .. ": the controls at the top are named", #wide)
     local beside, wrong, first = 0, 0, nil
+    local answered, wrongHeld, firstHeld = 0, 0, nil
     for y = 0, H - 1, 3 do
       for x = 0, W - 1, 3 do
         local asked = tap(w, tree, x, y)
@@ -197,11 +202,18 @@ for _, size in ipairs({ { 480, 272 }, { 480, 320 }, { 800, 480 } }) do
             beside = beside + 1
           end
           if table.concat(asked, "+") ~= want then wrong = wrong + 1; first = first or (x .. "," .. y .. " asked [" .. table.concat(asked, "+") .. "], not [" .. want .. "]") end
+          local held = table.concat(tap(w, tree, x, y, true), "+")
+          if held ~= "" and held == want then answered = answered + 1 end
+          if held ~= "" and held ~= want then wrongHeld = wrongHeld + 1; firstHeld = firstHeld or (x .. "," .. y .. " asked [" .. held .. "], not [" .. want .. "]") end
         end
       end
     end
     expect(wrong == 0, tag .. ": a tap beside presses the nearest once, one elsewhere nothing", wrong .. " wrong, the first at " .. tostring(first))
     expect(beside > 0, tag .. ": there are places beside", beside)
+    expect(wrongHeld == 0, tag .. ": a finger held anywhere presses the nearest beside it or nothing", wrongHeld .. " wrong, the first at " .. tostring(firstHeld))
+    if theme ~= "default" and theme ~= "rfstatus" then
+      expect(answered * 3 >= beside * 2, tag .. ": held beside it answers in two of three places at least", answered .. " of " .. beside)
+    end
     -- And on the control itself nothing lies over it.
     local covered = nil
     for _, b in ipairs(wide) do
@@ -271,7 +283,7 @@ do
   local w = connected("system/urban")
   run(w, 10)
   local tree = Stubs.lvgl.trees[#Stubs.lvgl.trees]
-  for _, c in ipairs({ { 80, 19, "openTool" }, { 94, 19, "openTool" }, { 95, 19, "" }, { 110, 19, "" }, { 400, 240, "" }, { 17, 45, "openView:menu" }, { 17, 80, "" } }) do
+  for _, c in ipairs({ { 80, 19, "openTool" }, { 94, 19, "openTool" }, { 95, 19, "" }, { 110, 19, "" }, { 17, 45, "openView:menu" }, { 17, 80, "" } }) do
     local asked = tap(w, tree, c[1], c[2])
     expect(asked and table.concat(asked, "+") == c[3], string.format("Urban 800x480, a tap at %d,%d asks for [%s]", c[1], c[2], c[3]),
       asked and table.concat(asked, "+") or "a button is there")
@@ -287,6 +299,85 @@ do
   Views.navigate = real
   expect(asked == nil, "a tap before the new full screen is built presses nothing of the old one", asked)
   Stubs.releaseCard()
+end
+
+-- Five places where a pilot's finger was held beside the two glyphs, of a radio with 480x320: the menu's takes x 1 to 20, the
+-- tool's 25 to 44, both y 3 to 22. The nearer one answers, once, as the finger is lifted.
+do
+  W, H = 480, 320
+  local w, Views = connected("system/deck")
+  run(w, 10)
+  local tree = Stubs.lvgl.trees[#Stubs.lvgl.trees]
+  for _, c in ipairs({ { 13, 25, "openView:menu" }, { 27, 27, "openTool" }, { 21, 22, "openView:menu" }, { 24, 22, "openTool" }, { 22, 21, "openView:menu" },
+    { 61, 12, "openTool" }, { 62, 12, "" } }) do
+    local asked = tap(w, tree, c[1], c[2], true)
+    expect(asked and table.concat(asked, "+") == c[3], string.format("Deck 480x320, a finger held at %d,%d asks for [%s]", c[1], c[2], c[3]),
+      asked and table.concat(asked, "+") or "a button is there")
+  end
+  -- The radio's battery at the top right begins at 427,4: held at its middle, FIRST says 22,8, which would be a place between the glyphs.
+  local hit, rx, ry = under(tree, 449, 12, 0, 0)
+  expect(hit and hit.type == "rectangle" and rx < 46 and ry < 22, "control: the radio's battery is an object of its own", tostring(rx) .. "," .. tostring(ry))
+  expect(table.concat(tap(w, tree, 449, 12, true), "+") == "", "a finger held on the radio's battery presses nothing")
+
+  local real = Views.navigate
+  -- The events of one finger from 13,25 on, and what they asked for. `between` runs before it is lifted.
+  local function finger2(events, between)
+    local asked = {}
+    Views.navigate = function(_, after) asked[#asked + 1] = after end
+    w.refresh(w, EVT_TOUCH_FIRST, { x = 13, y = 25 })
+    for _, e in ipairs(events) do w.refresh(w, EVT_TOUCH_SLIDE, { x = e[1], y = e[2], startX = 13, startY = 25, slideX = e[1] - 13, slideY = e[2] - 25 }) end
+    Views.navigate = real
+    if between then between() end
+    Views.navigate = function(_, after) asked[#asked + 1] = after end
+    w.refresh(w, EVT_TOUCH_BREAK, { x = 0, y = 0 })
+    w.refresh(w, EVT_TOUCH_TAP, { x = 13, y = 25, tapCount = 1 })
+    Views.navigate = real
+    return table.concat(asked, "+")
+  end
+  expect(finger2({}) == "openView:menu", "control: held and lifted it asks for the menu once", finger2({}))
+  expect(finger2({ { 25, 30 }, { 70, 60 } }) == "", "a slide presses nothing")
+  expect(finger2({ { 13, 60 }, { 13, 25 } }) == "", "nor one that comes back to where it began")
+  expect(finger2({ { 13, 25 }, { 15, 26 } }) == "openView:menu", "one that EdgeTX calls a slide and that stays in its place presses")
+  -- A key opens a view while the finger lies there.
+  expect(finger2({}, function() Views.navigate(w, "openView:deck_battery") end) == "", "a finger over which a view was opened presses nothing")
+  Views.navigate(w, "closeView")
+  run(w, 10)
+  -- A screen built under a finger: LVGL tells it as one that comes down there.
+  local function rebuilt(passes)
+    w.built, w.renderKey, w._cachedFullscreenKey = false, nil, nil
+    local before = w._wideButtons
+    for _ = 1, 20 do run(w, 1); if w._wideButtons ~= before then break end end
+    expect(w._wideButtons ~= nil and w._wideButtons ~= before, "control: the screen was built again")
+    run(w, passes)
+    return finger2({})
+  end
+  expect(rebuilt(0) == "" and rebuilt(1) == "", "a finger told in the first two passes of a screen lay there before")
+  expect(rebuilt(2) == "openView:menu", "one told behind them came down on it")
+  Stubs.releaseCard()
+  W, H = 800, 480
+end
+
+-- Of a tree of a theme's own: a finger held is answered only where its place is known.
+do
+  local Touch = _G.rfsuite.require("widgets/dashboard/button_touch.lua")
+  local function answers(node, x, y)
+    local pressed = 0
+    local nodes = { { type = "rectangle", x = 0, y = 0, w = W, h = H }, { type = "button", name = "wide", x = 10, y = 10, w = 20, h = 20, press = function() pressed = pressed + 1 end }, node }
+    local w = { zone = { h = H }, _wideButtons = Touch.ready(nodes, 1) }
+    Touch.touch(w, EVT_TOUCH_FIRST, { x = x or 35, y = y or 20 })
+    local press = Touch.touch(w, EVT_TOUCH_BREAK, { x = 0, y = 0 })
+    if press then press() end
+    return pressed
+  end
+  expect(answers() == 1, "control: held beside a button of a theme's own")
+  expect(answers({ type = "box", x = 300, y = 200, w = 100, h = 100 }) == 0, "not where a box elsewhere has such a place")
+  expect(answers({ type = "box", x = 300, y = 200, w = 30, h = 100 }) == 1, "but beside the places of a narrow one")
+  expect(answers({ type = "box", x = 0, y = 0, w = W, h = H, children = { { type = "rectangle", x = 5, y = 5, w = 90, h = 90 } } }) == 0, "nor where one inside another has")
+  expect(answers({ type = "button", x = 300, y = 200, w = 100, h = 100, press = function() end, children = { { type = "rectangle", x = 5, y = 5, w = 90, h = 90 } } }) == 1,
+    "what lies in a button keeps its touches")
+  expect(answers({ type = "image", x = 0, y = 40, w = 300, h = 300 }) == 1 and answers({ type = "arc", x = 200, y = 200, radius = 90 }) == 1, "and an image and an arc take none")
+  expect(answers({ type = "circle", x = 200, y = 200, radius = 90 }) == 0, "not where an object's width is not known")
+  expect(answers({ type = "box", x = 0, y = 0, w = 100, h = 100, pos = function() return 200, 200 end }) == 0, "nor where one moves")
 end
 
 -- The list of the named controls goes with its tree wherever a tree is taken off the full screen: the widget is driven through
