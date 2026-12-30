@@ -126,6 +126,7 @@ Theme.boxes = {
     textcolor = WHITE,
     warningcolor = RED,
     activecolor = GREEN,
+    lostsignalcolor = RED,
     bgcolor = BLACK
   }
 }

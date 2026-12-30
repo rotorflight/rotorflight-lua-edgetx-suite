@@ -1,1 +1,0 @@
-- **The flight's summary also comes up where the link goes soon after the disarm, and keeps the flight's highest and lowest values (`widgets/dashboard`, `tasks/events`)**

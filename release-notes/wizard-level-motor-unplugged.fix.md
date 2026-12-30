@@ -1,1 +1,0 @@
-- **Setup wizard: Level the swash waits for the "Motor unplugged" answer before it moves the servos (`helicopter_setup`)**

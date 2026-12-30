@@ -1,1 +1,0 @@
-- **While connecting, the dashboard could be switched off for good; its telemetry read now avoids calls that are already full (`widgets/dashboard`)**

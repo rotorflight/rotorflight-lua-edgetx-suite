@@ -39,4 +39,4 @@ page. A dash stands for what could not be read. The `?` in the header explains t
 - The SD card of a flight controller that logs to one is not part of *Dataflash Free*; see
   [Blackbox status](../../setup/controls/blackbox/status.md).
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*

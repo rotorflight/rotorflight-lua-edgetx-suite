@@ -67,7 +67,7 @@ local function boxesFor(phase, state)
     return at(col, row, colspan, rowspan, {
       type = "text", subtype = "governor",
       title = "@i18n(widgets.dashboard.governor):upper()@",
-      warningcolor = C.CRIT, activecolor = C.OK,
+      warningcolor = C.CRIT, activecolor = C.OK, lostsignalcolor = C.CRIT,
     }, 9, 3)
   end
 

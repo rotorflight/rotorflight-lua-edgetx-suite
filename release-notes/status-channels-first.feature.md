@@ -1,1 +1,0 @@
-- **The suite and the dashboard read arming, governor, rescue and profiles from System Status and System Config first (`setup/telemetry`)** (#711)

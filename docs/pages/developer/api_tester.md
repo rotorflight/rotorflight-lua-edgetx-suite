@@ -54,4 +54,4 @@ single servo's or a single mixer input's configuration, are sent without one and
 
 - **The test only reads.** It never writes to the flight controller.
 
-*Documented against RFSuite 0.3.1.*
+*Documented against RFSuite 0.4.0.*
