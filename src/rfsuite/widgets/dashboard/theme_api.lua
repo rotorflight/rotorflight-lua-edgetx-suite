@@ -71,12 +71,14 @@ local function newSuite(folder, modules)
   function suite.log(level, text, ...)
     local Log, kept = _G.rfsuite.Log, LOG_LEVELS[level]
     if not Log then return end
+    -- What is no text may raise when it is made one.
+    if type(text) ~= "string" then text = "a " .. type(text) .. " in place of a text" end
     if kept then
       if left == 0 then return end
       left = left - 1
+      if left == 0 then level, text = "warn", "no more lines at info and above from this theme" end
     end
     Log.emitf(tag, kept == nil and "debug" or level, text, ...)
-    if kept and left == 0 then Log.emitf(tag, "warn", "no more lines at info and above from this theme") end
   end
 
   return suite

@@ -114,8 +114,9 @@ function M.new(folder, phases, actions)
     end
     for i = 1, #actions do
       local action = actions[i]
-      if type(action) == "table" and type(action.value) == "string" and type(action.label) == "string" and not taken[action.value] then
-        keyOptions[#keyOptions + 1], taken[action.value] = action, true
+      local value, label = type(action) == "table" and action.value, type(action) == "table" and action.label
+      if type(value) == "string" and type(label) == "string" and not taken[value] then
+        keyOptions[#keyOptions + 1], taken[value] = { value = value, label = label }, true
       end
     end
     local Log = _G.rfsuite.Log

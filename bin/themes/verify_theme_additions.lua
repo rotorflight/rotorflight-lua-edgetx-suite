@@ -177,10 +177,13 @@ local function logChecks()
     Log.emit("rfsuite", "the suite's own", "warn")
     for i = 1, 500 do suite.log(i % 2 == 0 and "error" or "info", "pass %d", i) end
   end)
-  check(ring[1] and ring[1].msg == "the suite's own" and #ring == 22, "a theme cannot push the suite's lines out", #ring)
-  check(ring[21].msg == "pass 20" and string.find(ring[22].msg, "no more lines", 1, true) ~= nil, "its last line says so", ring[22].msg)
+  check(ring[1] and ring[1].msg == "the suite's own" and #ring == 21, "a theme cannot push the suite's lines out", #ring)
+  check(ring[20].msg == "pass 19" and string.find(ring[21].msg, "no more lines", 1, true) ~= nil, "its last line says so", ring[21].msg)
   ring = run("debug", function() suite.log("debug", "still there") end)
   check(#ring == 1, "debug goes on behind that", #ring)
+  local bad = setmetatable({}, { __tostring = function() error("raises", 0) end })
+  ring = run("debug", function() suite.log("debug", bad) suite.log("debug", "%s", bad) end)
+  check(#ring == 2 and ring[1].msg == "a table in place of a text", "what is no text, and raises when it is made one", ring[1] and ring[1].msg)
   -- Another theme has lines of its own, and one that is loaded anew has them again.
   local Api = _G.rfsuite.require("widgets/dashboard/theme_api.lua")
   ring = run("off", function() Api.of(USER .. "other/").log("warn", "a") end)
@@ -288,6 +291,15 @@ local function pictureChecks()
   end
   _G.rfsuite.session.modelName = "Goblin"
   check(size({ "model_image_size" }) == "300x180", "another model has its own")
+  -- Stopped at the instruction limit while it is asked: raised on, and asked again.
+  _G.rfsuite.isCpuLimitError = function(err) return err == "CPU limit" end
+  local open = _G.Bitmap.open
+  _G.rfsuite.session.modelName = "Broken"
+  size({ "model_image_size" })
+  _G.rfsuite.session.modelName, _G.Bitmap.open = "Goblin", function() error("CPU limit", 0) end
+  local ok, err = pcall(size, { "model_image_size" })
+  _G.Bitmap.open = open
+  check(not ok and err == "CPU limit" and size({ "model_image_size" }) == "300x180", "a stop is none of the picture's", err)
   _G.rfsuite.session.modelName, _G.Bitmap = "Broken", nil
   check(size({ "model_image_size" }) == "none", "a radio that cannot tell")
 
@@ -333,13 +345,22 @@ local function settingsChecks()
   local rows = keysPage(nil)
   check(#rows == 5 and #rows[1].node.values == standard, "without own actions: the suite's alone", #rows)
   local own = { { value = "link", label = "Link page" }, { value = "menu", label = "Not the suite's" }, { value = "tools", label = "Own menu" },
-    { value = "tools", label = "Again" }, { label = "no value" }, "nonsense" }
+    { value = "tools", label = "Again" }, { label = "no value" }, { value = "nolabel" }, "nonsense" }
   rows = keysPage(own, { [_G.rfsuite.require("app/pages/settings/dashboard/lib.lua").themeConfigKey(THEME.path, "theme_key_mdl")] = "tools",
     key_page_up = "theme" })
   local mdl = rows[3].node
   check(#mdl.values == standard + 2 and mdl.values[standard + 1] == "Link page" and mdl.values[standard + 2] == "Own menu",
     "the theme's own stand behind them, each once, and none in the place of the suite's", table.concat(mdl.values, ", "))
   check(mdl.get() == standard + 2, "a stored one is the one shown", mdl.get())
+  -- What is picked is what a Save stores, whatever the theme does to its table behind that.
+  local children, held = {}, { { value = "link", label = "Link page" } }
+  local form = assert(loadScript(CORE .. "app/pages/settings/dashboard/fields_form.lua"))().new(USER .. "mine/", {}, held)
+  form.load("keys", {})
+  form.build("keys", children, 0, 0, 800, {}, {})
+  held[1].value = "menu"
+  for _, node in ipairs(children) do if node.type == "choice" then node.set(standard + 1) end end
+  check(form.save().theme_key_mdl == "link" and form.save().theme_key_page_up == "link", "the picked one is stored", form.save().theme_key_mdl)
+
   -- Two forms of one copy of the file, the first with an own action.
   local Form, counts = assert(loadScript(CORE .. "app/pages/settings/dashboard/fields_form.lua"))(), {}
   for i, actions in ipairs({ own, false }) do
@@ -352,7 +373,10 @@ local function settingsChecks()
   check(string.find(rows[4].label, "theme_key_global", 1, true) ~= nil and rows[4].node.active ~= nil
     and string.find(rows[2].label, "theme_key_global", 1, true) == nil, "a key the radio's Keys page holds is marked", rows[4].label)
 
-  local _, ctx = keysPage(nil)
+  local _, ctx = keysPage(nil, { key_mdl = "menu", key_sys = "theme" })
+  check(ctx.keyHeld("mdl") == true and ctx.keyHeld("sys") == false and ctx.keyHeld("tele") == true and ctx.keyHeld("nonsense") == false,
+    "a theme can ask which keys the radio holds")
+  _, ctx = keysPage(nil)
   check(ctx.fuelLevels.low == 30 and ctx.fuelLevels.critical == 15, "the battery levels with nothing chosen", ctx.fuelLevels.low)
   _, ctx = keysPage(nil, { battery_low = 45, battery_critical = 20 })
   check(ctx.fuelLevels.low == 45 and ctx.fuelLevels.critical == 20, "and as the pilot has chosen them", ctx.fuelLevels.low)
@@ -443,6 +467,7 @@ local function zoneChecks()
     ['local page ctx = ctx or {} pcall(function() page = ctx.page("link") end)'] = "snr=9",   -- one that catches what ends its build
     ['local page = ctx.page("nonsense")'] = "the view",
     ['local page = ctx.page("link") error("stopped here", 0)'] = "the scene",
+    ['local page = ctx.page("link") error(setmetatable({}, { __tostring = function() error("again", 0) end }), 0)'] = "the scene",
   }) do
     newWorld()
     pageTheme(2, head)
@@ -453,10 +478,78 @@ local function zoneChecks()
     check(shows(right), "a view with: " .. head, texts())
   end
 
+  -- A stop at the instruction limit anywhere while the page is made, in a build that catches what is raised: what stands in
+  -- the end is the page, its readings are read, and the build does not begin again without an end.
+  local bad, stops = nil, 0
+  newWorld()
+  _G.rfsuite.isCpuLimitError = function(err) return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil end
+  pageTheme(2, [[local page
+    local n, first = 0, _G.stopAt
+    if first then
+      debug.sethook(function()
+        n = n + 1
+        if n == first then
+          _G.stopAt, _G.stops = nil, (_G.stops or 0) + 1
+          debug.sethook()
+          error("CPU limit", 0)
+        end
+      end, "", 1)
+    end
+    pcall(function() page = ctx.page("link") end)
+    debug.sethook()]])
+  w = newWidget("user/mine")
+  settle(w, "preflight")
+  -- Each time the view is opened the page is made anew. A stop that comes out of the call is the entry point's, which goes on
+  -- with the next one.
+  local function passes(n) for _ = 1, n do pcall(pass, w) debug.sethook() end end
+  -- From the first instruction of the suite's own on; a stop ahead of it is one in the theme's build, which caught it.
+  for at = 24, 4000, selfTest and 400 or 23 do
+    _G.stopAt, _G.viewOpen = at, true
+    passes(30)
+    if not shows("snr=9") or w._snapshotSources == nil or w._job ~= nil then bad = bad or at end
+    _G.stopAt, _G.viewOpen = nil, false
+    passes(12)
+    if not shows("the scene") then bad = bad or -at end
+  end
+  stops, _G.stops, _G.stopAt = _G.stops or 0, nil, nil
+  check(stops > (selfTest and 1 or 20), "control: the stops fell into the page", stops)
+  check(bad == nil, "stopped anywhere, the page stands two seconds later", bad)
+  newWorld()
+  _G.rfsuite.isCpuLimitError = function(err) return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil end
+  pageTheme(2, [[local page pcall(function() page = ctx.page("link") end)]])
+  w = newWidget("user/mine")
+  settle(w, "preflight")
+  local plainLoad = _G.loadScript
+  _G.loadScript = function(path, ...)
+    if string.find(path, "theme_views/pages.lua", 1, true) then return function() error("CPU limit", 0) end end
+    return plainLoad(path, ...)
+  end
+  _G.viewOpen = true
+  for _ = 1, 60 do pcall(pass, w) end
+  check(_G.built <= 16 and w._job == nil, "a page that is stopped each time ends the tries", _G.built)
+
+  -- A link lost in flight closes the view, and the page's code goes.
+  newWorld()
+  pageTheme(2, 'local page = ctx.page("link")')
+  put(USER .. "mine/init.lua", (string.gsub(bytes(USER .. "mine/init.lua"), "contract = 2", "contract = 2, linkLost = true")))
+  w = newWidget("user/mine")
+  settle(w, "preflight")
+  _G.viewOpen = true
+  Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 1, 4, 40, 1800
+  settle(w, "inflight")
+  pass(w, 40)
+  local before = w._zoneViews.details ~= nil and w._zoneViews[1].pages ~= nil
+  _G.rfsuite.require("tasks/msp/runtime.lua").isFblConnected = function() return false end
+  _G.getRSSI = function() return 0, 45, 42 end
+  pass(w, 30)
+  check(before and w._zoneView == nil and w._zoneViews.details == nil and w._zoneViews[1].pages == nil, "a lost link lets the page go",
+    tostring(before) .. " " .. tostring(w._zoneView) .. " " .. tostring(w.state.linkLostSeconds))
+
   -- A theme written for version 1 takes a ctx for full screen, and gets none.
   for _, contract in ipairs({ "1", "nil", "'2'" }) do
     newWorld()
     pageTheme(contract, "local page if ctx then ctx.keys.mdl = 'openView:menu' end")
+    put(USER .. "mine/view.lua", "return { build = function(children, ...) _G.given = select('#', ...) > 2 or nil children[1] = { type = 'label', x = 0, y = 0, text = 'the view' } end }")
     w = newWidget("user/mine")
     settle(w, "preflight")
     _G.viewOpen = true
@@ -636,7 +729,16 @@ local function fitChecks()
   set, _G.rfsuite.newerThemes = Widths.std, {}
   local small = { zone = { w = 90, h = 30 }, preferences = {}, state = { armedTaken = true }, _newerTheme = { path = "user/mine" } }
   Notice.make(small)
-  check(small._cellsTile.nodes == nil and _G.rfsuite.newerThemes["user/mine"] == true, "no room at all")
+  check(small._cellsTile.nodes == nil and _G.rfsuite.newerThemes["user/mine"] == nil, "no room at all, and a larger one is still told")
+  local function other() return { zone = { w = 480, h = 272 }, preferences = {}, state = { armedTaken = true }, _newerTheme = { path = "user/mine" } } end
+  local first, second = other(), other()
+  Notice.make(first)
+  Notice.make(second)
+  check(first._cellsTile.nodes ~= nil and second._cellsTile == nil and second._newerTheme == nil, "two that wait for the same theme: the first says it")
+  local card = first._cellsTile.nodes[1]
+  check(card.visible() == true, "control: it is seen")
+  first.state.armedTaken = false
+  check(card.visible() == false, "not while the arm state is not known")
   lcd.sizeText = plain
 end
 
@@ -656,6 +758,11 @@ local function chooserChecks()
   check(asked("user/mine") == true, "the chosen theme asks for more")
   check(asked("user/plain") == false and asked("system/default") == false and asked("user/gone") == false and asked(nil) == false, "the others do not")
   check(asked("system/default", "user/mine") == true, "one for a phase does")
+  -- The page of one model asks the same of its own choices; that page is built in bin/dashboard/verify_model_page.lua, with
+  -- themes of this suite. Read here, not built.
+  local model = bytes(SRC .. "app/pages/settings/dashboard/overrides/page.lua")
+  check(string.find(model, 'newerThemeChosen(ui.themes, ui.config, radio.theme_per_phase == true and THEME_KEYS or { "model_theme_preflight" }) then\n'
+    .. '      cursorY = cursorY + appendNote(children, x, cursorY, w, "@i18n(widgets.dashboard.theme_newer)@")', 1, true) ~= nil, "the model's page asks it too")
   -- On the page itself.
   for path, right in pairs({ ["user/mine"] = true, ["user/plain"] = false }) do
     local page = assert(loadScript(CORE .. "app/pages/settings/dashboard/theme/page.lua"))()
@@ -682,7 +789,7 @@ if selfTest then
     { "log", "the text made before the level is asked", API, "    Log.emitf(tag, kept == nil and \"debug\" or level, text, ...)",
       "    text = pcall(string.format, text, ...) and string.format(text, ...) or tostring(text) Log.emitf(tag, kept == nil and \"debug\" or level, \"%s\", text)" },
     { "log", "no bound", API, "      left = left - 1\n", "" },
-    { "log", "the last line not told", API, "if kept and left == 0 then", "if false then" },
+    { "log", "the last line not told", API, "if left == 0 then level, text", "if false then level, text" },
     { "log", "one bound for all themes", API, "      left = left - 1\n", "      left = left - 1 LOG_LINES = left\n" },
     { "log", "any level taken as it is", API, "kept == nil and \"debug\" or level", "level" },
     { "log", "the theme not named", API, "\"theme.\" .. suite.path", "\"theme\"" },
@@ -699,8 +806,15 @@ if selfTest then
     { "look", "the temperatures' steps not handed on", DETAIL, 'rawget(own, "tempColors")', "nil" },
     { "settings", "own actions not handed on", OPTIONS, ".dir, files, actions)", ".dir, files)" },
     { "settings", "own actions put into the suite's list", FORM, "    keyOptions = {}\n", "" },
-    { "settings", "one of the suite's words taken over", FORM, " and not taken[action.value] then", " then" },
-    { "settings", "an entry without a value taken", FORM, 'type(action.value) == "string" and ', "" },
+    { "settings", "one of the suite's words taken over", FORM, " and not taken[value] then", " then" },
+    { "settings", "an entry without a label taken", FORM, ' and type(label) == "string"', "" },
+    { "settings", "the theme's own table kept", FORM, "{ value = value, label = label }, true", "action, true" },
+    { "settings", "nothing stored", FORM, 'function(value) if type(value) == "string" then form.values[pref] = value end end,\n          opts)', "function() end,\n          opts)" },
+    { "settings", "every key held", OPTIONS, '~= "theme"', '~= "nothing"' },
+    { "picture", "a stop taken for a picture without a size", DERIVED, "if not ok and isStop and isStop(w) then error(w, 0) end", "" },
+    { "fit", "told twice", NOTICE, " or not newer.till and _G.rfsuite.newerThemes[newer.path] == true", "" },
+    { "fit", "seen with the arm state unknown", NOTICE, "and (not newer or state.armedTaken == true)", "" },
+    { "log", "a text that raises", API, 'if type(text) ~= "string" then text', 'if false then text' },
     { "settings", "the levels of no settings", OPTIONS, "ThemeApi.choices(at.preferences or _G.rfsuite.preferences)", "ThemeApi.choices(nil)" },
     { "tile", "looked for in both schemes", PALETTE, 'palette.scheme == "dark" and root', "root" },
     { "tile", "drawn without looking", PALETTE, "png == 1 and fstat(dark) ~= nil", "png == 1" },
@@ -708,16 +822,20 @@ if selfTest then
     { "tile", "looked for each time", PALETTE, "  iconCache[file] = result\n", "" },
     { "zone", "a ctx for every theme", RUNTIME, 'type(initTable.contract) == "number" and initTable.contract >= 2', "true" },
     { "zone", "the ctx of the full screen", RUNTIME, "list.ctx, list.key = { page = function(name) return detailPage(self, name, list) end }", "list.ctx, list.key = viewsModule().bind(self)" },
-    { "zone", "the build that ends taken for a fault", RUNTIME, "if entry.again and (ok or not isCpuLimitError(err)) then return false end\n      if ok then", "if ok then" },
+    { "zone", "the build that ends taken for a fault", RUNTIME, "      if ok == nil then return false end\n      if ok then", "      if ok then" },
     { "zone", "the page's readings not read", RUNTIME, "if zoneView ~= nil and zoneView.pages ~= nil then viewSources", "if false then viewSources" },
     { "zone", "the page's key not asked", RUNTIME, "if entry.pages ~= nil then return viewsModule().viewKey(self, entry, entry.id) end", 'if entry.pages ~= nil then return "" end' },
-    { "zone", "the page kept behind the view", RUNTIME, "    self._zoneViews.details = nil\n", "" },
+    { "zone", "the page kept behind the view", RUNTIME, "if self._zoneViews ~= nil then self._zoneViews.details = nil end", "" },
+    { "zone", "a caught stop taken for the end", RUNTIME, "    held = entry.again\n    entry.again = true\n", "    held = entry.again\n" },
+    { "zone", "tries without an end", RUNTIME, "if entry.tries < utils.PAGE_TRIES then return nil end", "if true then return nil end" },
+    { "zone", "a fourth argument for every theme", RUNTIME, "  if ctx ~= nil then\n    ok, err", "  if true then\n    ok, err" },
+    { "zone", "the page kept over a lost link", RUNTIME, "      utils.closeZoneView(self)\n      self._treeKind", "      self._zoneView = nil\n      self._treeKind" },
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
     { "held", "the menu's key without the held writes", "widgets/dashboard/fullscreen_menu.lua", '(state.writesHeld == true and "h" or "")', '""' },
     { "newer", "every theme taken for a newer one", API, "contract > CONTRACT", "contract > 0" },
     { "newer", "told at each load", NOTICE, "  tile.nodes = nodes\n  if newer then _G.rfsuite.newerThemes[newer] = true end\n", "  tile.nodes = nodes\n" },
     { "fit", "whatever the arm state is", NOTICE, "state.armedTaken == true and state.armed ~= true and newer or nil", "newer" },
-    { "newer", "without an end", NOTICE, "if newer.till and getTime() >= newer.till then", "if false then" },
+    { "newer", "without an end", NOTICE, "if newer.till and getTime() >= newer.till or", "if false or" },
     { "newer", "no line in the log", NOTICE, 'log("info",', 'log("debug",' },
     { "newer", "nobody asks", RUNTIME, "          or self._newerTheme ~= nil and self.state.armed ~= true)", "          )" },
     { "fit", "the short words not tried", NOTICE, "or short and Notice.append(nodes, x, 0, w, room, short, {}, colors)", "or false" },
@@ -728,7 +846,7 @@ if selfTest then
     { "picture", "read for every theme", DERIVED, "if sized then snap", "if true then snap" },
     { "picture", "read with every reading", DERIVED, "  if file == sizedFile then return size end\n", "" },
     { "picture", "one picture's size for all", DERIVED, "if file == sizedFile", "if sizedFile" },
-    { "picture", "a size of nothing", DERIVED, " and w > 0 and h > 0 then size", " then size" },
+    { "picture", "a size of nothing", DERIVED, " and w > 0 and h > 0", "" },
     { "picture", "looked for as a sensor", DERIVED, 'if source == "model_image_size" then\n        sized = true\n      elseif',
       'if source == "model_image_size" then\n        sized = true Utils.mapTelemetrySource(source, state)\n      elseif' },
   }) do MUTATIONS[#MUTATIONS + 1] = m end
@@ -739,8 +857,9 @@ if selfTest then
   for _, m in ipairs(MUTATIONS) do
     failures, mutation = 0, { m[3], m[4], m[5] }
     local ok = pcall(GROUPS[m[1]])
-    -- A change whose text is not in the file any more is none: the error it raises could pass for a caught one.
-    local caught = (failures > 0 or not ok) and mutation.applied == true
+    debug.sethook()
+    -- A check has to fail: an error alone could come from a text that is not in the file any more.
+    local caught = failures > 0 and mutation.applied == true
     if not caught then missed = missed + 1 end
     print((caught and "caught " or "MISSED ") .. m[2] .. (mutation.applied and "" or " (not applied)") .. (ok and "" or " (raised)"))
   end

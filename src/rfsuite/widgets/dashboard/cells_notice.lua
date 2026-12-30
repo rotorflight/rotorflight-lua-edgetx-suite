@@ -40,7 +40,8 @@ local function due(widget)
   local state, newer = widget.state, widget._newerTheme
   if state.cellsUnclear then return UNCLEAR end
   if state.cellsCounted or newer == nil then return state.cellsCounted end
-  if newer.till and getTime() >= newer.till then
+  -- Over, or shown by another dashboard before this one came to it.
+  if newer.till and getTime() >= newer.till or not newer.till and _G.rfsuite.newerThemes[newer.path] == true then
     widget._newerTheme = nil
     return nil
   end
@@ -109,7 +110,6 @@ function M.make(widget)
   local nodes = {}
   if not (Notice.append(nodes, x, 0, w, room, text, {}, colors) or short and Notice.append(nodes, x, 0, w, room, short, {}, colors)) then
     log("debug", "cell count notice: no room in %sx%s", tostring(zone.w), tostring(zone.h))
-    if newer then _G.rfsuite.newerThemes[newer] = true end
     return
   end
   -- As high as its rows, down at the edge: it covers no more of the theme than it has to.
@@ -121,7 +121,8 @@ function M.make(widget)
     color = count and colors.accent or colors.warning, filled = false, thickness = 2, rounded = 7 }
   if count then
     -- The arm state as well: taking the line off can wait for a scene in work.
-    local function visible() return tile.what ~= nil and widget.state.armed ~= true end
+    local state = widget.state
+    local function visible() return tile.what ~= nil and state.armed ~= true and (not newer or state.armedTaken == true) end
     for i = 1, #nodes do nodes[i].visible = visible end
   end
   lvgl.build(nodes)

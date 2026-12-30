@@ -8,6 +8,7 @@
   | options.voltageEdited()     | the pilot has changed v_min or v_max                             |
   | controls                    | the rows the suite's own pages are made of (ui/controls.lua)     |
   | fuelLevels                  | when the battery turns yellow and red, `low` and `critical`      |
+  | keyHeld(key)                | whether the radio's own Keys page holds "pageDown", "mdl", ...   |
   | phasePages(files, defaults, actions) | the pages for the tiles of each phase, the keys and the info bar;  |
   |                             | `actions`: what a key can do beside the suite's actions          |
 
@@ -112,8 +113,17 @@ function M.new(dashboardLib, theme)
     return pages
   end
 
+  -- For a theme with a Keys page of its own; phasePages marks such a key by itself.
+  local Keys = nil
+  local function keyHeld(key)
+    Keys = Keys or loadModule("widgets/dashboard/keys.lua")
+    local prefs = ctx.preferences or _G.rfsuite.preferences
+    return Keys.global(type(prefs) == "table" and prefs.dashboard or nil, key) ~= "theme"
+  end
+
   return function(at)
     ctx = at
+    at.keyHeld = keyHeld
     at.options, at.controls, at.phasePages = options, controls, phasePages
     local _, _, levels = ThemeApi.choices(at.preferences or _G.rfsuite.preferences)
     at.fuelLevels = levels

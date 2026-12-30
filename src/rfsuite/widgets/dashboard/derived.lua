@@ -103,14 +103,16 @@ local function resolveModelImage(craftName, edgetxName, edgetxBitmap, cells)
 end
 
 -- The size of the model's picture in pixels, `{ w, h }`, for a theme that names `model_image_size` in its `sources`; nil
--- where the radio cannot tell. The radio tells it of a picture it has read as a whole, so it is asked once for each file and
--- only for such a theme.
+-- where the radio cannot tell. The radio tells it of a picture it has read as a whole, so it is asked where the picture has changed
+-- and only for such a theme.
 local sizedFile, size
 local function imageSize(file)
   if file == sizedFile then return size end
-  sizedFile, size = file, nil
   local ok, w, h = pcall(function() return Bitmap.getSize(Bitmap.open(file)) end)
-  if ok and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then size = { w = w, h = h } end
+  local isStop = _G.rfsuite.isCpuLimitError
+  if not ok and isStop and isStop(w) then error(w, 0) end
+  local known = ok and type(w) == "number" and type(h) == "number" and w > 0 and h > 0
+  sizedFile, size = file, known and { w = w, h = h } or nil
   local Log = _G.rfsuite.Log
   if Log then Log.emitf("rfsuite.widget", "debug", "picture %s read for its size: %s", file, size and w .. "x" .. h or "none") end
   return size
