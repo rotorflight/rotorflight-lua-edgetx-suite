@@ -4071,6 +4071,7 @@ return {
         model_overrides_where = "A model's own theme and settings: Settings > Per-Model Settings.",
         model_overrides = "Allow per-model settings",
         theme_not_installed = "not installed",
+        theme_installed = "installed",
         loading_message = "Reading the installed themes",
         no_themes_found = "No dashboard themes found",
         value_theme_preflight = "DEFAULT",

@@ -224,6 +224,9 @@ local function listChecks()
   for i, theme in ipairs(themes) do paths[i] = theme.path .. (theme.installed and "*" or "") check(theme.id == i, "each has its place in the list", theme.id) end
   check(table.concat(paths, " ") == "system/default system/urban* system/deck user/mine", "one entry, in the shipped one's place", table.concat(paths, " "))
   local urban = Lib.getThemeByPath(themes, "system/urban")
+  local options, model = Lib.buildThemeOptions(themes), Lib.buildModelThemeOptions(themes)
+  check(string.find(options[2].label, "^Urban %(.*theme_installed.*%)$") and string.find(model[3].label, "^Urban %(.*theme_installed") and options[1].label == "Default"
+    and not string.find(options[4].label, "installed", 1, true), "the entry says so, the others do not", options[2].label)
   check(urban.configurePath == USER .. "urban/configure.lua", "its settings page is the installed one's", urban.configurePath)
   check(Lib.getThemeByPath(themes, "user/urban") == urban, "a choice of the entry it was before finds it")
   local read = Lib.readTheme("system/urban")
@@ -252,6 +255,7 @@ if selfTest then
     { "dashboard", "the entry of before left alone", RUNTIME, "if ThemeApi then chosen = ThemeApi.canonical(chosen) end", "" },
     { "list", "the entry of before not found", LIB, "if other ~= wanted then return M.getThemeByPath(themes, other) end", "" },
     { "list", "listed beside the shipped one", LIB, "if shipped and installedInPlace(theme.folder) then", "if false then" },
+    { "list", "the entry does not say so", LIB, "if not theme.installed then return theme.name end", "if true then return theme.name end" },
     { "list", "a copy put in the shipped one's place", LIB, "if shipped and installedInPlace(theme.folder) then", "if shipped then" },
     { "list", "the shipped one's settings page", LIB, 'source == "system" and installedInPlace(folder) and USER_THEMES_LOAD_PATH or src.load', "src.load" },
   }

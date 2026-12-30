@@ -539,12 +539,18 @@ function M.getThemeIdByPath(themes, path, fallbackId)
   return fallbackId
 end
 
+-- An installed theme in the place of a shipped one says so.
+local function listedName(theme)
+  if not theme.installed then return theme.name end
+  return theme.name .. " (" .. "@i18n(app.pages.settings_dashboard_theme.theme_installed)@" .. ")"
+end
+
 function M.buildThemeOptions(themes)
   local options = {}
   if type(themes) ~= "table" then return options end
   for i = 1, #themes do
     local t = themes[i]
-    options[#options + 1] = { value = t.id, label = t.name }
+    options[#options + 1] = { value = t.id, label = listedName(t) }
   end
   return options
 end
@@ -556,7 +562,7 @@ function M.buildModelThemeOptions(themes, disabledLabel)
   if type(themes) ~= "table" then return options end
   for i = 1, #themes do
     local t = themes[i]
-    options[#options + 1] = { value = t.id, label = t.name }
+    options[#options + 1] = { value = t.id, label = listedName(t) }
   end
   return options
 end

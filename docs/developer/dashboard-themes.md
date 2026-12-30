@@ -30,6 +30,16 @@ Both are scanned the same way, shipped first, and a theme is addressed everywher
 `<source>/<folder>` — `system/default`, `user/mytheme`. That string is what a preference
 stores, what the theme selector resolves and what the per-theme settings are keyed on.
 
+**An installed theme takes a shipped one's place.** Where the RFSuite updater has installed a theme of the themes repository
+under the folder name of a shipped one, `RFSUITE/user/dashboard/urban/` for example, there is one theme and not two: the path
+stays `system/urban`, and only its files come out of the user folder. So what a pilot has chosen, for the radio, for a model or
+for a phase, and every setting of the theme stand as they are, also when the installed one is taken away again. The updater
+leaves `installed.json` in the folder; that together with `init.lua` is the sign (`widgets/dashboard/theme_api.lua`,
+`installed`), and the suite does not read what is in it. A folder without that file is a pilot's own theme, `user/urban`, with
+settings of its own, also where it is a copy of ours put on by hand. The files are read from their source and run like those
+of any theme in the user folder. An installed theme that does not load gives its place back to the shipped one until the radio
+is started again, with a line in the log. In the theme's own files `suite.path` is `system/urban` and `suite.dir` the user folder.
+
 The scan (`app/pages/settings/dashboard/lib.lua`, `scanThemes`) takes every entry of the
 folder that is not `.` or `..` and whose name does not end in a dotted extension, loads
 `<folder>/init.lua`, and accepts the folder as a theme when that returns a table with a

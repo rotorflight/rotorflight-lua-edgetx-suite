@@ -4098,6 +4098,7 @@ return {
         model_overrides_where = "Eigenes Design und Einstellungen eines Modells: Einstellungen > Modell-Einstellungen.",
         model_overrides = "Modell-Einstellungen erlauben",
         theme_not_installed = "nicht installiert",
+        theme_installed = "installiert",
         loading_message = "Installierte Designs werden gelesen",
         no_themes_found = "Keine Dashboard-Designs gefunden",
         value_theme_preflight = "STANDARD",
