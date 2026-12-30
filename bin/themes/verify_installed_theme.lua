@@ -1,0 +1,278 @@
+-- A theme of the themes repository that is installed under a shipped theme's name stands in that one's place
+-- (widgets/dashboard/theme_api.lua, `installed`), through the real dashboard and the real settings library on a card in
+-- memory. Run from the repository root:
+--
+--   lua5.3 bin/themes/verify_installed_theme.lua [--verbose | --self-test]
+--
+-- --self-test changes the suite's files, one change at a time; every change has to fail a check.
+-- Exit status: 0 green, 1 a FAIL line was printed.
+
+local verbose, selfTest = arg[1] == "--verbose", arg[1] == "--self-test"
+local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
+local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
+local SRC, CORE, USER = "src/rfsuite/", "/SCRIPTS/RFSUITE/core/", "/SCRIPTS/RFSUITE/user/dashboard/"
+
+local checks, failures, quiet = 0, 0, false
+local function check(ok, label, detail)
+  checks = checks + 1
+  if not ok then
+    failures = failures + 1
+    if not quiet then print("FAIL " .. label .. (detail ~= nil and (": " .. tostring(detail)) or "")) end
+  elseif verbose then print("ok   " .. label) end
+end
+local function put(path, text)
+  local f = assert(io.open(path, "wb"))
+  f:write(text)
+  f:close()
+end
+
+local API_DIR = SRC .. "tasks/msp/api"
+local apiFiles = {}
+do
+  local pipe = assert(io.popen("ls -1 " .. API_DIR))
+  for name in pipe:lines() do if string.match(name, "%.lua$") then apiFiles[#apiFiles + 1] = name end end
+  pipe:close()
+  table.sort(apiFiles)
+end
+
+-- The one change of a self-test run: { file, from, to, applied }, taken wherever that file is loaded.
+local mutation, asked = nil, {}
+
+-- `mark`: the updater's record beside the theme; `files`: the theme's own, by their names.
+local function newWorld(mark, files)
+  Stubs.install(".")
+  Stubs.installTool()
+  FC.install(Stubs)
+  Stubs.reset()
+  FC.reset()
+  FC.loadReplies(API_DIR, apiFiles)
+  Stubs.clearCard()
+  local plainLoad = _G.loadScript
+  _G.loadScript = function(path, mode)
+    if mutation and path == CORE .. mutation[1] then
+      local f = assert(io.open(SRC .. mutation[1], "rb"))
+      local text = string.gsub(f:read("a"), "\r\n", "\n")
+      f:close()
+      local first, last = string.find(text, mutation[2], 1, true)
+      assert(first and not string.find(text, mutation[2], last + 1, true), "anchor not found exactly once: " .. mutation[2])
+      mutation.applied = true
+      return assert(load(string.sub(text, 1, first - 1) .. mutation[3] .. string.sub(text, last + 1), "@" .. path))
+    end
+    return plainLoad(path, mode)
+  end
+  -- The radio's own answer for a file: whether it is there. Those of the user folder are written down.
+  asked = {}
+  local plainStat = _G.fstat
+  _G.fstat = function(path)
+    if string.sub(path, 1, #USER) == USER then asked[#asked + 1] = path end
+    local real = string.sub(path, 1, #CORE) == CORE and SRC .. string.sub(path, #CORE + 1) or path
+    if string.sub(path, 1, #USER) == USER or string.find(path, "/themes/", 1, true) then
+      local f = io.open(real, "rb")
+      if not f then return nil end
+      f:close()
+      return { size = 1, attrib = 0 }
+    end
+    return plainStat(path)
+  end
+  for name, text in pairs(files or {}) do
+    _G.mkdir(USER .. string.match(name, "^[^/]+"))
+    put(USER .. name, text)
+  end
+  if mark then put(USER .. "urban/installed.json", "{}") end
+end
+
+local SCENE = 'return { build = function(_, state) return { { type = "label", x = 0, y = 0, text = "INSTALLED %s " .. tostring(state.themeConfig.scheme) } } end }'
+local INSTALLED = {
+  ["urban/init.lua"] = 'return { name = "Urban", contract = 1, preflight = "ground.lua", inflight = "flight.lua", postflight = "ground.lua", configure = "configure.lua" }',
+  ["urban/ground.lua"] = "local suite = ...\n_G.handed = suite and suite.path\n" .. string.format(SCENE, "ground"),
+  ["urban/flight.lua"] = string.format(SCENE, "flight"),
+  ["urban/configure.lua"] = "return function() return { build = function() end } end",
+}
+local function with(changes)
+  local files = {}
+  for name, text in pairs(INSTALLED) do files[name] = text end
+  for name, text in pairs(changes) do files[name] = text or nil end
+  return files
+end
+
+local GROUND = { ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6, ["Hspd"] = 0, ["RQly"] = 96,
+  ["1RSS"] = -42, ["PID#"] = 1, ["RTE#"] = 1, ["Tesc"] = 41, ["Vbec"] = 8.1, ["Thr%"] = 0, ["ARM"] = 0, ["ARMD"] = 0, ["Gov"] = 0 }
+local function texts()
+  local out = {}
+  local function walk(nodes)
+    for _, node in ipairs(nodes) do
+      if node.text ~= nil then out[#out + 1] = tostring(type(node.text) == "function" and node.text() or node.text) end
+      if type(node.children) == "table" then walk(node.children) end
+    end
+  end
+  for _, tree in ipairs(Stubs.lvgl.trees) do walk(tree) end
+  return table.concat(out, "\n")
+end
+local function shows(text) return string.find(texts(), text, 1, true) ~= nil end
+local function newWidget(dashboard)
+  for k, v in pairs(GROUND) do Stubs.sensors[k] = v end
+  _G.rfsuite.require("tasks/msp/runtime.lua").isFblConnected = function() return true end
+  local w = _G.rfsuite.require("widgets/dashboard/runtime.lua").new({ x = 0, y = 0, w = 800, h = 458 }, {})
+  w.preferences = w.preferences or {}
+  dashboard.standby_intro_seen = true
+  w.preferences.dashboard = dashboard
+  return w
+end
+local function pass(w, times)
+  for _ = 1, times or 1 do
+    Stubs.tick()
+    Stubs.sensors["Curr"] = 3 + _G.getTime() % 7 / 10
+    w.refresh(w, nil, nil)
+  end
+end
+local function settle(w, phase)
+  for i = 1, selfTest and 300 or 1200 do
+    pass(w)
+    if i > 50 and w.connectionReady == true and w._job == nil and w.built and w.flightMode == phase and w.theme then return true end
+  end
+  return false
+end
+local function fly() Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"], Stubs.sensors["Hspd"] = 1, 4, 40, 1800 end
+
+local URBAN = { theme_preflight = "system/urban", cfg_system_urban_scheme = "mine" }
+local function chosen(more)
+  local out = {}
+  for k, v in pairs(URBAN) do out[k] = v end
+  for k, v in pairs(more or {}) do out[k] = v end
+  return out
+end
+
+local function dashboardChecks()
+  newWorld(true, INSTALLED)
+  local w = newWidget(chosen())
+  check(settle(w, "preflight") and shows("INSTALLED ground"), "the shipped theme's choice draws the installed one", texts())
+  check(shows("INSTALLED ground mine"), "with the settings made for the shipped one", texts())
+  check(_G.handed == "system/urban", "and it is told the path the settings know", _G.handed)
+  local before = #asked
+  fly()
+  check(settle(w, "inflight") and shows("INSTALLED flight"), "in flight as well", texts())
+  check(#asked == before, "the card is not asked in flight", #asked - before)
+
+  -- Chosen while the installed one was an entry of its own: it is the one entry now, with the settings of that.
+  newWorld(true, INSTALLED)
+  w = newWidget({ theme_preflight = "user/urban", cfg_user_urban_scheme = "old", cfg_system_urban_scheme = "mine" })
+  check(settle(w, "preflight") and w.themePath == "system/urban" and shows("INSTALLED ground mine"), "chosen as its own entry before: the one entry", w.themePath)
+  before = #asked
+  fly()
+  check(settle(w, "inflight") and shows("INSTALLED flight") and #asked == before, "and the card is not asked in flight for it", #asked - before)
+
+  -- The theme for the flight alone is asked for on the ground.
+  newWorld(true, INSTALLED)
+  w = newWidget(chosen({ theme_preflight = "system/default", theme_per_phase = true, theme_inflight = "system/urban" }))
+  settle(w, "preflight")
+  before = #asked
+  fly()
+  check(settle(w, "inflight") and shows("INSTALLED flight") and before > 0 and #asked == before, "one for the flight alone, asked for on the ground",
+    before .. " " .. #asked)
+
+  -- A pilot's own copy keeps its own entry, and the shipped theme its place.
+  newWorld(false, INSTALLED)
+  w = newWidget(chosen())
+  check(settle(w, "preflight") and not shows("INSTALLED"), "a copy without the updater's record leaves the shipped one alone")
+  w = newWidget({ theme_preflight = "user/urban" })
+  check(settle(w, "preflight") and shows("INSTALLED ground") and _G.handed == "user/urban", "and is a theme of its own", _G.handed)
+  newWorld(true, with({ ["urban/init.lua"] = false }))
+  w = newWidget(chosen())
+  check(settle(w, "preflight") and not shows("INSTALLED") and w._themeShown == "system/urban", "one that is half installed does not count", w._themeShown)
+  local said = 0
+  for _, entry in ipairs(_G.rfsuite.log_history) do if string.find(entry.msg, "did not load", 1, true) then said = said + 1 end end
+  check(said == 0, "and is not taken for one that does not load", said)
+  newWorld(false, nil)
+  w = newWidget(chosen())
+  check(settle(w, "preflight") and w._themeShown == "system/urban", "taken away, the shipped one is back", w._themeShown)
+  check(#asked <= 2, "a radio without one is asked once for each theme", #asked)
+
+  -- One that does not load: the shipped one of the same name, not Default, and the same in each phase from then on.
+  for label, files in pairs({
+    ["a phase that raises"] = with({ ["urban/ground.lua"] = 'error("no such thing", 0)' }),
+    ["a manifest that raises"] = with({ ["urban/init.lua"] = 'error("no such thing", 0)' }),
+    ["a phase that is no theme"] = with({ ["urban/ground.lua"] = "return {}" }),
+  }) do
+    newWorld(true, files)
+    w = newWidget(chosen())
+    check(settle(w, "preflight") and w._themeShown == "system/urban" and not shows("INSTALLED") and w.state.themeConfig.scheme == "mine",
+      label .. ": the shipped one stands", w._themeShown)
+    fly()
+    check(settle(w, "inflight") and not shows("INSTALLED") and w._themeShown == "system/urban", label .. ": in flight too", texts())
+    w = newWidget({ theme_preflight = "user/urban", cfg_system_urban_scheme = "mine" })
+    settle(w, "inflight")
+    check(w._themeShown == "system/urban", label .. ": the same for a choice of the entry it was before", w._themeShown)
+    local left = 0
+    w.theme, w.themePath = nil, nil
+    settle(w, "inflight")
+    for path in pairs(_G.rfsuite.modules) do if string.sub(path, 1, #USER) == USER then left = left + 1 end end
+    check(left == 0, label .. ": nothing of it is kept", left)
+  end
+end
+
+local function listChecks()
+  newWorld(true, with({ ["mine/init.lua"] = 'return { name = "Mine", preflight = "a.lua" }' }))
+  _G.rfsuite.preferences = { general = {}, dashboard = {} }
+  local Lib = assert(loadScript(CORE .. "app/pages/settings/dashboard/lib.lua"))()
+  _G.dir = function(path)
+    local names = string.find(path, "/user/", 1, true) and { "mine", "urban" } or { "default", "urban", "deck" }
+    local i = 0
+    return function() i = i + 1 return names[i] end
+  end
+  local themes = Lib.listThemes(true)
+  local paths = {}
+  for i, theme in ipairs(themes) do paths[i] = theme.path .. (theme.installed and "*" or "") check(theme.id == i, "each has its place in the list", theme.id) end
+  check(table.concat(paths, " ") == "system/default system/urban* system/deck user/mine", "one entry, in the shipped one's place", table.concat(paths, " "))
+  local urban = Lib.getThemeByPath(themes, "system/urban")
+  check(urban.configurePath == USER .. "urban/configure.lua", "its settings page is the installed one's", urban.configurePath)
+  check(Lib.getThemeByPath(themes, "user/urban") == urban, "a choice of the entry it was before finds it")
+  local read = Lib.readTheme("system/urban")
+  check(read and read.path == "system/urban" and read.configurePath == USER .. "urban/configure.lua" and read.installed == true, "and read by itself the same",
+    read and read.configurePath)
+  newWorld(false, INSTALLED)
+  Lib = assert(loadScript(CORE .. "app/pages/settings/dashboard/lib.lua"))()
+  _G.dir = function(path) local names, i = { "urban" }, 0 return function() i = i + 1 return names[i] end end
+  themes = Lib.listThemes(true)
+  check(#themes == 2 and themes[1].path == "system/urban" and themes[2].path == "user/urban", "a pilot's own copy is listed beside it", #themes)
+  check(Lib.readTheme("system/urban").configurePath == CORE .. "widgets/dashboard/themes/urban/configure.lua", "and does not touch it")
+end
+
+local GROUPS = { dashboard = dashboardChecks, list = listChecks }
+
+if selfTest then
+  local API, RUNTIME, LIB = "widgets/dashboard/theme_api.lua", "widgets/dashboard/runtime.lua", "app/pages/settings/dashboard/lib.lua"
+  local MUTATIONS = {
+    { "dashboard", "a copy without the record taken", API, 'fstat(folder .. "installed.json") ~= nil and ', "" },
+    { "dashboard", "a half installed one taken", API, ' and fstat(folder .. "init.lua") ~= nil', "" },
+    { "dashboard", "asked at each load", API, "if known[name] == nil then", "if true then" },
+    { "dashboard", "the theme told the user path", API, '(user and not M.stands(name) and "user/" or "system/")', '(user and "user/" or "system/")' },
+    { "dashboard", "a theme that does not load leaves Default", RUNTIME, 'if base == USER_THEME_BASE and parseThemePath(themePath) == "system" then', "if false then" },
+    { "dashboard", "its files kept behind that", RUNTIME, "if switching and themeFolderKey(selectedTheme) ~= folder then", "if false then" },
+    { "dashboard", "the entry of before sent back to the broken one", API, ' or _G.rfsuite.installedThemes[name] == "gone"', "" },
+    { "dashboard", "the entry of before left alone", RUNTIME, "if ThemeApi then chosen = ThemeApi.canonical(chosen) end", "" },
+    { "list", "the entry of before not found", LIB, "if other ~= wanted then return M.getThemeByPath(themes, other) end", "" },
+    { "list", "listed beside the shipped one", LIB, "if shipped and installedInPlace(theme.folder) then", "if false then" },
+    { "list", "a copy put in the shipped one's place", LIB, "if shipped and installedInPlace(theme.folder) then", "if shipped then" },
+    { "list", "the shipped one's settings page", LIB, 'source == "system" and installedInPlace(folder) and USER_THEMES_LOAD_PATH or src.load', "src.load" },
+  }
+  quiet = true
+  for _, group in pairs(GROUPS) do group() end
+  assert(failures == 0, "the unchanged code fails already")
+  local missed = 0
+  for _, m in ipairs(MUTATIONS) do
+    failures, mutation = 0, { m[3], m[4], m[5] }
+    local ok = pcall(GROUPS[m[1]])
+    local caught = failures > 0 and mutation.applied == true
+    if not caught then missed = missed + 1 end
+    print((caught and "caught " or "MISSED ") .. m[2] .. (mutation.applied and "" or " (not applied)") .. (ok and "" or " (raised)"))
+  end
+  Stubs.releaseCard()
+  print(string.format("installed theme self-test: %d changes, %d missed", #MUTATIONS, missed))
+  os.exit(missed == 0 and 0 or 1)
+end
+
+dashboardChecks()
+listChecks()
+Stubs.releaseCard()
+print(string.format("installed theme: %d checks, %d failures", checks, failures))
+os.exit(failures == 0 and 0 or 1)

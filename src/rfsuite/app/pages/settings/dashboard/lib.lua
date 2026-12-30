@@ -302,11 +302,11 @@ end
 
 -- The installed theme of the themes repository that stands in the place of a shipped one (widgets/dashboard/theme_api.lua,
 -- `installed`): read out of the user folder, listed as the shipped one, whose path its settings go by.
-local function installedInPlace(folder)
+local function themeApi()
   local path = "widgets/dashboard/theme_api.lua"
-  local ThemeApi = _G.rfsuite.require and _G.rfsuite.require(path) or assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
-  return ThemeApi.installed(folder)
+  return _G.rfsuite.require and _G.rfsuite.require(path) or assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
 end
+local function installedInPlace(folder) return themeApi().installed(folder) end
 
 local SCAN_SOURCES = {
   -- `from` and `to`: the part of a loading bar a folder fills (job.progress). Most cards have no theme
@@ -524,6 +524,11 @@ function M.getThemeByPath(themes, path)
     if themes[i].path == wanted then
       return themes[i]
     end
+  end
+  -- Chosen while the installed theme was an entry of its own.
+  if string.sub(wanted, 1, 5) == "user/" then
+    local other = themeApi().canonical(wanted)
+    if other ~= wanted then return M.getThemeByPath(themes, other) end
   end
   return nil
 end

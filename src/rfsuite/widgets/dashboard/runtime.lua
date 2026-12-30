@@ -3686,7 +3686,8 @@ local function loadThemeModuleForState(themePath, flightMode)
       Log.emitf("rfsuite.widget.theme", "warn", "the installed theme %s did not load, the shipped one stands in its place: %s", folder,
         tostring(loadError))
     end
-    return loadThemeModuleForState(themePath, flightMode)
+    -- Only where the place has gone back, so that this ends whatever the card says.
+    if utils.themePlace(themePath) == SYSTEM_THEME_BASE then return loadThemeModuleForState(themePath, flightMode) end
   end
   utils.themeFellBack = true
   if Log and type(Log.emitf) == "function" then
@@ -4226,6 +4227,8 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
     reason = "default_fallback"
   end
 
+  local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
+  if ThemeApi then chosen = ThemeApi.canonical(chosen) end
   utils.themeReason = reason
 
   logGv("resolveTheme: mode=%s, modelOverride=%s, modelPreflight=%s, globalPreflight=%s, modelKey=%s, modelValue=%s, globalKey=%s, globalValue=%s => chosen=%s (%s)",

@@ -44,18 +44,27 @@ function M.installed(name)
     local folder = USER_THEMES .. name .. "/"
     known[name] = type(fstat) == "function" and fstat(folder .. "installed.json") ~= nil and fstat(folder .. "init.lua") ~= nil
   end
-  return known[name]
+  return known[name] ~= false and known[name] ~= "gone"
 end
 
 --- Whether the installed theme `name` stands in the place of a shipped one, and is no theme of its own.
 function M.stands(name)
-  return M.installed(name) and fstat(SYSTEM_THEMES .. name .. "/init.lua") ~= nil
+  if not M.installed(name) then return false end
+  local known = _G.rfsuite.installedThemes
+  if known[name] == true then known[name] = fstat(SYSTEM_THEMES .. name .. "/init.lua") ~= nil and "place" or "own" end
+  return known[name] == "place"
+end
+
+--- The path the theme `path` goes by: "user/urban", chosen while the installed one was an entry of its own, is "system/urban".
+function M.canonical(path)
+  local name = string.match(path, "^user/(.+)$")
+  return name and (M.stands(name) or _G.rfsuite.installedThemes[name] == "gone") and "system/" .. name or path
 end
 
 --- The installed theme `name` cannot be run: the shipped one stands in its place for as long as the radio is on.
 function M.giveUp(name)
   M.installed(name)
-  _G.rfsuite.installedThemes[name] = false
+  _G.rfsuite.installedThemes[name] = "gone"
 end
 
 local function newSuite(folder, modules)

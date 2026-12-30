@@ -1,0 +1,8 @@
+{
+  "id": "installed-theme",
+  "name": "An installed theme stands in the place of the shipped one",
+  "commands": [
+    "lua5.3 bin/themes/verify_installed_theme.lua",
+    "lua5.3 bin/themes/verify_installed_theme.lua --self-test"
+  ]
+}
