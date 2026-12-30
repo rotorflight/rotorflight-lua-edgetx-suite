@@ -309,6 +309,11 @@ local function themeApi()
 end
 local function installedInPlace(folder) return themeApi().installed(folder) end
 
+--- A stored theme's path as it goes by now: that of an installed theme which was an entry of its own is the shipped one's.
+function M.canonicalPath(path)
+  return type(path) == "string" and string.sub(path, 1, 5) == "user/" and themeApi().canonical(path) or path
+end
+
 --- Whether one of the themes that `config` names under `keys` is written for a newer suite than this one.
 function M.newerThemeChosen(themes, config, keys)
   for i = 1, #keys do
@@ -542,10 +547,8 @@ function M.getThemeByPath(themes, path)
     end
   end
   -- Chosen while the installed theme was an entry of its own.
-  if string.sub(wanted, 1, 5) == "user/" then
-    local other = themeApi().canonical(wanted)
-    if other ~= wanted then return M.getThemeByPath(themes, other) end
-  end
+  local other = M.canonicalPath(wanted)
+  if other ~= wanted then return M.getThemeByPath(themes, other) end
   return nil
 end
 
@@ -667,7 +670,7 @@ end
 function M.themesInUse(dashboard, modelDashboard)
   local out, byPath = {}, {}
   for i = 1, #PHASES do
-    local path = M.resolveThemePath(dashboard, modelDashboard, PHASES[i])
+    local path = M.canonicalPath(M.resolveThemePath(dashboard, modelDashboard, PHASES[i]))
     local entry = byPath[path]
     if not entry then
       entry = { path = path, phases = {} }

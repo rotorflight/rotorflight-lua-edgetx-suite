@@ -3726,6 +3726,7 @@ local function loadThemeModuleForState(themePath, flightMode)
       type(theme.boxes) == "table" or
       type(theme.boxes) == "function"
     ) then
+      utils.themeBase = base
       return theme, stateKey, initTable
     end
     loadError = ok and "not a theme module" or theme
@@ -3733,6 +3734,7 @@ local function loadThemeModuleForState(themePath, flightMode)
   -- An installed theme that stands in the place of a shipped one gives it back.
   if base == USER_THEME_BASE and parseThemePath(themePath) == "system" then
     utils.themeApi.giveUp(folder)
+    utils.themeGaveBack = true
     if Log and type(Log.emitf) == "function" then
       Log.emitf("rfsuite.widget.theme", "warn", "the installed theme %s did not load, the shipped one stands in its place: %s", folder,
         tostring(loadError))
@@ -3740,7 +3742,7 @@ local function loadThemeModuleForState(themePath, flightMode)
     -- Only where the place has gone back, so that this ends whatever the card says.
     if utils.themePlace(themePath) == SYSTEM_THEME_BASE then return loadThemeModuleForState(themePath, flightMode) end
   end
-  utils.themeFellBack = true
+  utils.themeFellBack, utils.themeBase = true, SYSTEM_THEME_BASE
   if Log and type(Log.emitf) == "function" then
     Log.emitf("rfsuite.widget.theme", utils.themeFailRepeat and "debug" or "warn",
       "%s did not load, using the default theme: %s",
@@ -4250,7 +4252,7 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
     return themePathMemo.chosen, themePathMemo.reason
   end
 
-  local modelDashboard = modelPrefs and modelPrefs.dashboard or {}
+  local modelDashboard = modelPrefs and modelPrefs.dashboard or EMPTY_DASHBOARD
   -- The radio's and the model's override switches, and what an absent one means, are decided
   -- in one place (app/pages/settings/dashboard/lib.lua), which the theme settings read too.
   local modelOverride
@@ -4310,7 +4312,21 @@ local function resolveThemePathForState(dashboard, modelPrefs, flightMode, lib)
   end
 
   local ThemeApi = utils.themeApi or requireModule("widgets/dashboard/theme_api.lua")
-  if ThemeApi then chosen = ThemeApi.canonical(chosen) end
+  if ThemeApi then
+    chosen = ThemeApi.canonical(chosen)
+    -- Where a phase has a theme of its own, all of them are asked of the card here, with the first answer for these settings,
+    -- which is on the ground: none is left for the pass that begins the flight.
+    if dashboard and dashboard.theme_per_phase == true
+        and (themePathMemo.asked ~= dashboard or themePathMemo.askedModel ~= modelDashboard) then
+      themePathMemo.asked, themePathMemo.askedModel = dashboard, modelDashboard
+      for _, from in ipairs({ dashboard, modelDashboard }) do
+        for _, name in ipairs({ "theme_inflight", "theme_postflight", "model_theme_inflight", "model_theme_postflight" }) do
+          local folder = string.match(tostring(from[name]), "^%a+/(.+)$")
+          if folder then ThemeApi.stands(folder) end
+        end
+      end
+    end
+  end
   utils.themeReason = reason
 
   logGv("resolveTheme: mode=%s, modelOverride=%s, modelPreflight=%s, globalPreflight=%s, modelKey=%s, modelValue=%s, globalKey=%s, globalValue=%s => chosen=%s (%s)",
@@ -5436,7 +5452,8 @@ function Runtime.new(zone, options)
     if self.theme then
       local seen = {}
       -- A stopped list would leave the readings it names out until the next phase.
-      local run = utils.themePlace(self._themeShown) == SYSTEM_THEME_BASE and runWhole or pcall
+      -- By where this module came from: the theme's place can have changed since, by another dashboard.
+      local run = self._themeBase == SYSTEM_THEME_BASE and runWhole or pcall
       local function collect(boxes)
         local parsedBoxes = nil
         if type(boxes) == "function" then
@@ -5611,7 +5628,7 @@ function Runtime.new(zone, options)
     -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
-    self.theme, self.themeStateKey = module, stateKey
+    self.theme, self.themeStateKey, self._themeBase = module, stateKey, utils.themeBase
     if self._zoneViews ~= nil then utils.dropZonePages(self) end
     if module ~= nil then self._startLoad = nil end
     -- A theme that says it shows a link lost in flight itself, with a module of its own that can: boxes cannot, and
@@ -5695,10 +5712,9 @@ function Runtime.new(zone, options)
     else
       finishThemeLoad(self, nextConfig)
     end
-    -- Asked anew where the folder has changed: an installed theme may have given its place back in this load, and the next
-    -- load is a change of folder then, which lets go of its files.
-    if switching and themeFolderKey(selectedTheme) ~= folder then self._themeFolder, self._themeFolderPath = false, nil
-    else self._themeFolder, self._themeFolderPath = folder, selectedTheme end
+    self._themeFolder, self._themeFolderPath = folder, selectedTheme
+    -- An installed theme has given its place back in this load: the next one is a change of folder, which lets go of its files.
+    if utils.themeGaveBack then self._themeFolder, self._themeFolderPath, utils.themeGaveBack = false, nil, nil end
     self._themeLoadTries = nil
   end
 
