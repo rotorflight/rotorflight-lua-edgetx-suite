@@ -38,26 +38,32 @@ local function held(press)
   return run
 end
 
--- Notes an object that hands a finger on to the widget and does not begin at the corner of the screen, by its width and
--- height: FIRST names a place within them for it. `unknown` where they are not plain numbers, where its content sets them,
--- and for any other type, a circle for one, whose place is its middle.
-local function noted(others, kind, node, inside)
-  local w, h = node.w, node.h
-  if (kind ~= "rectangle" and kind ~= "box") or type(w) ~= "number" or type(h) ~= "number" or w == 0 or h == 0 or node.size ~= nil then
-    others.unknown = true
-  elseif inside or w < 0 or h < 0 or node.pos ~= nil or (node.x or 0) ~= 0 or (node.y or 0) ~= 0 then
-    others[#others + 1] = math.abs(w)
-    others[#others + 1] = math.abs(h)
+-- Notes the objects that hand a finger on to the widget and do not begin at the corner of the screen, by width and height:
+-- FIRST names a place within them for one. `unknown` where they are not plain numbers, where its content sets them, and for
+-- any other type, a circle for one, whose place is its middle. A button keeps the touches of what lies in it.
+local function note(others, nodes, inside)
+  for i = 1, #nodes do
+    local node = nodes[i]
+    local kind = node and node.type
+    if kind and kind ~= "line" and kind ~= "label" and kind ~= "button" and not PASSIVE[kind] then
+      local w, h = node.w, node.h
+      if (kind ~= "rectangle" and kind ~= "box") or type(w) ~= "number" or type(h) ~= "number" or w == 0 or h == 0 or node.size ~= nil then
+        others.unknown = true
+        return
+      elseif inside or w < 0 or h < 0 or node.pos ~= nil or (node.x or 0) ~= 0 or (node.y or 0) ~= 0 then
+        others[#others + 1] = math.abs(w)
+        others[#others + 1] = math.abs(h)
+      end
+      if type(node.children) == "table" then note(others, node.children, true) end
+    end
   end
 end
 
 --- Readies the buttons of a tree from node `from` on, all of them without it, and answers those named `wide` for `touch`,
 --- or nil. Written for a pass that builds a hundred nodes, most of them lines and labels: those take no press and no
 --- children in EdgeTX (LvglSimpleWidgetObject, lua_lvgl_widget.h), so their type is all that is read of them.
---- `others` and `inside` are its own, for the children of a node; false for those of a button, which keeps their touches.
-function M.ready(nodes, from, others, inside)
+function M.ready(nodes, from)
   local wide = nil
-  if others == nil then others = { unknown = (from or 1) > 1 } end
   for i = from or 1, #nodes do
     local node = nodes[i]
     local kind = node and node.type
@@ -75,11 +81,9 @@ function M.ready(nodes, from, others, inside)
         -- The same table without its press, taken away at arming for one: held it does nothing either.
         node.longpress = nil
       end
-      if others and kind ~= "button" and not PASSIVE[kind] then noted(others, kind, node, inside) end
-      if children and type(children) == "table" then M.ready(children, 1, kind ~= "button" and others, true) end
+      if children and type(children) == "table" then M.ready(children) end
     end
   end
-  if wide then wide.others = others end
   return wide
 end
 
@@ -107,15 +111,21 @@ local function pressed(wide, x, y, view, reach)
   return best and best.press
 end
 
---- A touch event that met no button, and the pass behind an EVT_TOUCH_BREAK whatever it brings (`_fingerLifted`): EdgeTX puts the
---- TAP right behind the BREAK, so what comes without one was held. Answers the press of the nearest of the widget's `wide`
+--- A touch event that met no button, and besides, as `_touchDue` asks for, the first pass of a tree and the one behind an
+--- EVT_TOUCH_BREAK, whatever they bring. The first looks at the other objects of the tree, which the pass that builds it need
+--- not carry. EdgeTX puts the TAP right behind the BREAK, so a finger without one in that pass was held. Answers the press of the nearest of the widget's `wide`
 --- buttons where a finger that stayed in its place is lifted within an eighteenth of the screen's height of it, and nil for
 --- everything else. That makes a glyph of 16, 20 and 32 pixels one of 46, 54 and 84 for the finger on the three screens, and
 --- leaves the clock beside it out.
 function M.touch(self, event, touch)
   local wide, reach, stack = self._wideButtons, self.zone.h // 18, self._viewStack
-  local view, lifted = stack and stack[#stack], self._fingerLifted
-  self._fingerLifted = nil
+  local view, lifted = stack and stack[#stack], wide.lifted
+  self._touchDue, wide.lifted = nil, nil
+  if wide.nodes then
+    wide.others = {}
+    note(wide.others, wide.nodes)
+    wide.nodes = nil
+  end
   if lifted and wide.down and event ~= TAP then
     if placed(wide) then
       local press = pressed(wide, wide.toX, wide.toY, view, reach)
@@ -137,7 +147,7 @@ function M.touch(self, event, touch)
   elseif wide.down then
     if event == TAP then return pressed(wide, x, y, view, reach) end
     if event == BREAK then
-      self._fingerLifted = true
+      self._touchDue, wide.lifted = true, true
     elseif event == SLIDE then
       -- By the way it has gone, not by the event: behind a held swipe EdgeTX sends it for a finger that lies still as well.
       if math.max(math.abs(x - wide.x), math.abs(y - wide.y)) > reach then wide.down = false end

@@ -256,7 +256,7 @@ function utils.show(self, nodes, from)
   utils.clear(self)
   local clearedAt = getTime and getTime() or 0
   lvgl.build(nodes)
-  if wide then wide.pass = self._shmPass end
+  if wide then wide.pass, wide.nodes, self._touchDue = self._shmPass, nodes, true end
   self._wideButtons = wide
   if from and self._traceOn then
     Log.emitf("rfsuite.widget.view", "trace", "screen of %d nodes stands, %d controls take a tap beside them", #nodes, wide and #wide or 0)
@@ -6273,7 +6273,7 @@ function Runtime.new(zone, options)
     end
 
     -- A finger just beside a button named `wide`, and its press. As a press between two passes: this one is over then.
-    if (touchState ~= nil or self._fingerLifted) and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
+    if (touchState ~= nil or self._touchDue) and self._wideButtons ~= nil and self._toolHost == nil and inflightMode(self, true) == nil then
       local press = requireModule("widgets/dashboard/button_touch.lua").touch(self, event, touchState)
       if press then
         press()

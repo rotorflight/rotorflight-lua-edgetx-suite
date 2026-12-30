@@ -371,6 +371,7 @@ do
     local pressed = 0
     local nodes = { { type = "rectangle", x = 0, y = 0, w = W, h = H }, { type = "button", name = "wide", x = 10, y = 10, w = 20, h = 20, press = function() pressed = pressed + 1 end }, node }
     local w = { zone = { h = H }, _wideButtons = Touch.ready(nodes, 1) }
+    w._wideButtons.nodes = nodes
     Touch.touch(w, EVT_TOUCH_FIRST, { x = x or 35, y = y or 20 })
     local press = Touch.touch(w, EVT_TOUCH_BREAK, { x = 0, y = 0 }) or Touch.touch(w, 0, nil)
     if press then press() end
