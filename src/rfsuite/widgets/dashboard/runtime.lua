@@ -5399,16 +5399,6 @@ function Runtime.new(zone, options)
     logVoltageThemeDecision(self, "normalize", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
   end
 
-  -- Do the bounds in hand come from other cell limits than the ones known now? They are kept for their cell count, and the limits can
-  -- have been read since: after a first read that failed they stand for the fallback.
-  local function voltageLimitsMoved(self)
-    local config = self.state.themeConfig
-    local cells = config and config._customVoltage ~= true and config._boundsCells
-    if not cells then return false end
-    local low, high = normalizedVoltageBounds(cells)
-    return config.v_min ~= low or config.v_max ~= high
-  end
-
   -- The second half of a theme load: the pilot's field choices on the module just loaded, the
   -- readings its boxes and declarations name, and the first snapshot of them. A switch of theme in
   -- the background work runs it on a later logic tick than the module's own (reloadActiveTheme): the
@@ -6133,10 +6123,9 @@ function Runtime.new(zone, options)
       or (self._themeLoadTries or 3) < 3
       or (modeChanged and self.themeStateKeys[nextMode] ~= self.themeStateKey)
       -- A theme whose screen stays into the flight is loaded all the same where a part of it was not there or failed since its load
-      -- began, or a build has not come through: the start of the flight is another try for all of them. And where the voltage bounds are
-      -- those of other cell limits, which the load takes anew.
+      -- began, or a build has not come through: the start of the flight is another try for all of them.
       or (modeChanged and nextMode == "inflight" and self.themeStateKeys.inflight == "preflight"
-        and (_G.rfsuite.partsFailed ~= self._partsFailedAtLoad or next(self._jobFaults) ~= nil or voltageLimitsMoved(self)))
+        and (_G.rfsuite.partsFailed ~= self._partsFailedAtLoad or next(self._jobFaults) ~= nil))
 
     -- On a reconnect the edge above has dropped the model's preferences, and until this link's UID
     -- read has an outcome there is no board to load them by. A theme resolved in that window lands

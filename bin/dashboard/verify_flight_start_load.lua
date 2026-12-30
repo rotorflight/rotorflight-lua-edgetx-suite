@@ -216,7 +216,7 @@ for _, limit in ipairs({ 3.3, 3.5 }) do
   local name = "a lowest cell of " .. limit .. " V read after the load"
   control(r, name, "system/urban")
   check(math.abs(before - 19.8) < 0.01 and math.abs(r.low - 6 * limit) < 0.01, name .. ": the flight has the bounds of it", before .. " " .. r.low)
-  check((r.files == "") == (limit == 3.3), name .. ": loaded where they moved, and only there", r.files)
+  check(r.files == "", name .. ": taken over as they are read, so the start of the flight loads nothing", r.files)
 end
 
 -- A view whose readings could not be asked for.
