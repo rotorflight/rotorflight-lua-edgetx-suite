@@ -5165,16 +5165,6 @@ function Runtime.new(zone, options)
     return cells * minCellVoltage, cells * maxCellVoltage
   end
 
-  -- Do the bounds in hand come from other cell limits than the ones known now? They are kept for their cell count, and the limits can
-  -- have been read since: after a first read that failed they stand for the fallback.
-  local function voltageLimitsMoved(self)
-    local config = self.state.themeConfig
-    local cells = config and config._customVoltage ~= true and config._boundsCells
-    if not cells then return false end
-    local low, high = normalizedVoltageBounds(cells)
-    return config.v_min ~= low or config.v_max ~= high
-  end
-
   -- Defined once per widget rather than once per updateVoltageThemeConfig call: that function
   -- runs on every logic tick, and two fresh closures per tick is steady-state garbage in the
   -- shared Lua state.
@@ -5350,6 +5340,16 @@ function Runtime.new(zone, options)
     nextConfig._boundsCells = cells
     applyThemeConfig(self, nextConfig)
     logVoltageThemeDecision(self, "normalize", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
+  end
+
+  -- Do the bounds in hand come from other cell limits than the ones known now? They are kept for their cell count, and the limits can
+  -- have been read since: after a first read that failed they stand for the fallback.
+  local function voltageLimitsMoved(self)
+    local config = self.state.themeConfig
+    local cells = config and config._customVoltage ~= true and config._boundsCells
+    if not cells then return false end
+    local low, high = normalizedVoltageBounds(cells)
+    return config.v_min ~= low or config.v_max ~= high
   end
 
   -- The second half of a theme load: the pilot's field choices on the module just loaded, the
