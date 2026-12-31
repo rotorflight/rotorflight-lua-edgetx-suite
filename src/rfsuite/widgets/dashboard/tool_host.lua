@@ -179,7 +179,7 @@ local function endReturn(how, took, from)
 end
 
 -- One pass's share in returning the closed tool, so that a tool opened again soon finds it gone. Published as
--- rfsuite.returnTool while one is waiting; the dashboard calls it behind the state half of a pass, never on one that builds.
+-- rfsuite.returnTool while one is waiting; the dashboard asks for steps behind the state half of a pass, never on one that builds.
 -- A pass that has read the telemetry takes none: it is the dearest of a connected dashboard, and what EdgeTX asks the scene
 -- behind it runs on the same instruction limit. A share costs less than the read, so the dearest pass has only the first
 -- questions here on top.
@@ -191,7 +191,10 @@ end
 -- by default Rotorflight sends it about every 3 s while it stands and within 0.2 s of a change. No sensor, no link, or one
 -- that has fallen silent: no share, since most readers answer "not armed" there as well. Once anybody has seen the model
 -- armed it is over for this closed tool.
-local function returnShare(widget, touchState, hasRead)
+-- With `lookOnly` it takes no step and only notes the touch and the arming: for a pass that has read the telemetry, and at
+-- the start of one with a touch, which may end before the share. An arming that came and went between two calls, off screen
+-- for one, shows in the MSP runtime's count of them (passNews).
+local function returnShare(widget, touchState, lookOnly)
   local clock, collect = getTime, collectgarbage
   local r, now = returning, clock()
   if r == nil then _G.rfsuite.returnTool = nil return end
@@ -199,14 +202,11 @@ local function returnShare(widget, touchState, hasRead)
   if not M.garbagePending() then return endReturn("gone") end
   -- 30 s behind the close something holds it, a save that runs on for one: the rest is left to the radio.
   if now - r.at > 3000 then return endReturn("still held") end
-  local armed = widget.state.armed == true
   local MspRuntime = requireModule("tasks/msp/runtime.lua")
   if type(MspRuntime) ~= "table" or type(MspRuntime.armedReading) ~= "function" then return end
-  if not armed then
-    local _
-    _, _, armed = MspRuntime.passNews()
-  end
-  local ready = not hasRead and widget.built == true and widget._job == nil
+  local _, _, armed, armings = MspRuntime.passNews()
+  armed = armed or armings ~= r.armings or widget.state.armed == true
+  local ready = not lookOnly and widget.built == true and widget._job == nil
   if ready and not armed then
     local current, fresh
     armed, current, fresh = MspRuntime.armedReading()
@@ -513,9 +513,13 @@ local function finish(widget, reason, outcome)
   -- above it still hold the tool's own tables then, and with them a good part of its memory, so the
   -- watch stays for them, and an open right after this close collects once more where memory is short.
   if left ~= nil then
+    -- Armed as it closes: no count is equal to nil, so the first look ends it.
+    local _, armed, armings
+    if MspRuntime and type(MspRuntime.passNews) == "function" then _, _, armed, armings = MspRuntime.passNews() end
+    if armed then armings = nil end
     -- The watch last: a stop before it leaves no share without one, and the watch never without its shares.
     returning = { at = type(getTime) == "function" and getTime() or 0,
-      passes = 0, steps = 0, spent = 0, longest = 0, from = 0, to = 0 }
+      armings = armings, passes = 0, steps = 0, spent = 0, longest = 0, from = 0, to = 0 }
     root.returnTool = returnShare
     toolLeft = setmetatable(left, { __mode = "v" })
     if memoryLow() then

@@ -469,8 +469,13 @@ neither a view, the base layer nor the dashboard's own work runs beside it:
   before the close can have waited in the queue until then. A model without that sensor, a lost link and a
   sensor that has fallen silent get no share: most readers answer "not armed" there as well. Once the
   dashboard, the MSP runtime or the sensor has shown the model armed, it is over for this closed tool, and
-  the radio returns the rest alone. The shares end with the step that finds the tool dead, or 30 s behind the close
-  where something still holds a part of it. The close keeps the tool's own tables, and every module it drops from the
+  the radio returns the rest alone. That holds for an arming between two shares as well: the MSP runtime
+  keeps a count that moves as it finds the model armed, off screen too, and with every armed value the
+  telemetry decoder takes in until then (`state.armings`), and the shares end where it differs from the one at
+  the close, also for a frame from before the close that has waited in the queue. A touch is noted at the start
+  of the pass it comes in, whatever that pass goes on to do. The shares end with the step that finds the tool
+  dead, or 30 s behind the close where something still holds a part of it. The close keeps the tool's own
+  tables, and every module it drops from the
   cache (the cache was a second way to them), in a weak table; the collector clears
   an entry exactly when it finds that table dead and frees its memory over the sweep that follows,
   which is the radio's alone and which an open inside it does not wait for unless free memory is low. No Lua runs inside the

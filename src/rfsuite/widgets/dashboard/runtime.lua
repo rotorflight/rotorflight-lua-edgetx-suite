@@ -6236,6 +6236,8 @@ function Runtime.new(zone, options)
   -- per-call instruction limit. This generalises the one-tick deferral #152 introduced
   -- for theme loads into a structural rule for every build.
   function widget.refresh(self, event, touchState)
+    -- Noted here, since many a pass ends ahead of the share further down.
+    if touchState ~= nil and _G.rfsuite.returnTool ~= nil then _G.rfsuite.returnTool(self, touchState, true) end
     if self._lostLinkOver then utils.dropLostPage(self) end
     traceInstructionUsage(self)
     -- The sensor searches count their per-pass caps against this call, however many clock ticks
@@ -6596,7 +6598,7 @@ function Runtime.new(zone, options)
     -- A closed tool on its way out of memory (widgets/dashboard/tool_host.lua). Behind the state half, which
     -- has read the arming: with that, behind a telemetry read or with a job queued there is no share. A build decided
     -- further down runs on a pass of its own, as ever.
-    if _G.rfsuite.returnTool ~= nil then _G.rfsuite.returnTool(self, touchState, self._lastTelemetryReadAt ~= readAt) end
+    if _G.rfsuite.returnTool ~= nil then _G.rfsuite.returnTool(self, nil, self._lastTelemetryReadAt ~= readAt) end
     local tuningMode = inflightMode(self, event ~= nil)
 
     local dashboardPrefs = (self.preferences and self.preferences.dashboard) or EMPTY_DASHBOARD

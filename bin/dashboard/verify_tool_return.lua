@@ -10,7 +10,8 @@
 -- What is checked, on two themes: the closed tool is gone after a number of passes and the next open collects nothing.
 -- No step is taken before the arming sensor has said "disarmed" behind the close, nor on a pass that builds or reads
 -- the telemetry, before the dashboard stands, for a second behind a touch, or while armed, the pass that learns of the
--- arming included. An arming ends it, whoever saw it, and so does a link that goes. No pass with steps is dearer in
+-- arming included. A touch counts on whatever pass it comes. An arming ends it, whoever saw it and when: also one that came
+-- and went between two shares, off screen or in a pass that was stopped. A link that goes ends the steps. No pass with steps is dearer in
 -- instructions than the dearest one without, or near the 20 000 a widget call may take. A share ends with the step that
 -- used up its time, a stop inside it is made good by the next pass, and a tool something still holds is given up after
 -- 30 s. Which figure of free memory lets a tool open on top of the last one's garbage. A finger resting on a control
@@ -477,7 +478,7 @@ for _, who in ipairs({ "the dashboard", "the MSP runtime", "the sensor of the mo
   local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
   local passNews, armedReading = Msp.passNews, Msp.armedReading
   widget.state.armed = who == "the dashboard"
-  Msp.passNews = function() local a, b = passNews() return a, b, who == "the MSP runtime" end
+  Msp.passNews = function() local a, b, _, armings = passNews() return a, b, who == "the MSP runtime", armings end
   Msp.armedReading = function() return who == "the sensor of the moment", true, true end
   -- The first two are asked on every call, so also behind a read of the telemetry.
   share(widget, nil, who ~= "the sensor of the moment")
@@ -485,6 +486,118 @@ for _, who in ipairs({ "the dashboard", "the MSP runtime", "the sensor of the mo
   widget.state.armed = false
   pass(60)
   check(steps == before and _G.rfsuite.returnTool == nil, who .. " alone sees the arming: no step, and it is over", steps - before)
+  Stubs.releaseCard()
+end
+
+-- A touch on a pass that returns ahead of the shares: one that builds, and one that has another thing to do. The control is
+-- the same pass without a touch, behind which the steps go on at once.
+for _, case in ipairs({ "builds", "closes the first-start tile" }) do
+  for _, touch in ipairs({ false, { x = 400, y = 200 } }) do
+    closedTool()
+    untilSteps(60)
+    assert(steps > 0 and Host.garbagePending(), "no return under way")
+    local ran = false
+    if case == "builds" then
+      widget._job = { kind = "check", oneShot = true, step = function() ran = true return true end }
+    else
+      widget._standbyIntroOwed = true
+    end
+    local before = steps
+    pass(1, touch or nil)
+    if case ~= "builds" then ran = widget._standbyIntroOwed == nil end
+    check(ran and steps == before and Host.garbagePending(), "a pass that " .. case .. ": it runs, without a step", steps - before)
+    local at = getTime()
+    while getTime() - at < 90 do pass() end
+    if touch then
+      check(steps == before and Host.garbagePending(), "touched on a pass that " .. case .. ": no step for a second", steps - before)
+      check(passesUntilGone(200) ~= nil, "touched on a pass that " .. case .. ": and then it goes on")
+    else
+      check(steps > before, "control: behind a pass that " .. case .. " without a touch the steps go on", steps - before)
+    end
+    Stubs.releaseCard()
+  end
+end
+
+-- The model arms and is disarmed again between two shares, each time told by something else: the sensor off screen; the
+-- sensor in a pass that is stopped behind the reading; two frames the decoder takes in within one pass, of the arming flags,
+-- and of the status word beside flags that say disarmed; one frame off screen with which the link goes, until the decoder has
+-- forgotten it. Something holds the tool, so it still waits.
+for _, case in ipairs({ "nothing", "off screen", "in a stopped pass", "two frames in one pass", "two status words in one pass",
+  "with the link gone" }) do
+  local held = {}
+  closedTool(function() _G.rfsuite.modules[_G.rfsuite.paths.core .. "/app/verify_held.lua"] = held end)
+  untilSteps(60)
+  assert(steps > 0 and type(held) == "table" and Host.garbagePending(), "no return under way")
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  local tick, publish = Msp.tick, _G.setTelemetryValue
+  local seen, byTick, before = false, false, nil
+  local function offScreen(count)
+    for _ = 1, count do
+      Stubs.tick()
+      widget.background(widget)
+      byTick = byTick or Msp.getState().lastArmed == true
+    end
+  end
+  local function frame(id, armed, status)
+    Stubs.pushFrame(0x88, status and { 0xEA, 0xC8, id, 0x12, 0x30, 0, 0, 0, armed } or { 0xEA, 0xC8, id, 0x12, 0x02, armed })
+  end
+  if case == "nothing" then
+    offScreen(40)
+  elseif case == "off screen" then
+    Stubs.sensors["ARM"] = 1
+    offScreen(20)
+    seen = byTick
+    Stubs.sensors["ARM"] = 0
+    offScreen(20)
+  elseif case == "in a stopped pass" then
+    Stubs.sensors["ARM"] = 1
+    Msp.tick = function()
+      tick()
+      if Msp.getState().lastArmed == true then seen = true error("CPU limit") end
+    end
+    for _ = 1, 20 do
+      Stubs.tick()
+      if not pcall(widget.refresh, widget, 0, nil) then break end
+    end
+    Stubs.sensors["ARM"] = 0
+  else
+    local values, status = {}, case == "two status words in one pass"
+    _G.setTelemetryValue = function(id, sub, instance, value, unit, prec, name)
+      if name == (status and "STAT" or "ARM") then
+        values[#values + 1] = value & 1
+        -- A share in this very pass counts.
+        if value & 1 == 1 then before = before or steps end
+        if case == "with the link gone" and value == 1 then radio.rssi = 0 end
+      end
+      return publish(id, sub, instance, value, unit, prec, name)
+    end
+    frame(1, 0)
+    pass(3)
+    values = {}
+    frame(2, 1, status)
+    if case ~= "with the link gone" then
+      frame(3, 0, status)
+      for _ = 1, 3 do if #values == 0 then pass() end end
+      seen = values[1] == 1 and values[2] == 0
+    else
+      offScreen(40)
+      radio.rssi = 90
+      offScreen(20)
+      seen = values[1] == 1 and not byTick
+    end
+  end
+  Msp.tick, _G.setTelemetryValue = tick, publish
+  before = before or steps
+  pass(80)
+  check(Msp.getState().lastArmed ~= true and widget.state.armed ~= true and Host.garbagePending(),
+    "armed between two shares (" .. case .. "): disarmed again, and the tool still waits")
+  if case == "nothing" then
+    check(steps > before, "control: passes off screen without an arming, and the steps go on", steps - before)
+  else
+    check(seen, "armed between two shares (" .. case .. "): it was told so")
+    check(steps == before and _G.rfsuite.returnTool == nil, "armed between two shares (" .. case .. "): no step behind it, it is over",
+      steps - before)
+  end
   Stubs.releaseCard()
 end
 
