@@ -127,7 +127,9 @@ end
 
 --- A value tile: `chars` is how many characters its value is wide at most, `maxIndex` how large
 --- its font may grow. Fills in the caption, colours, font and offset; geometry stays the box's.
+--- A `grid.unsized` leaves the box as declared: what it is and reads is all that is asked then (Layout.phase).
 function Common.tile(grid, box, chars, maxIndex)
+  if grid.unsized then return box end
   local w, h = Common.span(grid, box.colspan or 1, box.rowspan or 1)
   local top = box.title and Common.titleH() or 0
   local font, lineH = Common.fit(w - 12, h - top - 4, chars or 5, maxIndex or 4)
@@ -153,6 +155,10 @@ end
 
 --- The fuel bar across a tile: the value centred on the bar, coloured by what is left.
 function Common.fuelBar(grid, box)
+  box.type, box.subtype = "gauge", "bar"
+  box.source = box.source or "smartfuel"
+  box.title = box.title or "@i18n(widgets.dashboard.battery):upper()@"
+  if grid.unsized then return box end
   local w, h = Common.span(grid, box.colspan or 1, box.rowspan or 1)
   -- The bar fills the tile below the caption. objects/gauge.lua starts a titled bar's panel 20 px
   -- down and ends it 2 px short of the bottom; the paddings are measured from there.
@@ -162,10 +168,7 @@ function Common.fuelBar(grid, box)
   local font, lineH = Common.fit(w - 12, barH, 4, 4)
   box.gaugepaddingtop, box.gaugepaddingbottom = padTop, pad
   box.gaugepaddingleft, box.gaugepaddingright = pad, pad
-  box.type, box.subtype = "gauge", "bar"
-  box.source = box.source or "smartfuel"
   box.unit, box.transform, box.min, box.max = "%", "floor", 0, 100
-  box.title = box.title or "@i18n(widgets.dashboard.battery):upper()@"
   box.titlepos = "top"
   box.valuealign = CENTER
   box.valuepaddingleft = 0

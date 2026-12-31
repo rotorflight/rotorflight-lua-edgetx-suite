@@ -60,8 +60,9 @@ local function cfgValue(state, key)
   return Layout.DEFAULTS[key]
 end
 
-local function boxesFor(phase, state)
+local function boxesFor(phase, state, unsized)
   local grid = C.grid(state, 16, 14, 4)
+  grid.unsized = unsized
   local rpmMax = cfgValue(state, "rpm_max")
   -- The ESC's current limit where one is on file; the Look page's figure otherwise.
   local escLimit = tonumber(state and state.escCurrentLimit)
@@ -89,6 +90,8 @@ local function boxesFor(phase, state)
   -- The arc renderer's own geometry (objects/gauge.lua, renderArc), so the value can be sized to
   -- the inside of the ring and centred in it.
   local function ring(col, row, colspan, rowspan, box, chars, maxIndex)
+    box.type, box.subtype = "gauge", "arc"
+    if unsized then return tile(col, row, colspan, rowspan, box) end
     local w, h = C.span(grid, colspan, rowspan)
     local panelH = math.max(40, h - 8 - 22)
     local radius = math.max(18, math.floor(math.min(w - 14, panelH - 10) / 2))
@@ -97,7 +100,6 @@ local function boxesFor(phase, state)
     local font, lineH = C.fit(inner, inner, chars or 4, maxIndex or 4)
     local cy = 4 + math.floor(panelH * 0.52)
     local lift = (zoneH >= 400) and 8 or 0
-    box.type, box.subtype = "gauge", "arc"
     box.arcstart, box.arcend = RING_START, RING_END
     box.titlepos = "bottom"
     box.value_font = font
@@ -227,10 +229,10 @@ end
 --- The engine's render key includes the ESC current limit, so the current ring is rebuilt to a
 --- limit that arrives after the first build.
 function Layout.phase(phase)
-  return {
-    layout = Layout.layout,
-    boxes = function(_, state) return boxesFor(phase, state) end,
-  }
+  local function boxes(_, state) return boxesFor(phase, state) end
+  local unsized = _G.rfsuite.unsizedBoxes
+  if unsized then unsized[boxes] = function(_, state) return boxesFor(phase, state, true) end end
+  return { layout = Layout.layout, boxes = boxes }
 end
 
 if type(_G) == "table" then

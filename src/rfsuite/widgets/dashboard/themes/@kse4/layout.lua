@@ -45,8 +45,9 @@ local Layout = {}
 
 Layout.layout = { cols = 16, rows = 12, padding = 4, showstats = false, bgcolor = C.BG }
 
-local function boxesFor(phase, state)
+local function boxesFor(phase, state, unsized)
   local grid = C.grid(state, 16, 12, 4)
+  grid.unsized = unsized
 
   local function at(col, row, colspan, rowspan, box, chars, maxIndex)
     box.col, box.row, box.colspan, box.rowspan = col, row, colspan, rowspan
@@ -135,10 +136,10 @@ end
 
 --- The phase module for `phase`: the grid, and the boxes resolved for the size it is drawn at.
 function Layout.phase(phase)
-  return {
-    layout = Layout.layout,
-    boxes = function(_, state) return boxesFor(phase, state) end,
-  }
+  local function boxes(_, state) return boxesFor(phase, state) end
+  local unsized = _G.rfsuite.unsizedBoxes
+  if unsized then unsized[boxes] = function(_, state) return boxesFor(phase, state, true) end end
+  return { layout = Layout.layout, boxes = boxes }
 end
 
 if type(_G) == "table" then

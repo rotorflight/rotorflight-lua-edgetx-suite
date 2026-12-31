@@ -166,8 +166,9 @@ local function rightColumn(grid, boxes, state)
   return boxes
 end
 
-local function preflight(state)
+local function preflight(state, unsized)
   local grid = C.grid(state, PREFLIGHT.cols, PREFLIGHT.rows, PREFLIGHT.padding)
+  grid.unsized = unsized
 
   local bw, bh = C.span(grid, 3, 3)
   local pad = grid.lowres and 3 or 5
@@ -222,8 +223,9 @@ local function preflight(state)
   }
 end
 
-local function inflight(state)
+local function inflight(state, unsized)
   local grid = C.grid(state, FLIGHT.cols, FLIGHT.rows, FLIGHT.padding)
+  grid.unsized = unsized
   local boxes = {
     -- The frame the three arcs stand in; the arcs draw no fill of their own over it.
     place({ id = "panel", type = "text", subtype = "text", value = "", bgcolor = C.PANEL, bordercolor = C.FRAME, borderwidth = grid.lowres and 2 or 3, rounded = 6 }, 1, 1, 18, 20),
@@ -254,8 +256,9 @@ local function inflight(state)
   return rightColumn(grid, boxes, state)
 end
 
-local function postflight(state)
+local function postflight(state, unsized)
   local grid = C.grid(state, FLIGHT.cols, FLIGHT.rows, FLIGHT.padding)
+  grid.unsized = unsized
 
   -- The highest current against the ESC's current limit where one is on file (Setup > Power >
   -- Preferences, or read off the ESC), amber from 80 % and red from 95 % of it; otherwise the
@@ -346,10 +349,10 @@ local PHASES = {
 --- rebuilt to a limit that arrives after the first build.
 function Layout.phase(phase)
   local p = PHASES[phase] or PHASES.preflight
-  return {
-    layout = p.layout,
-    boxes = function(_, state) return p.boxes(state) end,
-  }
+  local function boxes(_, state) return p.boxes(state) end
+  local unsized = _G.rfsuite.unsizedBoxes
+  if unsized then unsized[boxes] = function(_, state) return p.boxes(state, true) end end
+  return { layout = p.layout, boxes = boxes }
 end
 
 if type(_G) == "table" then
