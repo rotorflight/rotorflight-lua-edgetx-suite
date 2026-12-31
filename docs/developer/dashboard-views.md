@@ -473,8 +473,15 @@ neither a view, the base layer nor the dashboard's own work runs beside it:
   it was opened: a theme's view whose condition held then and still holds stays closed, and one
   whose condition rises later opens as it would have. A widget sent to the background drops the
   tool without the sequence, because it cannot paint it; twelve instruction-limit stops in a row
-  and an error that escapes the tool drop it the same way. Whichever way the host ends a tool
-  that has loaded, it first calls the tool's `releasePages()`, the page release of the closing
+  and an error that escapes the tool drop it the same way. Dropped like that, the tool's screen is
+  cleared before anything is released: EdgeTX asks the controls on the screen for their state right
+  behind the widget call, and one that raises, because its page has let go of what it reads, disables
+  the widget. The screen is then empty until the dashboard has drawn itself, a few passes later. Stopped
+  at the instruction limit before it has released the pages, the drop goes through both once more. For
+  the same reason the tool clears the screen before it releases a page the pilot leaves (the next
+  screen is built in the same call), and its closing sequence goes on to the release only once the
+  closing screen has taken the page's place. Whichever way the host ends a tool
+  that has loaded, it calls the tool's `releasePages()`, the page release of the closing
   sequence, so every page the tool holds runs its `onClose`: a page switches its servo, mixer or
   motor override off there, and the theme settings page ends its edit scope. What those queue is sent by the widget's own
   MSP tick. After the closing sequence there is nothing left to release.

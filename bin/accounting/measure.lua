@@ -1308,12 +1308,44 @@ local function openApi1210Page(theme, menuId, pagePath, pad, counted, fault, car
   return page
 end
 
+-- The governor's tuning page draws its rows only while the governor runs, and the simulator replies
+-- report the GOVERNOR feature as off, where the page is one short message. So it has a world of its
+-- own: the same replies with the feature on and the mode ELECTRIC, which draws the most rows.
+local GOVERNOR_PAGE = "flight_tuning/governor/page.lua"
+local GOVERNOR_FEATURE_REPLY = { 0, 0, 0, 1 << 2 } -- bit 26 of the U32
+local GOVERNOR_ELECTRIC = 3
+
+local function openGovernorPage(theme, menuId, pagePath, pad, counted, fault)
+  local featureApi = assert(loadfile(API_DIR .. "/feature_config.lua"))()
+  local configApi = assert(loadfile(API_DIR .. "/governor_config.lua"))()
+  local replies = FC.replies
+  FC.replies = {}
+  for command, reply in pairs(replies) do FC.replies[command] = reply end
+  FC.replies[featureApi.command] = GOVERNOR_FEATURE_REPLY
+  local config = { table.unpack(configApi.simulatorResponse) }
+  config[1] = GOVERNOR_ELECTRIC
+  FC.replies[configApi.command] = config
+  local ok, page = pcall(openToolPageActual, theme, menuId, pagePath, pad, counted, fault)
+  -- Restore the shared replies even when opening the page fails.
+  FC.replies = replies
+  if not ok then error(page, 0) end
+  -- A page that takes the governor for off prices its message, which is a plausible number too.
+  local mode = World.require("lib/governor.lua").getEffectiveMode(_G.rfsuite.session)
+  if mode ~= GOVERNOR_ELECTRIC then
+    error("accounting: " .. menuId .. " was priced with the governor in mode " .. tostring(mode)
+      .. ", not in ELECTRIC, and a row measured there would price a shorter page")
+  end
+  return page
+end
+
 local function openToolPage(theme, menuId, pagePath, pad, counted, fault)
   local protocol, apiName
   -- The ESC families' pages open behind a safety notice; the SRXL2 ESC page has none.
   local safetyNotice = true
   if pagePath == TUNE_ADVISOR_PAGE then
     return openTuneAdvisorPage(theme, menuId, pagePath, pad, counted, fault)
+  elseif pagePath == GOVERNOR_PAGE then
+    return openGovernorPage(theme, menuId, pagePath, pad, counted, fault)
   elseif string.sub(pagePath, 1, 17) == "helicopter_setup/" then
     return openApi1210Page(theme, menuId, pagePath, pad, counted, fault, "helicopter-setup-page")
   elseif pagePath == "setup/esc_motors/esc_tools/escmfg/flrtr/page.lua" then

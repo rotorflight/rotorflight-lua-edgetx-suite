@@ -436,6 +436,15 @@ function M.radio()
       return tonumber(count) or 0
     end,
 
+    -- The channel's line on the radio's Outputs page, or nil where the radio cannot read it.
+    output = function(channel)
+      local fn = modelApi("getOutput")
+      if not fn then return nil end
+      local ok, output = pcall(fn, channel - 1)
+      if not ok or type(output) ~= "table" then return nil end
+      return output
+    end,
+
     mix = function(channel, line0)
       local fn = modelApi("getMix")
       if not fn then return nil end
@@ -1020,6 +1029,37 @@ function M.mixHasTiming(mix)
     or (tonumber(mix.speedUp) or 0) ~= 0 or (tonumber(mix.speedDown) or 0) ~= 0
 end
 
+--- What the radio's Outputs page changes on a channel behind its mixer line, or nil for a channel that
+-- reaches the flight controller as the line makes it, and for a radio that cannot say.
+--
+-- EdgeTX applies all of it after the mixer (radio/src/mixer.cpp, applyLimits; the centre in
+-- radio/src/pulses/crossfire.cpp). A reversed output turns every step round. A subtrim or a centre
+-- also moves the place the value channel rests at between two presses, which the slot check takes to
+-- be 1500 us. No slack for the travel either: a board's own windows can be 5 us wide and stand side by
+-- side, and a value that lands in the next one steps another parameter than the screen names.
+local function outputFaults(radio, channel)
+  local output = type(radio.output) == "function" and radio.output(channel) or nil
+  if type(output) ~= "table" then return nil end
+  local kinds = {}
+  if (tonumber(output.revert) or 0) ~= 0 then kinds[#kinds + 1] = "direction" end
+  if (tonumber(output.max) or 1000) ~= 1000 or (tonumber(output.min) or -1000) ~= -1000 then kinds[#kinds + 1] = "travel" end
+  if (tonumber(output.offset) or 0) ~= 0 or (tonumber(output.ppmCenter) or 0) ~= 0 then kinds[#kinds + 1] = "centre" end
+  -- The reader names a curve only where one is set.
+  if output.curve ~= nil then kinds[#kinds + 1] = "curve" end
+  return #kinds > 0 and kinds or nil
+end
+
+local function checkOutput(radio, channel, faults, prefix)
+  local kinds = outputFaults(radio, channel)
+  if kinds == nil then return end
+  faults[#faults + 1] = prefix .. "_output"
+  faults.outputs = faults.outputs or {}
+  faults.outputs[#faults.outputs + 1] = { channel = channel, kinds = kinds }
+  if Log and type(Log.emitf) == "function" then
+    Log.emitf("rfsuite.inflight", "warn", "setup check: output of channel %s: %s", channel, table.concat(kinds, ", "))
+  end
+end
+
 local function checkMixLine(radio, channel, gvarIndex, faults, prefix, gated)
   local count = radio.mixesCount(channel)
   if count == nil then return false end
@@ -1239,10 +1279,12 @@ function M.check(drive, settings, trims)
   if (settings.bank_gvar or 0) > 0 then
     checkGvarDetails(radio, settings.bank_gvar, faults, "bank")
     looked = checkMixLine(radio, settings.bank_ch, settings.bank_gvar, faults, "bank") or looked
+    checkOutput(radio, settings.bank_ch, faults, "bank")
   end
   if (settings.value_gvar or 0) > 0 then
     checkGvarDetails(radio, settings.value_gvar, faults, "value")
     looked = checkMixLine(radio, settings.value_ch, settings.value_gvar, faults, "value", true) or looked
+    if settings.value_ch ~= settings.bank_ch then checkOutput(radio, settings.value_ch, faults, "value") end
   end
 
   -- A trim driving a row must be OFF as a trim in every flight mode, the way M.plan switches it off.

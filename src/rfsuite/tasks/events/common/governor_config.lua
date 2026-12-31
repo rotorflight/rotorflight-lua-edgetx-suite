@@ -5,9 +5,12 @@ local done = false
 -- True when the request ended without an answer it could use; see hasFailed().
 local failed = false
 local requestSent = false
+-- True once what stood in the session as this task began is marked as kept or gone; see reset().
+local settled = false
 local governorConfigApi = nil
 local Log = nil
 local MspRuntime = nil
+local Origin = nil
 
 local function loadModule(path)
   local fullPath = _G.rfsuite.paths.core .. "/" .. path
@@ -42,28 +45,45 @@ function M.wakeup(args)
 
   if requestSent then return end
 
-  -- The configuration in the session is the previous board's until this read answers, and nothing
-  -- else clears it between two boards: the runner drops this module without its reset() once the
-  -- task is complete. It goes as this board's read starts, so a read that fails leaves no stale
-  -- governor configuration or mode behind.
-  session.governor_config = nil
-  session.governorMode = nil
-  session.governorFeature = nil
+  if MspRuntime == nil then
+    MspRuntime = loadShared("tasks/msp/runtime.lua") or false
+  end
+  if Origin == nil then
+    Origin = loadShared("lib/read_origin.lua") or false
+  end
+  local msp = MspRuntime or nil
+  local mspState = msp and type(msp.getState) == "function" and msp.getState() or nil
+  local link = mspState and mspState.link or nil
+  -- What the session holds can be another flight controller's. It goes as this read starts, unless it is
+  -- proven to be this one's own (lib/read_origin.lua): then it stays until the answer, so that a model armed
+  -- before that flies on it.
+  -- As a table of its own: the governor pages read the board again once the session's is no longer theirs.
+  local kept = nil
+  if Origin and Origin.own(session, "governor_config", link) then
+    kept = {}
+    for k, v in pairs(session.governor_config) do kept[k] = v end
+    Origin.note(session, "governor_config", kept, session.readFrom.governor_config.link)
+  else
+    session.governorMode = nil
+    session.governorFeature = nil
+  end
+  session.governor_config = kept
+  if kept then Origin.unconfirm(session, "governor_config", link, Log) end
+  settled = true
+  local function dropStood()
+    if session.governor_config ~= kept then return end
+    session.governor_config, session.governorMode, session.governorFeature = nil, nil, nil
+  end
 
   -- Load the MSP governor_config API
   if not governorConfigApi then
     governorConfigApi = loadModule("tasks/msp/api/governor_config.lua")
   end
-  if MspRuntime == nil then
-    MspRuntime = loadShared("tasks/msp/runtime.lua") or false
-  end
-  local msp = MspRuntime or nil
   if not msp or not governorConfigApi then
     done = true
     return
   end
 
-  local mspState = type(msp.getState) == "function" and msp.getState()
   if not mspState or not mspState.queue then
     done = true
     return
@@ -87,11 +107,13 @@ function M.wakeup(args)
     processReply = function(self, buf)
       local data = governorConfigApi.parse(buf)
       if data then
+        if Origin then Origin.note(session, "governor_config", data, self and self.__for or link) end
+        session.governorMode = data.gov_mode -- first: no answered table stands beside the mode of before
         session.governor_config = data
-        session.governorMode = data.gov_mode
       else
         -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
         failed = true
+        dropStood()
       end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then
@@ -114,7 +136,9 @@ function M.wakeup(args)
               session.governorFeature = (features.enabledFeatures & (1 << 26)) ~= 0
             end
           end,
-          errorHandler = function()
+          errorHandler = function(_, reason)
+            -- Unknown again without its answer, and the stored mode shows. An arm that drops the request leaves it.
+            if reason ~= "cleared" and session == (_G.rfsuite and _G.rfsuite.session) then session.governorFeature = nil end
             if type(Log) == "table" and type(Log.emit) == "function" then pcall(Log.emit, "rfsuite.tasks.governor", "feature_config read failed", "warn") end
           end
         })
@@ -128,6 +152,7 @@ function M.wakeup(args)
         requestSent = false
         return
       end
+      if reason == "refused" then dropStood() end
       failed = true
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then pcall(Log.emit, "rfsuite.tasks.governor", "governor_config read failed", "warn") end
@@ -146,15 +171,17 @@ function M.hasFailed()
 end
 
 function M.reset()
+  local session = _G.rfsuite and _G.rfsuite.session
+  if not settled and type(session) == "table" then
+    Origin = Origin or loadShared("lib/read_origin.lua")
+    if Origin and not Origin.letGo(session, "governor_config", Log) then
+      session.governorMode, session.governorFeature = nil, nil
+    end
+  end
   done = false
   failed = false
   requestSent = false
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-  if type(session) == "table" then
-    session.governor_config = nil
-    session.governorMode = nil
-    session.governorFeature = nil
-  end
+  settled = false
 end
 
 return M

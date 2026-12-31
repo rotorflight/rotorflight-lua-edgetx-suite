@@ -96,7 +96,7 @@
 -- however the save ends, stored or not (the block against arming, lib/settings_core/arming_block.lua). From the moment that
 -- step's write is handed to the queue, the run ends only once the release has gone out and `check` holds: the answer to a
 -- write does not say which of two writes of one command it belongs to. Where that does not come about in time the run ends with `stillBlocked`. Such a write counts as no value left on the
--- board (`sentAny`). With `release.kept` it is not taken back, and the run ends with `stillBlocked` as well.
+-- board (`sentAny`). One such step for each save, as the run holds one release. With `release.kept` it is not taken back, and the run ends with `stillBlocked` as well.
 --
 -- Progress is exposed through getProgress() and drawn by whoever is on screen, which is the
 -- same split the start screen uses for the connect chain. Nothing here opens a native modal,
@@ -592,10 +592,9 @@ local function dropOwedMessages()
   return true
 end
 
-local function timedOut(phase)
-  if not S.run or S.run.result then return end
-  -- The backstop can end a write step before the queue has given its message up. A write that was
-  -- already sent then counts as reached here, because its own give-up will find no current run.
+-- For a save that is ended while its message is still with the queue (timedOut, cutShort). A write that was
+-- already sent then counts as reached here, because its own give-up will find no current run. Returns whether the commit is out.
+local function noteInFlight()
   local msg = S.run.waitsFor
   if S.run.phase == PHASE.WRITE and msg and msg.isWrite and not msg.releases and wentOut(msg) then
     S.run.sentAny = true
@@ -603,8 +602,13 @@ local function timedOut(phase)
   if msg and msg.releases and not msg.triedBefore and not wentOut(msg) then S.run.release = nil end
   -- The same for the commit: one that went out may have been stored, and the notice says so (see its errorHandler). Only
   -- the commit itself: stopped between entering its phase and queueing it, the run still waits for the last write.
-  local commitSent = (S.run.phase == PHASE.COMMIT and msg and EepromApi and msg.command == EepromApi.command
+  return (S.run.phase == PHASE.COMMIT and msg and EepromApi and msg.command == EepromApi.command
     and wentOut(msg)) or nil
+end
+
+local function timedOut(phase)
+  if not S.run or S.run.result then return end
+  local commitSent = noteInFlight()
   -- A run that ends on a backstop leaves its own messages on the queue. Sent later, they would
   -- still act on the board: a queued EEPROM write would store what the notice calls not saved,
   -- a queued reboot would restart a board long after the pilot moved on. Each carries a sendIf that
@@ -1961,7 +1965,7 @@ end
 function M.cutShort()
   if M.owesRelease() and not S.run.verdict then
     logf("warn", "cut short by the closing tool page=%s", tostring(S.run.desc.pageId))
-    finish("failed")
+    finish("failed", { commitSent = noteInFlight() })
     return true
   end
 end

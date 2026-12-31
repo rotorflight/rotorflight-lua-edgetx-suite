@@ -342,15 +342,27 @@ local function reclaimSave()
   toSavePipeline("reclaim")
 end
 
--- Hand the screen and the globals back to the dashboard. Safe to run in any phase. `outcome` is what
--- the close means for a visit from the rolling menu (views.lua, `toolClosed`): "back" returns to its
--- place, "failed" does too and says the page could not be opened, anything else forgets the place.
-local function finish(widget, reason, outcome)
-  local host = widget._toolHost
+-- The first part of `finish`: the tool's screen and its pages. Run again from its start where the instruction limit stops
+-- it, so everything in here can be done twice.
+local function letGo(widget, host)
   widget._toolHost = nil
-  if host == nil then return end
+  -- The tool's screen before its pages: EdgeTX asks the controls on the screen for their state right
+  -- behind this call, and one that raises there -- its page has just let go of what it reads --
+  -- disables the widget. The dashboard is owed first: a stop behind the clear must not leave an empty
+  -- screen marked as built. After the closing sequence only its closing screen stands, which asks
+  -- nothing and stays until the dashboard is drawn.
+  widget._job = nil
+  widget.built = false
+  widget.renderKey = nil
+  if host.home ~= nil and not host.closed and lvgl and type(lvgl.clear) == "function" then
+    -- The pages are let go whatever comes of it.
+    local ok, err = pcall(lvgl.clear)
+    if not ok then ok, err = pcall(lvgl.clear) end
+    if not ok then hostLog("the tool's screen could not be cleared: " .. tostring(err), "warn") end
+    host.cleared = ok
+  end
 
-  -- The pages first, while everything their onClose may touch is still in place: a page switches
+  -- The pages next, while everything their onClose may touch is still in place: a page switches
   -- its override off or rolls back a live change only there, and a tool dropped without the
   -- closing sequence -- abandoned, given up at the instruction limit, or stopped by an error --
   -- would otherwise leave that change on the flight controller with nothing in this state able to
@@ -361,6 +373,18 @@ local function finish(widget, reason, outcome)
     -- Stopped part way (the instruction limit), it is called again at once: nobody can let the pages go after this.
     if not callInWidgetContext(home.releasePages) then callInWidgetContext(home.releasePages) end
   end
+end
+
+-- Hand the screen and the globals back to the dashboard. Safe to run in any phase. `outcome` is what
+-- the close means for a visit from the rolling menu (views.lua, `toolClosed`): "back" returns to its
+-- place, "failed" does too and says the page could not be opened, anything else forgets the place.
+local function finish(widget, reason, outcome)
+  local host = widget._toolHost
+  if host == nil then return end
+
+  -- EdgeTX stops a call once and lets the rest of it run. Stopped before this line, nothing has been touched, and the next call
+  -- drops the tool. Whatever ends the second try, the rest is still put back below.
+  if not pcall(letGo, widget, host) then pcall(letGo, widget, host) end
 
   leaveSave()
   -- Dropped without its closing sequence, a save that still asked for the flight controller ends with its page.
@@ -423,9 +447,6 @@ local function finish(widget, reason, outcome)
   end
   if _G.rfsuite.logSteps then hostStep("tool modules dropped: " .. tostring(dropped)) end
 
-  widget._job = nil
-  widget.built = false
-  widget.renderKey = nil
   widget._cachedFullscreenKey = nil
   -- No full collection here, unless free memory is low. This runs inside the one widget call the
   -- pilot is waiting on, and a full collect of this state is not counted by the instruction hook:
@@ -450,7 +471,7 @@ local function finish(widget, reason, outcome)
       hostStep("tool garbage left to the radio's collector")
     end
   end
-  hostLogTransition("tool closed (" .. tostring(reason) .. ")")
+  hostLogTransition("tool closed (" .. tostring(reason) .. ")" .. (host.cleared and ", its screen cleared" or ""))
 
   if host.visit == true then
     local Views = requireModule("widgets/dashboard/views.lua")
@@ -566,6 +587,7 @@ local function runStep(widget, host, event, touchState)
   if not ok then return stopped(widget, host, result, "run") end
   host.cpuHits = 0
   if result == 2 then
+    host.closed = true
     if host.closing then
       finish(widget, "closed by the widget", "forget")
     elseif type(home.landingRefused) == "function" and home.landingRefused() then

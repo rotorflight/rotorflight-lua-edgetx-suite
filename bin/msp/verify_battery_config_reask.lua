@@ -475,14 +475,15 @@ do
   keptFlight(widget, false)
   local done = connect(widget)
   check(done, "kept, ended: the connect after the gap finishes")
-  check(readsSince(from) == 3 and not configRead(), "kept, ended: its connect read is lost",
+  -- The same flight controller: its old settings stand until the re-ask has read them.
+  check(readsSince(from) == 3, "kept, ended: its connect read is lost",
     "requests: " .. readsSince(from) .. ", configuration read: " .. tostring(configRead()))
-  local readAt = nil
+  local readAt, stood = nil, _G.rfsuite.session.battery_config
   for i = 1, REASK_WITHIN_CYCLES do
     cycle(widget, false)
-    if configRead() then readAt = i break end
+    if configRead() and _G.rfsuite.session.battery_config ~= stood then readAt = i break end
   end
-  check(readAt ~= nil, "kept, ended: the configuration is asked again and read",
+  check(readAt ~= nil and readsSince(from) == 4, "kept, ended: the configuration is asked again and read",
     readAt and ("after " .. readAt .. " cycles") or ("not within " .. REASK_WITHIN_CYCLES .. " cycles"))
 end
 
@@ -611,9 +612,13 @@ for _, interrupt in ipairs({ false, true }) do
   w.noArm = nil
   local done = connect(widget)
   check(done, tag .. ": the connect after the gap finishes")
-  check(readsSince(from) == 3 and not configRead(), tag .. ": its connect read is lost",
+  check(readsSince(from) == 3, tag .. ": its connect read is lost",
     "requests: " .. readsSince(from) .. ", configuration read: " .. tostring(configRead()))
-  local at = readWithin(widget, REASK_WITHIN_CYCLES)
+  local stood, at = _G.rfsuite.session.battery_config, nil
+  for i = 1, REASK_WITHIN_CYCLES do
+    cycle(widget, false)
+    if configRead() and _G.rfsuite.session.battery_config ~= stood then at = i break end
+  end
   Log.emit = emit
   Msp.armedReading = reading
   check(outcome ~= nil and string.find(outcome, "not confirmed", 1, true) ~= nil,
@@ -837,7 +842,8 @@ for _, case in ipairs({ { 51 }, { 53 }, { 55 }, { 53, true }, { 55, true } }) do
   local missing, let, lag = fly(widget, Msp)
   check(let > 0, tag .. ": the armed state was let go before (control)", "cycles: " .. let)
   if script then check(lag > 1, tag .. ": the MSP runtime sees the arm later (control)", "cycles: " .. lag) end
-  check(missing == allowed, tag .. ": the configuration is there as after a connect whose read was answered",
+  -- One the re-ask brought in belongs to its link and goes with it (dropReaskedConfig): one pass without.
+  check(missing <= math.max(allowed, script and 1 or 0), tag .. ": the configuration is there as after a connect whose read was answered",
     "missing on " .. missing .. " cycles, there on " .. allowed)
   check(lowPackFlight(widget, true), tag .. ": the low-voltage alert sounds in the flight that goes on")
 end

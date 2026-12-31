@@ -49,11 +49,12 @@ function M.back(widget)
 end
 
 --- Rebuilt when the profile in force moves, when the model arms or disarms and when the connection
---- becomes ready or is lost; a new outcome of a write rebuilds the page on its own (views.lua,
---- `reporter`).
+--- becomes ready or is lost, and when settings that were only kept have been read; a new outcome of
+--- a write rebuilds the page on its own (views.lua, `reporter`).
 function M.renderKey(widget)
   local state = widget and widget.state or {}
-  return tostring(state.batteryProfile) .. (state.armed == true and "|a" or "|")
+  local config = state.battery_config
+  return tostring(state.batteryProfile) .. (config ~= nil and config.readIdentity ~= nil and "|c" or "|") .. (state.armed == true and "|a" or "|")
     .. (state.connectionReady == true and state.writesHeld ~= true and "r" or "")
 end
 

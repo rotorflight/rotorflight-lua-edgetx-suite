@@ -1,0 +1,1 @@
+- **The low-voltage alert keeps the detected cell count when the dashboard starts anew in flight (`dashboard`)**

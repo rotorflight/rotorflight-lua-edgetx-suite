@@ -85,6 +85,11 @@ local function logPrime(fmt, ...)
   Log.emit("rfsuite.inflight", msg, "info")
 end
 
+-- A slot of the pilot's that is refused because of what it would do.
+local function warnPrime(fmt, ...)
+  if Log and type(Log.emit) == "function" then Log.emit("rfsuite.inflight", string.format(fmt, ...), "warn") end
+end
+
 -- The name every message of this module carries. The queue clears and logs by it; nothing
 -- schedules by it.
 M.CLIENT = "inflight-tuning"
@@ -93,6 +98,7 @@ M.CLIENT = "inflight-tuning"
 -- (52) is deliberately absent: over CRSF its reply overruns the reassembly buffer, which is why
 -- their own adjustments page reads the table one slot at a time as well.
 local CMD_RX_MAP = 64
+local RX_MAP_BYTES = 8
 local CMD_ADJ_FUNCTION_IDS = 167
 local CMD_ADJ_RANGE = 156
 
@@ -425,6 +431,9 @@ local function sameChannelSteps(record)
   else
     -- Here the firmware's exclusive lower bound is taken as it stands: the test asks whether one
     -- whole channel value lies in both windows, and the first one past that bound is one higher.
+    -- With its minimum equal to its maximum it sets that value as soon as it is enabled, wherever
+    -- the channel stands.
+    if (tonumber(record.adjMax) or 0) <= (tonumber(record.adjMin) or 0) then return true end
     low, high = continuousWindow(record)
     if low ~= nil then low = low + 1 end
   end
@@ -448,7 +457,9 @@ end
 --
 -- Answers nil when nothing usable came back, which is what keeps the documented layout as the
 -- fallback rather than replacing it with an empty table. The third answer is the number of the
--- slot that refused the set, counted from 1 the way the Adjustments page counts its ranges.
+-- slot that refused the set, counted from 1 the way the Adjustments page counts its ranges. The
+-- fourth is the first slot that steps by itself (Functions.stepsAtRest); a set that came back
+-- carries it as `restSlot`.
 function M.deriveSet(records, map, bankChannel, valueChannel)
   local work = M.newDerivation(records, map, bankChannel, valueChannel)
   if work == nil then return nil, {} end
@@ -456,7 +467,7 @@ function M.deriveSet(records, map, bankChannel, valueChannel)
   repeat
     done, result, skipped, conflict = M.deriveStep(work)
   until done
-  return result, skipped, conflict
+  return result, skipped, conflict, work.restSlot
 end
 
 --- The same derivation, prepared to run a SLICE at a time.
@@ -512,7 +523,15 @@ function M.deriveStep(work, budget)
         -- 0..12 and 255, but MSP stores any byte, and 13..254 index past the channels the board
         -- has, so treating them as always on is the safe superset.
         local alwaysOn = (tonumber(record.enaChannel) or 0) >= Functions.AUX_FIELD_COUNT
-        if alwaysOn and valueCh == work.valueCh then
+        local rests = valueCh == work.valueCh and Functions.stepsAtRest(record)
+        if alwaysOn and rests then
+          -- It steps whether a bank is held or not, with this screen closed as well. Nothing here can
+          -- stop it, so no set is offered and the screen names it.
+          work.restSlot = slot
+          warnPrime("set refused: slot %d is always on and has the resting value channel in a step window, so it steps by itself",
+            slot)
+          return true, nil, {}, slot
+        elseif alwaysOn and valueCh == work.valueCh then
           work.skipped[#work.skipped + 1] = slot
           if (tonumber(record.adjStep) or 0) > 0 then
             for _, range in ipairs({record.adjRange1, record.adjRange2}) do
@@ -540,6 +559,14 @@ function M.deriveStep(work, budget)
             local window = { key = enableKey, low = low, high = high, continuous = continuous }
             work.enableSeen[enableKey] = window
             if low ~= nil then work.enableWindows[#work.enableWindows + 1] = window end
+            seen = window
+          end
+          -- Holding this slot's bank would start it, so the bank goes (phase "park") and the slot is
+          -- named. The first one found: once it is changed, the next read names the next.
+          if rests and seen ~= nil and seen.low ~= nil then
+            seen.rests = true
+            work.restSlot = work.restSlot or slot
+            warnPrime("slot %d has the resting value channel in a step window and steps by itself while it is enabled", slot)
           end
           if (tonumber(record.adjStep) or 0) > 0 then
             work.usable[#work.usable + 1] = record
@@ -620,7 +647,8 @@ function M.deriveStep(work, budget)
     -- OTHER window while the screen names this bank's parameters. The test is the firmware's own,
     -- start inclusive and end exclusive (isRangeActive, fc/rc_modes.h), against every enable
     -- window of the pair; a continuous slot on the bank's OWN window fails it as well, since every
-    -- pulse in that bank would also move the continuous parameter. A bank that fails it is refused
+    -- pulse in that bank would also move the continuous parameter, and so does a slot that steps by
+    -- itself while the bank is held. A bank that fails it is refused
     -- rather than moved: its slots are counted as skipped and its cells stay empty, so no step can
     -- be aimed at it.
     --
@@ -640,7 +668,7 @@ function M.deriveStep(work, budget)
       if ok then
         for i = 1, #work.enableWindows do
           local window = work.enableWindows[i]
-          if (window.key ~= band.key or window.continuous) and us >= window.low and us < window.high then
+          if (window.key ~= band.key or window.continuous or window.rests) and us >= window.low and us < window.high then
             ok = false
             break
           end
@@ -701,7 +729,8 @@ function M.deriveStep(work, budget)
         end
       end
     end
-    if work.placed == 0 then return true, nil, work.skipped end
+    -- With no bank left, a slot that steps by itself is the reason to name rather than an empty board.
+    if work.placed == 0 then return true, nil, work.skipped, work.restSlot end
     work.phase = #work.alwaysWindows > 0 and "always" or "cross"
     work.at = 0
     return false, nil, nil
@@ -749,17 +778,20 @@ function M.deriveStep(work, budget)
       end
     end
     return true, { bands = work.outBands, bankValues = work.bankValues, records = work.cellRecord,
-                   set = work.set, rowValues = work.rowValues, placed = work.placed }, work.skipped
+                   set = work.set, rowValues = work.rowValues, placed = work.placed,
+                   restSlot = work.restSlot }, work.skipped
   end
 
   return true, nil, work.skipped
 end
 
 --- What the finished derivation does to the drive. Called on the slice that completed it.
-local function applySet(drive, prime, derived, skipped, conflict)
+local function applySet(drive, prime, derived, skipped, conflict, restSlot)
   prime.skipped = skipped or {}
   -- The slot that refused the set, for the ground screen to name; nil whenever none did.
   drive.conflictSlot = derived == nil and conflict or nil
+  -- The slot that steps by itself, whether it refused the set or only its own bank.
+  drive.restSlot = restSlot
   if derived == nil then
     drive.rowValues = {}
     drive.cellRecords = {}
@@ -915,6 +947,15 @@ end
 -- out, no reply due, no error. A flight controller with nothing configured is exactly the board
 -- this feature exists to offer a set to.
 local function startDerive(drive, prime)
+  -- A populated slot whose record did not arrive whole could be one that steps by itself, so a table
+  -- with a gap is a failed read, not a set.
+  for _, slot in ipairs(prime.slotList or {}) do
+    if type(prime.records[slot]) ~= "table" then
+      prime.failedIn = "slots"
+      fail(drive, prime, "slot_record_missing")
+      return
+    end
+  end
   -- The settings picker reuses this completed ground read without sending its own MSP.
   local session = _G.rfsuite and _G.rfsuite.session
   if session then
@@ -949,7 +990,7 @@ local function stepDerivation(widget, drive)
   if prime.derived ~= nil then
     local derived = prime.derived
     prime.derived = nil
-    applySet(drive, prime, derived.set, derived.skipped, derived.conflict)
+    applySet(drive, prime, derived.set, derived.skipped, derived.conflict, derived.restSlot)
     prime.setApplied = true
     return true
   end
@@ -961,8 +1002,8 @@ local function stepDerivation(widget, drive)
   end
   local done, derived, skipped, conflict = M.deriveStep(prime.derivation, DERIVE_SLICE)
   if not done then return true end
+  prime.derived = { set = derived, skipped = skipped, conflict = conflict, restSlot = prime.derivation.restSlot }
   prime.derivation = nil
-  prime.derived = { set = derived, skipped = skipped, conflict = conflict }
   return true
 end
 
@@ -1089,6 +1130,13 @@ local function parseRxMap(widget, drive, prime, record)
   -- A receiver that does not answer its map is not fatal: without it AUX1 is taken to be the
   -- sixth channel, which is where every documented setup puts it. Nothing waits for this: the
   -- map is not read until the whole slot table has been.
+  -- One that answers with less than the whole map is: a missing field would read as channel 1, and a
+  -- slot on the tuning channels would pass for one on other channels.
+  if type(record.buf) ~= "table" or #record.buf < RX_MAP_BYTES then
+    prime.failedIn = "rxmap"
+    fail(drive, prime, "rx_map_short")
+    return
+  end
   prime.map = record.api.parse(record.buf)
   if prime.chainPaused then chain(widget, drive, prime) end
 end
@@ -1211,8 +1259,15 @@ function M.start(widget, drive, automatic)
     pending = {},
     pendingHead = 1,
     pendingTail = 0,
-    chainPaused = false
+    chainPaused = false,
+    -- Until the first request is out: a start stopped before that would wait for an answer to nothing.
+    working = true
   }
+  -- The set goes before the run stands: what is offered and held comes from a read that is whole, so a
+  -- run that fails, is stopped or is still under way leaves nothing of the last one standing.
+  -- The bank it held goes back at once, not on the drive's next pass.
+  drive:seedSet()
+  drive:releaseBank()
   drive.prime = prime
   -- The verdict on the board belongs to the table that produced it, and this run is about to read
   -- that table again. Leaving the old one up would show a board as matching while its own answer
@@ -1225,6 +1280,7 @@ function M.start(widget, drive, automatic)
   bump(drive)
   logPrime("prime started")
   local ok = sendRxMap(widget, drive, prime)
+  prime.working = nil
   if ok then
     -- A full read, whoever asked for it, answers every read still asked for: the link's automatic
     -- read and the one an ended session asks for. A run that fails or is armed into is offered
@@ -1517,14 +1573,33 @@ function M.tick(widget, drive)
   -- check are what keep MSP away from a helicopter in the air, and they are three table reads.
   if not M.passHasRoom(widget, drive) then return end
 
+  -- A widget call stopped at its instruction limit in the work below leaves it half done: a reply
+  -- taken but not parsed, a slot passed over, a verdict dropped. Such a run cannot be finished
+  -- truthfully, so it has failed, and the retry further down reads the board again.
+  local run = drive.prime
+  if run ~= nil and run.working then
+    local failed = stillCurrent(drive, run)
+    if failed then
+      drive:seedSet()
+      run.failedIn = run.phase
+      fail(drive, run, "stopped")
+    end
+    -- Last, so that a second stop in the lines above comes back to them.
+    run.working = nil
+    if failed then return end
+  end
+  if run ~= nil and RUNNING[run.phase] then run.working = true end
+
   -- One stored reply, parsed here rather than where it arrived, and never more than one however
   -- many the link delivered into the same pass. This is the bound the whole section above exists
   -- for; the derivation slice below is the same rule for the one piece of work no reply drives.
-  if takeReply(widget, drive) then return end
+  local spent = takeReply(widget, drive)
 
   -- The derivation is the one part of a prime that no reply drives, so it is stepped here. It
   -- comes before the auto-start gates below, which return as soon as a run has been started.
-  if stepDerivation(widget, drive) then return end
+  spent = spent or stepDerivation(widget, drive)
+  if run ~= nil then run.working = nil end
+  if spent then return end
 
   -- The connect chain owns the queue until it says otherwise. `tasksDone` is the widget's own
   -- reading of that (widgets/dashboard/runtime.lua, updateConnectionState): the onconnect runner
@@ -1544,6 +1619,21 @@ function M.tick(widget, drive)
     end
   end
 
+  -- A number in the latch: the automatic start was stopped at the instruction limit. It is the failed read of that number, however
+  -- often this is stopped as well, and is made again as one. A run that stands after all goes on.
+  local starting = drive._primeAutoDone
+  if type(starting) == "number" then
+    if M.isRunning(drive) then
+      drive._primeAutoDone = true
+    else
+      drive._primeFails = starting
+      -- The run given up before it, for an arm or the link, does not ask for another one past the budget.
+      drive.primeInterrupted = nil
+      drive._primeAutoDone = starting > AUTO_RETRY_LIMIT
+      logPrime("the start of the read was stopped, failed reads: %d", starting)
+    end
+  end
+
   -- Failed runs consume the existing per-link retry budget; armed aborts wait for ground.
   if drive._primeAutoDone == true and not M.isRunning(drive) then
     local phase = (type(drive.prime) == "table") and drive.prime.phase or nil
@@ -1560,8 +1650,10 @@ function M.tick(widget, drive)
   if (now - drive._primeLinkSince) < AUTO_DELAY_TICKS then return end
   if M.isRunning(drive) then return end
 
-  drive._primeAutoDone = true
+  -- What the start counts as where it is stopped, until it is back.
+  drive._primeAutoDone = (drive._primeFails or 0) + 1
   M.start(widget, drive, true)
+  drive._primeAutoDone = true
 end
 
 return M

@@ -88,6 +88,15 @@ local function emit(level, fmt, ...)
   end
 end
 
+-- Answered, but not with the settings: one that was only kept while it was read again goes, as at the connect read.
+local function dropKept()
+  local Origin = loadShared("lib/read_origin.lua")
+  local session = _G.rfsuite and _G.rfsuite.session
+  if type(session) == "table" and type(Origin) == "table" and Origin.isUnconfirmed(session, "battery_config") then
+    session.battery_config = nil
+  end
+end
+
 -- The next request waits one pause longer than the last one did.
 local function backOff()
   delay = delay * 2
@@ -166,6 +175,7 @@ function M.wakeup(now, mspState, atOnce)
       local session = _G.rfsuite and _G.rfsuite.session
       if type(data) ~= "table" or type(session) ~= "table" then
         emit("warn", "battery configuration reply unreadable (attempt %d)", attempt)
+        dropKept()
         backOff()
         pending = nil
         return
@@ -187,6 +197,7 @@ function M.wakeup(now, mspState, atOnce)
         emit("trace", "battery configuration request dropped by the queue (attempt %d)", attempt)
       else
         emit("debug", "battery configuration request unanswered (attempt %d, %s)", attempt, tostring(reason))
+        if reason == "refused" then dropKept() end
         backOff()
       end
       pending = nil
