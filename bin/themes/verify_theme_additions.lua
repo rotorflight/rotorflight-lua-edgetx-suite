@@ -878,12 +878,46 @@ local function fitChecks()
     local text = w._cellsTile and w._cellsTile.nodes[2].text or ""
     check(string.find(text, "newer", 1, true) == nil and _G.rfsuite.newerThemes["user/mine"] == nil, "it waits behind " .. label, text)
   end
-  -- A widget with room for neither says nothing, and is not asked again.
+  -- A widget with room for neither says nothing, and is not asked again while its zone and the language stay.
   set, _G.rfsuite.newerThemes = Widths.std, {}
   local small = { zone = { w = 90, h = 30 }, preferences = {}, state = { armedTaken = true }, _newerTheme = { path = "user/mine" } }
   Notice.make(small)
   check(small._cellsTile.nodes == nil and _G.rfsuite.newerThemes["user/mine"] == nil, "no room at all, and a larger one is still told")
   local function other() return { zone = { w = 480, h = 272 }, preferences = {}, state = { armedTaken = true }, _newerTheme = { path = "user/mine" } } end
+  -- Its zone, or the language, is another one while its time without room runs: the ten seconds are those from the first time it is
+  -- drawn, once, and not where another dashboard has said it meanwhile.
+  local function time(ticks) for _ = 1, ticks // 10 do Stubs.tick() end end
+  local function step(w)
+    Notice.step(w)
+    if w._job then w._job.step(w) w._job = nil end
+    return w._cellsTile ~= nil and w._cellsTile.nodes ~= nil
+  end
+  local function larger(wait)
+    time(wait)
+    small.zone = { w = 480, h = 272 }
+    step(small)
+    return step(small)
+  end
+  local up, since = larger(900), _G.getTime()
+  check(up, "drawn as the zone grows")
+  while _G.getTime() - since < 2000 and step(small) do
+    -- Made anew in between, as for another language: its time goes on.
+    if _G.getTime() - since == 500 then small.i18n = { t = function() end } step(small) end
+    time(10)
+  end
+  check(_G.getTime() - since == 1000 and small._newerTheme == nil, "and it stands for ten seconds from there", _G.getTime() - since)
+  _G.rfsuite.newerThemes = {}
+  small = { zone = { w = 90, h = 30 }, preferences = {}, state = { armedTaken = true }, _newerTheme = { path = "user/mine" } }
+  step(small)
+  step(other())
+  check(_G.rfsuite.newerThemes["user/mine"] == true and not larger(300) and small._newerTheme == nil, "not once more where another dashboard has said it")
+  _G.rfsuite.newerThemes = {}
+  small = { zone = { w = 90, h = 30 }, preferences = {}, state = { armedTaken = true }, _newerTheme = { path = "user/mine" } }
+  step(small)
+  time(1000)
+  step(small)
+  check(small._newerTheme == nil, "one that never finds room is given up after ten seconds")
+  _G.rfsuite.newerThemes = {}
   local first, second = other(), other()
   Notice.make(first)
   Notice.make(second)
@@ -1000,7 +1034,7 @@ if selfTest then
     { "settings", "nothing stored", FORM, 'function(value) if type(value) == "string" then form.values[pref] = value end end,\n          opts)', "function() end,\n          opts)" },
     { "settings", "every key held", OPTIONS, '~= "theme"', '~= "nothing"' },
     { "picture", "a stop taken for a picture without a size", DERIVED, "if not ok and isStop and isStop(w) then error(w, 0) end", "" },
-    { "fit", "told twice", NOTICE, " or not newer.till and _G.rfsuite.newerThemes[newer.path] == true", "" },
+    { "fit", "told twice", NOTICE, " or not newer.shown and _G.rfsuite.newerThemes[newer.path] == true", "" },
     { "fit", "seen with the arm state unknown", NOTICE, "and (not newer or state.armedTaken == true)", "" },
     { "log", "a text that raises", API, 'if type(text) ~= "string" then text', 'if false then text' },
     { "settings", "the levels of no settings", OPTIONS, "ThemeApi.choices(at.preferences or _G.rfsuite.preferences)", "ThemeApi.choices(nil)" },
@@ -1035,7 +1069,9 @@ if selfTest then
     { "zone", "built once more for its key", RUNTIME, "if entry.pages ~= nil then self._zoneViewKey = self._zoneViews.key(self, entry) end", "" },
     { "held", "the menu's key without the held writes", "widgets/dashboard/fullscreen_menu.lua", '(state.writesHeld == true and "h" or "")', '""' },
     { "newer", "every theme taken for a newer one", API, "contract > CONTRACT", "contract > 0" },
-    { "newer", "told at each load", NOTICE, "  tile.nodes = nodes\n  if newer then _G.rfsuite.newerThemes[newer.path] = true end\n", "  tile.nodes = nodes\n" },
+    { "newer", "told at each load", NOTICE, "    _G.rfsuite.newerThemes[newer.path] = true\n", "" },
+    { "fit", "its time gone before it is drawn", NOTICE, "    if not newer.shown then newer.shown, newer.till = true, getTime() + COUNT_SHOWN_TICKS end\n", "    newer.shown = true\n" },
+    { "fit", "its time anew with each build", NOTICE, "    if not newer.shown then newer.shown, newer.till", "    if true then newer.shown, newer.till" },
     { "fit", "whatever the arm state is", NOTICE, "state.armedTaken == true and state.armed ~= true and newer or nil", "newer" },
     { "newer", "without an end", NOTICE, "if newer.till and getTime() >= newer.till or", "if false or" },
     { "newer", "no line in the log", NOTICE, 'log("info", "%s is written', 'log("debug", "%s is written' },

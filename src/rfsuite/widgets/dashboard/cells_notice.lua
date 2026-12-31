@@ -75,7 +75,7 @@ local function due(widget)
   if state.cellsUnclear then return UNCLEAR end
   if state.cellsCounted or newer == nil then return state.cellsCounted end
   -- Over, or shown by another dashboard before this one came to it.
-  if newer.till and getTime() >= newer.till or not newer.till and _G.rfsuite.newerThemes[newer.path] == true then
+  if newer.till and getTime() >= newer.till or not newer.shown and _G.rfsuite.newerThemes[newer.path] == true then
     widget._newerTheme = nil
     return nil
   end
@@ -196,7 +196,11 @@ function M.make(widget)
   end
   lvgl.build(nodes)
   tile.nodes = nodes
-  if newer then _G.rfsuite.newerThemes[newer.path] = true end
+  if newer then
+    -- Its time runs from here. Until now it was that of a word without room, which ends as well.
+    if not newer.shown then newer.shown, newer.till = true, getTime() + COUNT_SHOWN_TICKS end
+    _G.rfsuite.newerThemes[newer.path] = true
+  end
   if cut then
     cut.told = true
     log("info", "the pilot is told of the save that arming cut, page=%s stored=%s sent=%s",
