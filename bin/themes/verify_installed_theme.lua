@@ -315,8 +315,7 @@ local function dashboardChecks()
   end
 
   -- A file that is stopped is asked for again, three times in all and each time in a call of its own, before the place goes back.
-  -- Its init.lua is not, as full screen reads that as well.
-  for file, tries in pairs({ ["ground.lua"] = { [2] = true, [3] = false }, ["init.lua"] = { [1] = false } }) do
+  for file, tries in pairs({ ["ground.lua"] = { [2] = true, [3] = false }, ["init.lua"] = { [2] = true, [3] = false } }) do
     for stops, stays in pairs(tries) do
       newWorld(true, with({ ["urban/" .. file] = "_G.ran = _G.ran + 1 if _G.ran <= " .. stops .. ' then error("CPU limit", 0) end ' .. INSTALLED["urban/" .. file] }))
       _G.rfsuite.isCpuLimitError = function(err) return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil end
@@ -565,13 +564,13 @@ if selfTest then
     { "dashboard", "the settings of the path the files have", RUNTIME, 'utils.themePath("canonical", selectedTheme)', "selectedTheme" },
     { "dashboard", "a theme that does not load leaves Default", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if false then" },
     { "dashboard", "the place given back at the first stop", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace then" },
-    { "dashboard", "an init.lua asked for again", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace and not (again and (utils.themeStopped or not initTable)) then" },
+    { "dashboard", "an init.lua given up at its first stop", RUNTIME, "utils.themeStopped = stopped", "utils.themeStopped = nil" },
     { "dashboard", "the place given back for the choice and not for the files", API, "  _G.rfsuite.themeFiles[system] = system\n", "" },
     { "dashboard", "the place given back for the files first", API, "  _G.rfsuite.themeFiles[path] = system\n  _G.rfsuite.themeFiles[system] = system\n", "  _G.rfsuite.themeFiles[system] = system\n  _G.rfsuite.themeFiles[path] = system\n" },
-    { "dashboard", "a scene built while the place goes back", RUNTIME, "if staged and (switching or utils.themeGivenUp) then", "if staged and switching then" },
+    { "dashboard", "a scene built while the place goes back", RUNTIME, "if again or staged and (switching or utils.themeGivenUp) then", "if again or staged and switching then" },
     { "dashboard", "its init.lua read again in full screen", RUNTIME, "if utils.themeGivenUp then self.themePath = nil end", "" },
     { "dashboard", "the installed Default taken for the shipped one", RUNTIME, "if utils.themeGivenUp then self.themePath = nil end", 'if utils.themeGivenUp then self.themePath = "system/default" end' },
-    { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not inPlace then", "if true then" },
+    { "dashboard", "another file run behind a manifest that failed", RUNTIME, "if initTable or not (inPlace or stopped) then", "if true then" },
     { "dashboard", "noted as asked ahead of the asking", RUNTIME, "    for _, from in ipairs({ dashboard, modelDashboard }) do", "    utils.askedFor, utils.askedForModel = dashboard, modelDashboard\n    for _, from in ipairs({ dashboard, modelDashboard }) do" },
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, 'if path then utils.themePath("files", path) end', "" },
     { "dashboard", "asked for once and not for new settings", RUNTIME, "(utils.askedFor ~= dashboard or utils.askedForModel ~= modelDashboard)", "utils.askedFor == nil" },
