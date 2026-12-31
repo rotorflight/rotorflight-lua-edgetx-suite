@@ -3707,6 +3707,15 @@ return {
         rescue_climb = "Steigen",
         rescue_hover = "Schweben",
         rescue_exit = "Ende",
+        flight_mode = "Flugmodus",
+        arming_block = "Arming gesperrt durch",
+        flight_mode_acro = "Acro",
+        flight_mode_angle = "Winkel",
+        flight_mode_horizon = "Horizont",
+        flight_mode_trainer = "Trainer",
+        arming_block_none = "Nichts",
+        flight_mode_unproven = "Acro oder nicht gesendet",
+        arming_block_unproven = "Nichts oder nicht gesendet",
         shared_fields = "Gemeinsame Felder",
         column_word = "Gepackt",
         column_sensor = "Eigener Sensor",
@@ -3714,7 +3723,7 @@ return {
         waiting = "Lese die Telemetriesensoren",
         no_sensors = "Kein Sensor: auf der Telemetrieseite des Modells Start Sensorsuche drücken. Beide brauchen MSP API 12.10 oder neuer.",
         no_words = "Weder System Status noch System Config wird empfangen. Beide brauchen MSP API 12.10 oder neuer.",
-        help_message = "Die gepackten Statussensoren des Flugcontrollers, entschlüsselt; zweimal pro Sekunde vom Sender gelesen.\nSystem Status: Empfang, Nicht aktuell, Nicht empfangen oder Kein Sensor im Modell.\nSystem Config: dasselbe für den Konfigurationssensor.\nSensor: der gelesene Sensor. Rohwert: das Wort, wie es ankam.\nGemeinsame Felder: jeder Wert gepackt und vom eigenen Sensor (ARM, Gov, PID#, RTE#, BAT#); Abweichung zeigt (abweichend)."
+        help_message = "Die gepackten Statussensoren des Flugcontrollers, entschlüsselt; zweimal pro Sekunde vom Sender gelesen.\nSystem Status: Empfang, Nicht aktuell, Nicht empfangen oder Kein Sensor im Modell.\nSystem Config: dasselbe für den Konfigurationssensor.\nSensor: der gelesene Sensor. Rohwert: das Wort, wie es ankam.\nFlugmodus: der aktive Modus; Rescue und Failsafe gehen vor.\nArming gesperrt durch: der wichtigste Grund gegen das Arming; es kann mehr geben. Bei \"oder nicht gesendet\" sendet die Firmware ihn vielleicht noch nicht.\nGemeinsame Felder: jeder Wert gepackt und vom eigenen Sensor (ARM, Gov, PID#, RTE#, BAT#); Abweichung zeigt (abweichend)."
       },
       diagnostics_fblstatus = {
         date = "Datum",

@@ -1,0 +1,7 @@
+{
+  "id": "diagnostics-system-status-fields",
+  "name": "System Status shows the flight mode and what blocks arming",
+  "commands": [
+    "lua5.3 bin/diagnostics/verify_system_status_fields.lua"
+  ]
+}
