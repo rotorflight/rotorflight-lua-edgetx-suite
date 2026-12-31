@@ -26,6 +26,7 @@ local GROUPS = {
 			{ labelKey = "full_headspeed", field = "governor_headspeed", reqMode = 3 },
 			{ labelKey = "min_throttle", field = "governor_min_throttle", reqMode = 1 },
 			{ labelKey = "max_throttle", field = "governor_max_throttle", reqMode = 1 },
+			{ labelKey = "fallback_drop", field = "governor_fallback_drop", reqMode = 3 },
 			{ labelKey = "gain", field = "governor_gain", reqMode = 3 }
 		}
 	},
@@ -58,6 +59,12 @@ local GROUPS = {
 	}
 }
 
+-- The flags of the profile this page switches (firmware pg/governor.h, govFlags_e). The other bits go back as they were read.
+local FLAG_FALLBACK_PRECOMP, FLAG_VOLTAGE_COMP, FLAG_PID_SPOOLUP, FLAG_DYN_MIN_THROTTLE = 1 << 2, 1 << 3, 1 << 4, 1 << 6
+local SWITCH_BITS = FLAG_FALLBACK_PRECOMP | FLAG_VOLTAGE_COMP | FLAG_PID_SPOOLUP | FLAG_DYN_MIN_THROTTLE
+local MODE_ELECTRIC = 3
+local VOLTAGE_SOURCE_ADC = 1
+
 local function newRuntime()
 	return { fieldSetters = {} }
 end
@@ -78,6 +85,9 @@ local function getFieldLimit(key)
 	-- The firmware's range for both limits (cli/settings.c gov_min_throttle / gov_max_throttle)
 	if key == "governor_min_throttle" or key == "governor_max_throttle" then
 		return { min = 10, max = 100, step = 1 }
+	end
+	if key == "governor_fallback_drop" then
+		return { min = 0, max = 50, step = 1 }
 	end
 	return { min = 0, max = 255, step = 1 }
 end
@@ -197,6 +207,8 @@ RECORD = {
 	end,
 	show = function(ui, record)
 		ui.flags = decodeGovernorFlags(record.governor_flags or 0)
+		-- A record that ends before the fallback drop and the flags has neither: no row, and nothing to write back.
+		ui.config.governor_flags = record.governor_flags and record.governor_flags & SWITCH_BITS
 		for i = 1, #GROUPS do
 			local rows = GROUPS[i].rows
 			for j = 1, #rows do
@@ -205,7 +217,7 @@ RECORD = {
 				local val = record[field]
 				if val == nil and alt then val = record[alt] end
 				local limits = getFieldLimit(field)
-				ui.config[field] = clampInt(val, limits.min, limits.max, 0)
+				ui.config[field] = val and clampInt(val, limits.min, limits.max, 0)
 				if alt then ui.config[alt] = ui.config[field] end
 			end
 		end
@@ -238,9 +250,17 @@ local function mergeFields(data)
 		for _, row in ipairs(group.rows) do
 			local field, alt = row.field, row.altField
 			local limits = getFieldLimit(field)
-			data[field] = clampInt(ui.config[field], limits.min, limits.max, 0)
-			if alt then data[alt] = data[field] end
+			local value = ui.config[field]
+			-- A fallback drop beyond the page's range is shown at its end, and goes back as it was read while it is not changed.
+			local asRead = field == "governor_fallback_drop" and value and value == clampInt(data[field], limits.min, limits.max, 0)
+			if value and not asRead then
+				data[field] = clampInt(value, limits.min, limits.max, 0)
+				if alt then data[alt] = data[field] end
+			end
 		end
+	end
+	if ui.config.governor_flags then
+		data.governor_flags = data.governor_flags & ~SWITCH_BITS | ui.config.governor_flags
 	end
 end
 
@@ -319,6 +339,7 @@ local function getGovRowTitle(i18n, key)
 	if key == "full_headspeed" then return pageText(i18n, "full_headspeed") end
 	if key == "min_throttle" then return pageText(i18n, "min_throttle") end
 	if key == "max_throttle" then return pageText(i18n, "max_throttle") end
+	if key == "fallback_drop" then return pageText(i18n, "fallback_drop") end
 	if key == "gain" then return pageText(i18n, "gain") end
 	if key == "p" then return pageText(i18n, "p") end
 	if key == "i" then return pageText(i18n, "i") end
@@ -412,6 +433,47 @@ local function appendHorizontalFields(children, x, y, w, labelText, rows, i18n)
 	}
 
 	return rowH + 1
+end
+
+-- The firmware compensates the voltage only with the ADC as its source. The source is known from the connect; unknown, nothing
+-- is said about it.
+local function voltageCompLabel(i18n)
+	local session = getSession()
+	local battery = session and session.battery_config
+	local source = battery and battery.voltageMeterSource
+	if source == nil or source == VOLTAGE_SOURCE_ADC then return pageText(i18n, "voltage_comp") end
+	return pageText(i18n, "voltage_comp_adc")
+end
+
+local function appendSwitches(children, x, y, w, govMode, ctx)
+	local i18n, cursorY = ctx.i18n, y
+	children[#children + 1] = {
+		type = "label",
+		x = x,
+		y = cursorY + 6,
+		w = w,
+		text = pageText(i18n, "behaviour"),
+		color = Palette.headingText,
+		font = SMLSIZE
+	}
+	cursorY = cursorY + 28
+	local function append(bit, label, opts)
+		cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w, label,
+			function() return (ui.config.governor_flags or 0) & bit ~= 0 end,
+			Reader.setter(ui, RECORD, function(on)
+				-- Marked first: a stop between the two must not leave a change on screen that counts as saved.
+				markDirty()
+				ui.config.governor_flags = on and ui.config.governor_flags | bit or ui.config.governor_flags & ~bit
+				log("governor flag mask " .. bit .. (on and " on" or " off"), "trace")
+			end), { helpText = opts.helpText, helpTitle = label, onHelp = ctx.openHelp })
+	end
+	append(FLAG_FALLBACK_PRECOMP, pageText(i18n, "fallback_precomp"), { helpText = pageText(i18n, "help_fallback_precomp") })
+	append(FLAG_PID_SPOOLUP, pageText(i18n, "governed_spoolup"), { helpText = pageText(i18n, "help_governed_spoolup") })
+	if govMode == MODE_ELECTRIC then
+		append(FLAG_VOLTAGE_COMP, voltageCompLabel(i18n), { helpText = pageText(i18n, "help_voltage_comp") })
+		append(FLAG_DYN_MIN_THROTTLE, pageText(i18n, "dyn_min_throttle"), { helpText = pageText(i18n, "help_dyn_min_throttle") })
+	end
+	return cursorY - y
 end
 
 function M.getHeaderActions()
@@ -554,7 +616,7 @@ function M.build(ctx)
 							isFlagActive = val
 						end
 
-						if isModeActive then
+						if isModeActive and ui.config[row.field] then
 							local isActive = isFlagActive
 							local limits = getFieldLimit(row.field)
 							
@@ -578,6 +640,9 @@ function M.build(ctx)
 				end
 				cursorY = cursorY + 4
 			end
+		end
+		if govMode >= MODE_ELECTRIC and ui.config.governor_flags then
+			cursorY = cursorY + appendSwitches(children, x, cursorY, w, govMode, ctx)
 		end
 	end
 
