@@ -4750,9 +4750,11 @@ readTelemetry = function(state, audioState)
   -- 2RSS, and those carry an RSSI in dBm rather than a quality in percent, which is a
   -- difference a consumer of `lq` cannot see in the number alone.
   setField("lqSource", Sensors.active_paths and Sensors.active_paths.link)
-  setField("profile", roundInt(getSensor("pid_profile") or state.profile, state.profile))
-  setField("rateProfile", roundInt(getSensor("rate_profile") or state.rateProfile, state.rateProfile))
-  setField("batteryProfile", roundInt(getSensor("battery_profile") or state.batteryProfile, state.batteryProfile))
+  -- One look at the word the three stand in; the PID profile the flight record may have offered would not save it.
+  local pid, rate, battery = Sensors.getProfiles()
+  setField("profile", roundInt(pid or state.profile, state.profile))
+  setField("rateProfile", roundInt(rate or state.rateProfile, state.rateProfile))
+  setField("batteryProfile", roundInt(battery or state.batteryProfile, state.batteryProfile))
   -- Read once for both fields that carry it -- `armFlags` here, which the announcements speak, and
   -- `armed` further down -- so a reading armFlagsRefused leaves untaken is untaken for both.
   local armState = getSensor("armflags")
