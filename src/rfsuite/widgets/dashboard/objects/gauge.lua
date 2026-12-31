@@ -1,18 +1,6 @@
 local Wrapper = {}
 
-local function requireModule(path)
-  if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-    return _G.rfsuite.require(path)
-  end
-  local fullPath = string.sub(path, 1, 1) == "/" and path or (_G.rfsuite.paths.core .. "/" .. path)
-  local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local chunk = loadScript(fullPath, mode)
-  if chunk then
-    local ok, mod = pcall(chunk)
-    if ok and type(mod) == "table" then return mod end
-  end
-  return nil
-end
+local requireModule = _G.rfsuite.require
 
 local function getUtils()
   return requireModule("widgets/dashboard/objects/common.lua")

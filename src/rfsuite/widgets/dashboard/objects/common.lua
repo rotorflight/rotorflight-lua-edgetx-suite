@@ -62,26 +62,8 @@ local function getLocaleModule()
     return localeModule
   end
 
-  if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-    local mod = _G.rfsuite.require("lib/system_locale.lua")
-    if mod and type(mod) == "table" then
-      localeModule = mod
-      return localeModule
-    end
-  end
-
-  local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/system_locale.lua", mode)
-  if chunk then
-    local ok, mod = pcall(chunk)
-    if ok and type(mod) == "table" then
-      localeModule = mod
-      if type(_G) == "table" then
-        _G.__rfsuite_system_locale_module = mod
-      end
-    end
-  end
-
+  local mod = _G.rfsuite.require("lib/system_locale.lua")
+  if type(mod) == "table" then localeModule = mod end
   return localeModule
 end
 
@@ -126,22 +108,8 @@ local function getI18nContext()
   end
 
   if not i18nModule then
-    if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-      local mod = _G.rfsuite.require("i18n/init.lua")
-      if mod and type(mod) == "table" and type(mod.new) == "function" then
-        i18nModule = mod
-      end
-    end
-    if not i18nModule then
-      local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-      local chunk = loadScript(_G.rfsuite.paths.core .. "/i18n/init.lua", mode)
-      if chunk then
-        local ok, mod = pcall(chunk)
-        if ok and type(mod) == "table" and type(mod.new) == "function" then
-          i18nModule = mod
-        end
-      end
-    end
+    local mod = _G.rfsuite.require("i18n/init.lua")
+    if type(mod) == "table" and type(mod.new) == "function" then i18nModule = mod end
   end
 
   if i18nModule and type(i18nModule.new) == "function" then
@@ -229,21 +197,11 @@ function Utils.toNumber(value, fallback)
   return fallback
 end
 
--- A core module, through the loader if there is one and off the card if there is not. Lifted
--- out of mapTelemetrySource unchanged, because the link sources below need the sensor module
--- on a pass that never reaches the sensor fall-through at the end of it.
+-- A core module, or nil. Lifted out of mapTelemetrySource, because the link sources below need the
+-- sensor module on a pass that never reaches the sensor fall-through at the end of it.
 local function loadCoreModule(path)
-  if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-    local mod = _G.rfsuite.require(path)
-    if mod and type(mod) == "table" then return mod end
-  end
-  local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/" .. path, mode)
-  if chunk then
-    local ok, mod = pcall(chunk)
-    if ok and type(mod) == "table" then return mod end
-  end
-  return nil
+  local mod = _G.rfsuite.require(path)
+  return type(mod) == "table" and mod or nil
 end
 
 local function getGovernorModule()
@@ -399,18 +357,7 @@ local function resolveEscStatus(state, sensors)
   if type(sensors) ~= "table" or type(sensors.getValue) ~= "function" then return nil end
 
   if escStatusModule == nil and not escStatusModuleMissing then
-    if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-      local mod = _G.rfsuite.require("lib/esc_status.lua")
-      if type(mod) == "table" then escStatusModule = mod end
-    end
-    if escStatusModule == nil then
-      local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-      local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/esc_status.lua", mode)
-      if chunk then
-        local ok, mod = pcall(chunk)
-        if ok and type(mod) == "table" then escStatusModule = mod end
-      end
-    end
+    escStatusModule = loadCoreModule("lib/esc_status.lua")
     if escStatusModule == nil then escStatusModuleMissing = true end
   end
   if escStatusModule == nil or type(escStatusModule.decode) ~= "function" then return nil end
