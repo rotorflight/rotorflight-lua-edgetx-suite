@@ -542,7 +542,11 @@ for _, case in ipairs({ "nothing", "off screen", "in a stopped pass", "two frame
     Stubs.pushFrame(0x88, status and { 0xEA, 0xC8, id, 0x12, 0x30, 0, 0, 0, armed } or { 0xEA, 0xC8, id, 0x12, 0x02, armed })
   end
   if case == "nothing" then
-    offScreen(40)
+    -- The decoder goes on taking in what a disarmed model sends.
+    for n = 1, 8 do
+      frame(n, 0, n % 2 == 0)
+      offScreen(5)
+    end
   elseif case == "off screen" then
     Stubs.sensors["ARM"] = 1
     offScreen(20)
@@ -592,11 +596,38 @@ for _, case in ipairs({ "nothing", "off screen", "in a stopped pass", "two frame
   check(Msp.getState().lastArmed ~= true and widget.state.armed ~= true and Host.garbagePending(),
     "armed between two shares (" .. case .. "): disarmed again, and the tool still waits")
   if case == "nothing" then
-    check(steps > before, "control: passes off screen without an arming, and the steps go on", steps - before)
+    check(steps > before, "control: passes off screen with frames of a disarmed model, and the steps go on", steps - before)
   else
     check(seen, "armed between two shares (" .. case .. "): it was told so")
     check(steps == before and _G.rfsuite.returnTool == nil, "armed between two shares (" .. case .. "): no step behind it, it is over",
       steps - before)
+  end
+  Stubs.releaseCard()
+end
+
+-- Armed as the tool closes, and disarmed before the dashboard's next pass: nothing behind the close reads it as armed.
+for _, armed in ipairs({ 0, 1 }) do
+  connectedOn("system/default")
+  realCollect("collect")
+  realCollect("stop")
+  watchCollector()
+  Host = assert(_G.rfsuite.require("widgets/dashboard/tool_host.lua"))
+  assert(_G.rfsuite.require("widgets/dashboard/views.lua")).navigate(widget, "openTool")
+  pass(12)
+  assert(widget._toolHost ~= nil and widget._toolHost.phase == "run", "the tool is not up")
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  Stubs.sensors["ARM"] = armed
+  Stubs.tick()
+  Msp.tick()
+  assert((Msp.getState().lastArmed == true) == (armed == 1), "the arming is not read as meant")
+  steps = 0
+  Host.abandon(widget, "closed by the check")
+  Stubs.sensors["ARM"] = 0
+  pass(60)
+  if armed == 1 then
+    check(steps == 0 and _G.rfsuite.returnTool == nil, "armed as the tool closes: no step, also once it is disarmed", steps)
+  else
+    check(steps > 0, "control: disarmed as the tool closes, and the steps come", steps)
   end
   Stubs.releaseCard()
 end
