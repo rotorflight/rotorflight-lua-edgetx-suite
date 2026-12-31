@@ -1052,9 +1052,9 @@ do
     end
   end
   local widget = w.widget
-  -- The hand-over itself, stopped at each instruction: the page that stands has its 0 and its readings again. Behind work that raised
-  -- as well, but for a stop on the very instructions that give them back, which takes two faults in one call.
-  local asNext, lost, stops = upvalue(widget.refresh, "utils").asNext, nil, 0
+  -- The hand-over itself, stopped at each instruction: the page that stands has its 0 and its readings again, behind work that raises
+  -- as well.
+  local asNext = upvalue(widget.refresh, "utils").asNext
   local function handOver(at, work)
     local own, n, through = {}, 0, false
     widget.state.unreadIsZero, widget.state.derived, widget._zeroPage = true, own, { next = {} }
@@ -1064,15 +1064,19 @@ do
     end)
     return widget.state.unreadIsZero == true and widget.state.derived == own, through and n < at
   end
-  for at = 1, 400 do
-    local kept, ended = handOver(at, function() return true end)
-    if not kept then lost = lost or at end
-    if ended then break end
-    stops = stops + 1
+  for name, work in pairs({ ["work that ends"] = function() return true end, ["work that raises"] = function() error("raised") end }) do
+    local lost, stops = nil, 0
+    for at = 1, 400 do
+      local kept, ended = handOver(at, work)
+      if not kept then lost = lost or at end
+      if ended then break end
+      stops = stops + 1
+    end
+    expect(stops > 20 and stops < 400, "control: the hand-over is stopped at its instructions, " .. name, stops)
+    expect(lost == nil, "outside: stopped anywhere, the page that stands has its 0 again, " .. name, lost and "lost at " .. lost)
   end
-  expect(stops > 20, "control: the hand-over is stopped at its instructions", stops)
-  expect(lost == nil, "outside: stopped anywhere, the page that stands has its 0 again", lost and "lost at " .. lost)
-  expect((handOver(0, function() error("raised") end)), "outside: and behind work that raised")
+  local _, told = pcall(asNext, widget, function() error("raised", 0) end)
+  expect(told == "raised", "outside: and what was raised is told", told)
   widget.state.unreadIsZero, widget._zeroPage = nil, nil
   local places = { clear = upvalue(widget.refresh, "utils").clear, releaseStandby = upvalue(widget.refresh, "releaseStandby") }
   for name, fn in pairs(places) do

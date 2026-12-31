@@ -5093,7 +5093,7 @@ end
 --- Runs `fn(self, ...)`, which calls code of the next theme: the second half of its load, its key, the conditions, keys and sources of
 --- its views, and each step of a job. While the page that gives way still stands, `fn` reads nil already and finds the readings made
 --- for the next theme (`next`, from finishThemeLoad and each read behind it); behind it that page has its 0 and its own again.
---- Twice, as `fn` can be stopped anywhere, and so can what follows it.
+--- Twice, as `fn` can be stopped anywhere or raise, and so can what follows it be stopped.
 function utils.asNext(self, fn, ...)
   local page = self._zeroPage
   if not page then return fn(self, ...) end
@@ -5102,9 +5102,10 @@ function utils.asNext(self, fn, ...)
   local function back() if self._zeroPage then state.unreadIsZero, state.derived = true, derived end end
   local ok, answer, second = pcall(function(...)
     state.unreadIsZero, state.derived = nil, page.next
-    local first, also = fn(self, ...)
-    page.next = state.derived
+    local ended, first, also = pcall(fn, self, ...)
+    if ended then page.next = state.derived end
     back()
+    if not ended then error(first, 0) end
     return first, also
   end, ...)
   back()
