@@ -365,7 +365,8 @@ too, the theme before stays on the screen until the next change. Where no theme 
 asked for until one does. Stopped while the readings are collected, that half runs again, and after the
 third time the scene is built without them. A user theme's phase module that is stopped in its first load, or in
 the load after a change of theme, is asked for again on the widget's next ticks, three times in a row at most and without a
-pause; after that the Default theme stands in its place until the next load. It does so at once for a module that is stopped
+pause; after that the Default theme stands in its place until the next load, or the shipped theme where an installed one has
+taken its place (see [above](#where-a-theme-lives)). It does so at once for a module that is stopped
 in a change of phase, for one with a fault, and where a stopped `init.lua` leaves the theme without a module: a fault in a theme is not tried again. A `boxes` or `sources` function of a user theme that is stopped leaves its
 readings out until then. `bin/dashboard/verify_theme_load_stopped.lua` stops
 both halves at many points.
@@ -1017,7 +1018,7 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.scheme` | The colour scheme chosen on *Settings* → *General* → *Appearance*, `"light"` or `"dark"`, for a theme that has colours for both. Nothing makes a theme follow it. |
 | `state.fuelLevels` | When the battery turns yellow and red, in percent of `state.fuel`, as chosen on *Settings* → *Dashboard* → *Theme*: `state.fuelLevels.low` is yellow at and below, `state.fuelLevels.critical` red. Both are whole numbers from 0 to 100, `critical` is not above `low`, and they are there with nothing chosen, 30 and 15. The suite's own percentage arcs take them for the battery. A theme with levels of its own puts them over these where the pilot has set them. Read only. |
 | `state.lqSource` | The name of the sensor `state.lq` was read from last, `nil` until one has answered. On `"1RSS"` and `"2RSS"` the figure is a signal strength in dBm, on the others a link quality in percent. |
-| `state.rss1`, `state.rss2` | Since version 2. The signal strength at the receiver's first and second antenna in dBm, whichever of its names the sensor has (`1RSS`, `RSS1`, `rssi1`); not read until a sensor gives it, and never for a second antenna where there is none. Read for every theme, so there is no need to name `1RSS` and `2RSS` in `sources` for it. |
+| `state.rss1`, `state.rss2` | Since version 2. The signal strength at the receiver's first and second antenna in dBm, whichever of its names the sensor has (`1RSS`, `RSS1`, `rssi1`); not read until a sensor gives it. A receiver with one antenna can send 0 for the second. Read for every theme, so there is no need to name `1RSS` and `2RSS` in `sources` for it. |
 | `state.linkRfMode`, `state.linkGeneration` | The air-rate number the receiver reports (`RFMD`) and the ExpressLRS generation it has to be read by: 3, 4, or 0 for anything else. The first is read only while the theme names `link_packet_rate` or `link_floor`; the second is `nil` until that is known. |
 | `state.profile`, `state.rateProfile` | The numbers of the active PID profile and of the active rate profile as last read, `nil` until then. |
 | `state.batteryProfile` | The number of the battery profile as last read, `nil` until then. The profiles are 1 to 6. |
