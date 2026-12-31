@@ -238,7 +238,7 @@ flight. After the flight, twelve numbers: flight time, highest power, capacity u
 time, highest current, fuel left, flight count, highest ESC temperature, voltage, highest head
 speed, highest altitude and lowest link quality.
 
-Before the flight the governor state is red while the model is not armed and during recovery. A
+Before the flight the governor state is red while the model reads as not armed and during recovery. A
 lost head speed signal is red there too, for the moment until the page in flight takes over, which
 has no governor state.
 
@@ -323,7 +323,7 @@ voltage per cell, the ESC temperature and the throttle. After the flight: flight
 used, fuel left, and the highest head speed, current, power, throttle and ESC temperature, the
 lowest voltage per cell, the lowest BEC voltage and the lowest link quality.
 
-The governor state is red while the model is not armed, during recovery, and in flight when the head
+The governor state is red while the model reads as not armed, during recovery, and in flight when the head
 speed signal is lost.
 
 @KSE4 takes the full screen like Default, and its settings open six pages: **Look** (the fuel
@@ -346,7 +346,7 @@ quality.
 The current ring runs up to the speed controller's current limit where the model has one on file
 (*Setup* → *Power* → *Preferences*, or read off an AM32, Scorpion or YGE controller).
 
-The governor state is red while the model is not armed, during recovery, and in flight when the head
+The governor state is red while the model reads as not armed, during recovery, and in flight when the head
 speed signal is lost.
 
 @KSE5 takes the full screen like Default, and its settings open six pages: **Look** (the full
@@ -371,7 +371,7 @@ current, altitude and power and the lowest link quality, beside the same column.
 runs up to the speed controller's current limit where the model has one on file, amber from 80 %
 and red from 95 % of it; without one it runs to 300 A.
 
-The governor state is red while the model is not armed, during recovery, and in flight when the head
+The governor state is red while the model reads as not armed, during recovery, and in flight when the head
 speed signal is lost.
 
 @Kevd takes the full screen like Default, and its settings open six pages: **Look** (its head

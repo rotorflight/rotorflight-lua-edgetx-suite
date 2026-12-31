@@ -16,6 +16,14 @@
 
 local M = {}
 
+-- A shared module, off the card where the module loader does not stand.
+local function shared(path)
+  local root = _G.rfsuite
+  if root.require then return root.require(path) end
+  return assert(loadScript(root.paths.core .. "/" .. path, root.loadMode or "bt"))()
+end
+local Armed, Governor = shared("lib/armed.lua"), shared("lib/governor.lua")
+
 M.C = {}
 
 -- Every fixed string the helpers and the views draw, as translation markers the packager resolves into each locale's build;
@@ -548,6 +556,8 @@ end
 local GOV_MODE_OFF = 0
 local GOV_MODE_LIMIT = 1
 
+M.governorReading = Governor.reading
+
 function M.governorText(state)
   -- The mode belongs in the memoised reading as much as the state does: a mode that arrives
   -- while the state has not moved would otherwise never reach the format path, and that is
@@ -558,7 +568,7 @@ function M.governorText(state)
   -- apart; both are shifted by one so that "absent" is 0 rather than a valid reading.
   return M.getter(function()
     local mode = num(state.governorMode)
-    local v = num(state.governor)
+    local v = M.governorReading(state)
     return (mode and (math.floor(mode + 0.5) + 1) or 0) * 1000
       + (v and (math.floor(v + 0.5) + 1) or 0)
   end, function(packed)
@@ -572,19 +582,41 @@ function M.governorText(state)
   end)
 end
 
--- The throttle cell: "**" without a link, "Safe" while disarmed, and the throttle only once the
--- model is armed. One number for the three cases, so the getter formats once per change: -2 no
--- link, -1 disarmed, else the rounded percentage.
+-- Whether the arm state is known, by the rule of lib/armed.lua: nothing may call the model disarmed, ready or safe while it
+-- is not. Ready needs the reasons against arming to have been read as well (`armDisableSeen`).
+function M.armKnown(state)
+  return state.rfConnected == true and Armed.isKnown(state)
+end
+
+function M.readyKnown(state)
+  return M.armKnown(state) and state.armDisableSeen == true
+end
+
+-- The arm state in a word: "No FC connected" while no flight controller answers and a dash until the state was read, since
+-- "Disarmed" would be a claim. An armed model stays "Armed" while a reading is refused.
+function M.armedText(state)
+  return function()
+    if state.rfConnected ~= true then return M.T.no_fc end
+    if state.armed then return M.T.armed end
+    if not Armed.isKnown(state) then return "-" end
+    return M.T.disarmed
+  end
+end
+
+-- The throttle cell: "**" without a link, "Safe" while disarmed, a dash while that is not known, and the throttle only once
+-- the model is armed. One number for the four cases, so the getter formats once per change: -3 not known, -2 no link,
+-- -1 disarmed, else the rounded percentage.
 function M.throttleText(state)
   return M.getter(function()
     if state.rfConnected ~= true then return -2 end
-    if state.armed ~= true then return -1 end
+    if state.armed ~= true then return Armed.isKnown(state) and -1 or -3 end
     local v = num(state.throttlePercent)
     if v == nil then return nil end
     return math.floor(v + 0.5)
   end, function(v)
     if v == -2 then return M.T.throttle_unknown end
     if v == -1 then return M.T.throttle_safe end
+    if v == -3 then return "-" end
     if v == nil then return "--" end
     return string.format("%d%%", v)
   end)
@@ -641,12 +673,13 @@ function M.armColors(state)
   return M.C.warn, M.C.label
 end
 
--- "No FC connected" is muted, in the placeholder colour: it is not an arm state.
+-- "No FC connected" and the dash of a state that was not read are muted, in the placeholder colour: neither is an arm state.
 function M.armedColor(state)
   return function()
     if state.rfConnected ~= true then return M.C.disabled end
     local armedCol, disarmedCol = M.armColors(state)
     if state.armed then return armedCol end
+    if not Armed.isKnown(state) then return M.C.disabled end
     return disarmedCol
   end
 end

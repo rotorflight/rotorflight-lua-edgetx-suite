@@ -51,7 +51,8 @@ translations, like every other theme's, so it speaks the language of the package
 
 The **status line** says, worst news first: the main pack lost while the flight controller still
 answers, the arming-disable reasons while disarmed, the speed controller's live verdict where the
-controller reports one, and otherwise *No telemetry*, *Ready* or *Armed - OK*.
+controller reports one, and otherwise *No telemetry*, *Ready* or *Armed - OK*. Until the arm state was read, a dash
+stands in place of *Ready*, *Safe* and *Disarmed*; *Ready* waits for the reasons against arming as well.
 
 **After a flight** a statistics screen: the clock and the radio battery across the top, the model
 with its totals, and a table of the last flight — cell voltage, headspeed on PID profiles 1 to 3,

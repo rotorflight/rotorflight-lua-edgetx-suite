@@ -1,5 +1,7 @@
 local Render = {}
 
+local Armed, Governor = _G.rfsuite.require("lib/armed.lua"), _G.rfsuite.require("lib/governor.lua")
+
 -- The states' internal names, the same in every language: a theme's thresholds are matched against
 -- them (stateKey below). What the box shows for a state stands in STATE_TEXT.
 local GOVERNOR_LABELS = {
@@ -143,6 +145,8 @@ local function armFlagsToIsArmed(value)
 end
 
 local function resolveArmedState(state)
+  -- The flags can still be another model's while the arm state is not known.
+  if not Armed.isKnown(state) then return false end
   local fromArmFlags = armFlagsToIsArmed(state and state.armFlags)
   if fromArmFlags ~= nil then
     return fromArmFlags
@@ -155,6 +159,7 @@ local function governorText(state)
   if disableReason then
     return disableReason
   end
+  if not Armed.isKnown(state) then return "--" end
 
   local armed = resolveArmedState(state)
   if not armed then
@@ -170,17 +175,19 @@ local function governorText(state)
   if mode == GOV_MODE_LIMIT then
     return shown(state, TEXT_MODE_LIMIT)
   end
-  local raw = tonumber(state and state.governor)
+  local raw = Governor.reading(state)
   return shown(state, raw and STATE_TEXT[raw] or TEXT_UNKNOWN)
 end
 
 -- The internal name of the state governorText shows, reached by the same decisions in the same
--- order: DISARMED whenever the model is not armed, the mode's name in the two modes that keep no
+-- order: DISARMED whenever the model is not armed, UNKNOWN while the arm state was not read and no reason against arming
+-- (`reasons`) either, since a model that cannot be armed is not armed; the mode's name in the two modes that keep no
 -- state, else the state's own name. A theme's thresholds are matched against this name, which is
 -- the same in every language, so the colour depends neither on the words of the bundle the theme
 -- was built with nor on whether the box's text was translated at all. In the two modes the name
 -- is MODE_OFF or MODE_LIMIT, so the state sensor's constant 0 does not match a threshold on OFF.
-local function stateKey(state)
+local function stateKey(state, reasons)
+  if not reasons and not Armed.isKnown(state) then return "UNKNOWN" end
   if not resolveArmedState(state) then
     return "DISARMED"
   end
@@ -191,23 +198,23 @@ local function stateKey(state)
   if mode == GOV_MODE_LIMIT then
     return "MODE_LIMIT"
   end
-  local raw = tonumber(state and state.governor)
+  local raw = Governor.reading(state)
   return raw and GOVERNOR_LABELS[raw] or "UNKNOWN"
 end
 
 local function governorColor(state, box, utils, compiled)
   local armed = resolveArmedState(state)
-  local value = tonumber(state and state.governor)
+  local value = Governor.reading(state)
+  local reasons = armingDisableFlagsToText(state)
 
   if type(box and box.thresholds) == "table" and #box.thresholds > 0 and utils and type(utils.resolveThresholdColor) == "function" then
     -- The state's internal name first, then the text the box shows, which keeps a theme that
     -- lists the displayed words working. While the box shows the reasons arming is blocked, that
     -- text is what it shows, so there the text comes first, as it always has. The second try is
     -- only worked out when the first has matched nothing.
-    local reasons = armingDisableFlagsToText(state)
     local threshColor = utils.resolveThresholdColor(reasons or stateKey(state), box.thresholds, nil, false, box, state, nil, compiled)
     if threshColor == nil then
-      local second = reasons and stateKey(state) or governorText(state)
+      local second = reasons and stateKey(state, reasons) or governorText(state)
       threshColor = utils.resolveThresholdColor(second, box.thresholds, nil, false, box, state, nil, compiled)
     end
     if threshColor ~= nil then
@@ -236,6 +243,9 @@ local function governorColor(state, box, utils, compiled)
   if warningColor == background then warningColor = defaultText end
   if activeColor == background then activeColor = defaultText end
 
+  if not reasons and not Armed.isKnown(state) then
+    return defaultText
+  end
   if not armed then
     return warningColor
   end
@@ -314,6 +324,7 @@ function Render.render(nodes, rect, box, state, _, utils)
   local lastFlags = nil
   local lastArmFlags = nil
   local lastArmed = nil
+  local lastTaken = nil
   local lastGov = nil
   local lastMode = nil
   local cachedText = nil
@@ -363,17 +374,20 @@ function Render.render(nodes, rect, box, state, _, utils)
     local flags = state.armDisableFlags
     local armFlags = state.armFlags
     local armed = state.armed
-    local gov = state.governor
+    local gov = Governor.reading(state)
     local mode = state.governorMode
 
+    local taken = state and state.armedTaken
+
     if flags == lastFlags and armFlags == lastArmFlags and armed == lastArmed and gov == lastGov
-        and mode == lastMode and cachedText ~= nil then
+        and mode == lastMode and taken == lastTaken and cachedText ~= nil then
       return cachedText
     end
 
     lastFlags = flags
     lastArmFlags = armFlags
     lastArmed = armed
+    lastTaken = taken
     lastGov = gov
     lastMode = mode
 
@@ -393,6 +407,7 @@ function Render.render(nodes, rect, box, state, _, utils)
   local lastColorFlags = nil
   local lastColorArmFlags = nil
   local lastColorArmed = nil
+  local lastColorTaken = nil
   local lastColorGov = nil
   -- The mode belongs in this key as well as in the text one: where a box carries thresholds,
   -- governorColor matches them against the text, and the text now depends on the mode.
@@ -403,17 +418,21 @@ function Render.render(nodes, rect, box, state, _, utils)
     local flags = state.armDisableFlags
     local armFlags = state.armFlags
     local armed = state.armed
-    local gov = state.governor
+    local gov = Governor.reading(state)
     local mode = state.governorMode
 
+    local taken = state and state.armedTaken
+
     if flags == lastColorFlags and armFlags == lastColorArmFlags and armed == lastColorArmed
-        and gov == lastColorGov and mode == lastColorMode and cachedColor ~= nil then
+        and gov == lastColorGov and mode == lastColorMode and taken == lastColorTaken
+        and cachedColor ~= nil then
       return cachedColor
     end
 
     lastColorFlags = flags
     lastColorArmFlags = armFlags
     lastColorArmed = armed
+    lastColorTaken = taken
     lastColorGov = gov
     lastColorMode = mode
 

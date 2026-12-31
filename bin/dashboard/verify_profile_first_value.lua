@@ -1,4 +1,4 @@
--- The PID and rate profile announcements speak a switch, never the profile a board already has:
+-- The PID and rate profile and the governor announcements speak a switch, never what a board already has:
 --   lua5.3 bin/dashboard/verify_profile_first_value.lua
 --   lua5.3 bin/dashboard/verify_profile_first_value.lua --source-root <other-checkout>
 -- Drives the real dashboard readTelemetry, the real Home.run and the real lib/audio.lua against
@@ -225,8 +225,64 @@ cases[#cases + 1] = { name = "dashboard, reconnect, profile sensors late", run =
     "dashboard reconnect: control, a switch to rate 3 is announced once")
 end }
 
--- The tool: the real Home.run reads the sensors into its own state and runs the announcer.
-cases[#cases + 1] = { name = "tool home, profile sensors late", run = function()
+-- The governor's state: the first one read is where the governor stands, however late it comes and whatever the last
+-- connection's was, and the one behind it is spoken once.
+local GOVERNOR_ONLY = { governor_state = true, pid_profile = false, rate_profile = false }
+
+-- `step` passes until the state holds what the sensor sends, and a while longer.
+local function governorLate(label, state, step, first, second)
+  Stubs.sensors["Gov"] = first
+  for _ = 1, 60 do step(); if state.governor == first and state.governorSeen ~= false then break end end
+  for _ = 1, 6 do step() end
+  if not check(state.governor == first and state.governorSeen ~= false, label .. ": positive control, the state reached " .. first) then return end
+  check(count("gov/") == 0, label .. ": the first governor state is not announced (heard " .. count("gov/") .. ")")
+  played = {}
+  Stubs.sensors["Gov"] = second
+  for _ = 1, 60 do step(); if state.governor == second then break end end
+  for _ = 1, 6 do step() end
+  check(count("gov/") == 1, label .. ": the next one is announced once (heard " .. count("gov/") .. ")")
+  played = {}
+end
+
+cases[#cases + 1] = { name = "dashboard, governor sensor late, first connect and reconnect", run = function()
+  world()
+  local Runtime = assert(loadfile(root .. "/src/rfsuite/widgets/dashboard/runtime.lua"))()
+  local widget = Runtime.new({ x = 0, y = 0, w = 800, h = 480 }, {})
+  local read = assert(find(widget.refresh, "readTelemetry"), "real dashboard readTelemetry missing")
+  local Audio = loadAudio()
+  widget.preferences = widget.preferences or {}
+  widget.preferences.audio_events = quietEvents(GOVERNOR_ONLY)
+  local function step() seconds(0.6); read(widget.state, {}); Audio.process(widget) end
+  for _ = 1, 4 do step() end
+  check(widget.audioState.initialized == true, "dashboard governor: positive control, the announcer has run its first pass")
+  governorLate("dashboard governor", widget.state, step, 4, 5)
+  -- The connect edge as runtime.lua takes it, and a board whose sensor is silent at first.
+  local function connectAgain()
+    local state = widget.state
+    Stubs.sensors["Gov"], state.governorSeen, state.governorFirst, state.eventGovernor = nil, false, nil, nil
+    _G.rfsuite.require("lib/sensors.lua").reset()
+    Audio.resetConnectionState(widget.audioState)
+    for _ = 1, 4 do step() end
+  end
+  connectAgain()
+  governorLate("dashboard governor behind a reconnect", widget.state, step, 1, 4)
+  -- Once more, and the state moves before the announcer has looked at the first one.
+  connectAgain()
+  Stubs.sensors["Gov"] = 1
+  for _ = 1, 60 do
+    seconds(0.6); read(widget.state, widget.audioState)
+    if widget.state.governorSeen then break end
+    Audio.process(widget)
+  end
+  Stubs.sensors["Gov"] = 6
+  for _ = 1, 4 do seconds(0.6); read(widget.state, widget.audioState); Audio.process(widget) end
+  check(widget.state.governor == 6 and count("gov/lost") == 1 and count("gov/") == 1,
+    "dashboard governor: the state right behind the first is announced (heard " .. count("gov/") .. ")")
+end }
+
+-- The tool: the real Home.run reads the sensors into its own state and runs the announcer. Connected, its first pass of
+-- announcements done.
+local function toolHome(events)
   world(true)
   local Home = assert(loadfile(root .. "/src/rfsuite/ui/home.lua"))()
   Home.init({})
@@ -239,22 +295,46 @@ cases[#cases + 1] = { name = "tool home, profile sensors late", run = function()
   ms.lastConnected = true
   ms.lastArmed = false
   msp.isFblConnected = function() return true end
-  local events = assert(find(Home.run, "Events"), "home event runtime missing")
-  events.wakeup = function() end
+  assert(find(Home.run, "Events"), "home event runtime missing").wakeup = function() end
   _G.rfsuite.session.isConnected = true
   _G.rfsuite.preferences = _G.rfsuite.preferences or {}
-  _G.rfsuite.preferences.audio_events = quietEvents()
+  _G.rfsuite.preferences.audio_events = events
   state.preferences = state.preferences or {}
   state.preferences.audio_events = _G.rfsuite.preferences.audio_events
   state.initialLoad = false
   played = {}
   for _ = 1, 30 do Stubs.tick(); Home.run(0) end
-  local ts = state.telemetryState
-  check(ts.profile == nil and ts.rateProfile == nil, "tool home: no profile while the sensors have not answered")
   local audioState = assert(state.audioState, "home audio state missing")
-  if not check(audioState.initialized == true, "tool home: positive control, the announcer has run its first pass") then
-    return
+  check(audioState.initialized == true, "tool home: positive control, the announcer has run its first pass")
+  return Home, state.telemetryState, audioState
+end
+
+-- The announcer looks at every second reading, so the second state can be there before it has seen the first: its turn is
+-- moved on until it falls between the two.
+cases[#cases + 1] = { name = "tool home, the governor's state moves right behind the first reading", run = function()
+  for wait = 0, 3 do
+    local Home, ts, audioState = toolHome(quietEvents(GOVERNOR_ONLY))
+    local function ticks(n, done)
+      for _ = 1, n do Stubs.tick(); Home.run(0); if done and done() then break end end
+    end
+    audioState.nextProcessAt = audioState.nextProcessAt + wait / 10
+    Stubs.sensors["Gov"] = 4
+    ticks(600, function() return ts.governor == 4 end)
+    Stubs.sensors["Gov"] = 6
+    ticks(100)
+    check(ts.governor == 6 and count("gov/") == 1 and count("gov/lost") == 1,
+      "tool home governor, turn " .. wait .. " ticks later: the state behind the first is announced (heard " .. count("gov/") .. ")")
   end
+end }
+
+cases[#cases + 1] = { name = "tool home, governor sensor late", run = function()
+  local Home, ts = toolHome(quietEvents(GOVERNOR_ONLY))
+  governorLate("tool home governor", ts, function() for _ = 1, 10 do Stubs.tick(); Home.run(0) end end, 4, 5)
+end }
+
+cases[#cases + 1] = { name = "tool home, profile sensors late", run = function()
+  local Home, ts = toolHome(quietEvents())
+  check(ts.profile == nil and ts.rateProfile == nil, "tool home: no profile while the sensors have not answered")
   Stubs.sensors["PID#"], Stubs.sensors["RTE#"] = 2, 2
   for _ = 1, 600 do
     Stubs.tick(); Home.run(0)
@@ -327,7 +407,7 @@ end
 if type(Stubs.releaseCard) == "function" then Stubs.releaseCard() end
 
 if failures > 0 then
-  print(failures .. " profile-announcement check(s) failed")
+  print(failures .. " announcement check(s) failed")
   os.exit(1)
 end
-print(#cases .. " profile-announcement cases passed, each with its positive control")
+print(#cases .. " announcement cases passed, each with its positive control")

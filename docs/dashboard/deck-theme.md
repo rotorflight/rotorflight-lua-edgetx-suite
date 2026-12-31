@@ -41,7 +41,7 @@ come from the suite's translations, so it speaks the language of the package tha
     and battery profile under it. While the suite is waiting for a battery pick on this
     connection the battery profile's word is drawn in the warning colour.
   - *Arm state*: armed or disarmed in the colours chosen on the *Look* page, *No FC connected*
-    while no flight controller answers. It says *MAIN POWER LOST* in red while the main pack is
+    while no flight controller answers, and a dash until the arm state was read. It says *MAIN POWER LOST* in red while the main pack is
     lost and the flight controller still answers, and the speed controller's live verdict in its
     level's colour while the controller reports a warning or a fault.
   - *Governor*: the governor state, green while active, yellow spooling up, recovering or in
@@ -56,7 +56,7 @@ come from the suite's translations, so it speaks the language of the package tha
   belong to the positions: the first card takes about half the column, the middle one a single
   line, the third a third. A card too flat for everything drops its line under the figure first
   and then its caption. The big card has a side column with the most its reading reached this
-  flight and the throttle (*Safe* while disarmed).
+  flight and the throttle (*Safe* while disarmed, a dash while the arm state is not known).
 - **Value cards** — up to four columns under the big card, chosen on the *Value Cards* page: the
   reading's name with its unit in brackets, the figure, and under it the least and the most the
   flight reached (the flight in progress where it has a value, the last flight before that) --

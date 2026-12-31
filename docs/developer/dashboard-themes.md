@@ -620,22 +620,23 @@ So in those two modes the box shows the mode instead, `Gov. Off` and `Gov. Limit
 names the mode is set by. It reads `state.governorMode`, which the widget carries over from the
 `gov_mode` the connect chain reads once over MSP; until that has answered the field is `nil` and
 the box behaves as it always did. The earlier branches are unchanged and still come first: an
-arming-disabled reason, and the disarmed label while the model is not armed.
+arming-disabled reason, and the disarmed label while the model is not armed. Until the arm state was read
+(`state.armedTaken`) the box shows `--`, unless a reason was read.
 
 A box's `thresholds` are matched against the internal name of what the box shows first, and
-against the text it shows second: `DISARMED` while the model is not armed, the state's name
+against the text it shows second: `UNKNOWN` until the arm state or a reason against arming was read (and while armed in a mode with states, until the governor's was), `DISARMED` while the model is not armed, the state's name
 (`OFF`, `IDLE`, `SPOOLUP`, `RECOVERY`, `ACTIVE`, `THROFF`, `LOSTHS`, `AUTOROT`, `BAILOUT`,
 `DISABLED`, `UNKNOWN`), or the mode's. The name is the same in every language and whether or not
 the text was translated, so a theme, shipped or not, writes its thresholds on these names rather
 than as `@i18n(...)@` markers: a marker becomes the build's word, which the text matches only
 where it is translated in that build. The one exception is the list of reasons arming is
 blocked: while the box shows it, that text is tried first and the internal name second
-(`DISARMED` while the model is not armed), so a threshold on a reason's words wins over one on
+(`DISARMED`, also before the arm state was read), so a threshold on a reason's words wins over one on
 the state.
 
-What no threshold names takes one of the box's own colours: `warningcolor` while the model is not
-armed, and also in the state `RECOVERY`; `activecolor` in the states 4 to 8, which are `ACTIVE`,
-`THROFF`, `LOSTHS`, `AUTOROT` and `BAILOUT`; the text colour otherwise, and in place of a colour
+What no threshold names takes one of the box's own colours: `warningcolor` while the model reads as
+not armed, and also in the state `RECOVERY`; `activecolor` in the states 4 to 8, which are `ACTIVE`,
+`THROFF`, `LOSTHS`, `AUTOROT` and `BAILOUT`; the text colour otherwise, the dash of an unread arm state included, and in place of a colour
 that is the same as the box's `bgcolor`, or white where the box names none and stands on the white
 tile. A box that sets `lostsignalcolor` takes that instead of `activecolor` in the state `LOSTHS`, the
 lost headspeed signal, as in @KSE4, @KSE5, @Kevd and @AERC.
@@ -669,7 +670,8 @@ off the widget state — `voltage`, `bec_voltage`, `current`, `watts`, `rpm`, `f
 `throttle_percent`, `link`, `pid_profile`, `rate_profile`, `battery_profile`, `model_name`,
 `link_packet_rate`, `link_floor`, `link_diversity`, `esc_load`,
 `esc_status`, `esc_status_level`, `esc_status_live`, `esc_status_live_level` — and, for anything
-else, the sensor of that name from `lib/sensors.lua`.
+else, the sensor of that name from `lib/sensors.lua`. `governor` has no value until the governor's state was read, so a
+box shows `--` then and no threshold matches; `state.governor` itself is a number then too, see the table of the state.
 
 `model_name` is resolved by the snapshot itself (`widgets/dashboard/derived.lua`, `Derived.build`):
 one `model.getInfo()` per build serves the name, `edgetx_model_name` and `edgetx_model_bitmap`, and
@@ -941,7 +943,7 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.armedTaken` | `true` while `state.armed` is the arm state as last read; `false` before one was read, and while a reading is refused because the flight controller says otherwise. A theme that calls a model disarmed or safe asks this. |
 | `state.armDisableSeen` | `true` once `state.armDisableFlags` has been read since the flight controller connected. While it is not, 0 says nothing. |
 | `state.voltage`, `state.current`, `state.watts`, `state.bec_voltage` | The pack voltage, the current, the power and the BEC voltage, in V, A and W; 0 until read. Where no sensor gives the power it is voltage times current. |
-| `state.rpm`, `state.governor` | The headspeed in rpm and the number of the governor state; 0 until read. In the modes without a state, `state.governorMode` says more; see the section on `text` / `governor` above. |
+| `state.rpm`, `state.governor` | The headspeed in rpm and the number of the governor state; 0 until read. `state.governorSeen` is `true` once the governor state has been read; until then the number says nothing and can still be the last model's. A new connection clears it, but for one behind a link lost in a flight that went on. In the modes without a state, `state.governorMode` says more; see the section on `text` / `governor` above. |
 | `state.escTemp`, `state.mcuTemp`, `state.altitude` | The temperatures, as whole numbers, and the altitude; 0 until read. The suite takes them as degrees Celsius and metres. A theme that draws them itself converts them to what the pilot has chosen, `state.units`; a box or gauge that names one of them as its `source` does it by itself. |
 | `state.units` | The units chosen on *Settings* → *Localization*: `state.units.temperature` is `"C"` or `"F"`, `state.units.altitude` is `"m"` or `"ft"`. Read only. |
 | `state.scheme` | The colour scheme chosen on *Settings* → *General* → *Appearance*, `"light"` or `"dark"`, for a theme that has colours for both. Nothing makes a theme follow it. |
@@ -1261,13 +1263,13 @@ a box's `min`, `max` or threshold limit reads it from.
 Where the configuration sets no voltage bounds of its own, the widget fills in `v_min` and `v_max`
 from the pack's cell count and the flight controller's minimum and maximum cell voltage, and fills
 them in again whenever the bounds it holds are still the unset defaults, no longer fit the cell
-count, or were filled in for a different cell count. A move of those bounds rebuilds the scene, and
+count, or were filled in for a different cell count or from other cell voltages than the flight controller has now. A move of those bounds rebuilds the scene, and
 the render key is computed again in the pass that moves them, so the scene is queued under the key
 for the new bounds.
 
 **`v_min` need not be the flight controller's limit.** Where the settings have not been read yet, it is filled in from 3.3 V for each
-cell, and a value that was filled in is kept as long as the cell count stays, also when the settings then say another voltage. A theme that
-needs the limit itself takes `state.battery_config.vbatmincellvoltage / 100`, in volts for one cell, once `state.battery_config` is there,
+cell, and where the pilot has set a range for the theme it is that one. A theme that needs the limit itself takes
+`state.battery_config.vbatmincellvoltage / 100`, in volts for one cell, once `state.battery_config` is there,
 or on a page of its own the verdict of [`ctx.page("battery")`](#a-theme-that-draws-the-pages-itself).
 
 The ESC current limit the model has on file, `state.escCurrentLimit` (nil without one), is part

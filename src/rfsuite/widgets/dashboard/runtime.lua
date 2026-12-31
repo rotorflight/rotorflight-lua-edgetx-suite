@@ -233,7 +233,7 @@ local ONCONNECT_STEP_TEXT = {
   model_name_sync   = "@i18n(app.onconnect.model_name_sync)@"
 }
 
-local utils = {}
+local utils = { Governor = requireModule("lib/governor.lua") }
 
 --- Takes the tree off the screen, and with it the list of its controls that answer a tap beside them. Every tree goes this
 --- way, or it could be pressed after it has gone; releaseStandby above does the same for itself.
@@ -3434,13 +3434,13 @@ local function noteEvent(state, kind, level, value, text)
 end
 
 -- The two readings with no edge of their own elsewhere, on a pass that read them. A connection's
--- first governor state is taken as the starting point and noted only once it moves; the speed
+-- first governor state, once it was read, is taken as the starting point and noted only once it moves; the speed
 -- controller's first verdict is noted, because it says which controller answered and how. A
 -- verdict the controller repeats is noted once, and a pass that resolved none (no link, nothing
 -- declared) leaves the last one standing.
 local function noteReadingEvents(state)
-  local governor = state.governor
-  if governor ~= state.eventGovernor then
+  local governor = utils.Governor.reading(state)
+  if governor ~= nil and governor ~= state.eventGovernor then
     if state.eventGovernor ~= nil then noteEvent(state, "governor", 1, governor) end
     state.eventGovernor = governor
   end
@@ -4579,7 +4579,18 @@ readTelemetry = function(state, audioState)
     -- Whether they were read at all: 0 is "nothing in the way of arming" only then.
     state.armDisableSeen = true
   end
-  setField("governor", roundInt(getSensor("governor") or state.governor, state.governor or 0))
+  local governorValue = getSensor("governor")
+  if type(governorValue) == "number" and state.governorSeen == false then
+    -- The first one is where the governor stands, for the history and the announcement, which may look only behind the next.
+    -- Kept ahead of all else, since a pass can be stopped anywhere in between and the next one may read another.
+    state.governorFirst = state.governorFirst or roundInt(governorValue)
+    state.eventGovernor = state.eventGovernor or state.governorFirst
+    if DashboardAudio then DashboardAudio.governorRead(audioState, state.governorFirst) end
+  end
+  setField("governor", roundInt(governorValue or state.governor, state.governor or 0))
+  -- Whether it was read at all: 0 is a state of the governor, throttle off, only then. Behind the value, as a pass can be
+  -- stopped in between and the value before it may be another model's.
+  if type(governorValue) == "number" then state.governorSeen = true end
   -- The rescue state (rotorflight-firmware flight/rescue.h, 0 = off), for lib/audio.lua. The
   -- last reading, taken about TELEMETRY_READ_SECONDS (0.5 s) ago, on the ground one call more, because this runs
   -- only when a read is due, and nil while nothing answers. Assigned rather than set through setField,
@@ -4605,11 +4616,7 @@ readTelemetry = function(state, audioState)
   -- on this field ahead of the live value, so a stale mode has them say a governor state the model
   -- is not in -- the same treatment the battery configuration gets below.
   local rfRoot = type(_G) == "table" and _G.rfsuite or nil
-  -- The rule of lib/governor.lua getEffectiveMode, inline: this chunk sits at Lua's limit of 200
-  -- top-level locals, so it takes no module handle for two lines.
-  local govSession = rfRoot and rfRoot.session
-  local governorMode = govSession and govSession.governorMode
-  if govSession and govSession.governorFeature == false then governorMode = 0 end
+  local governorMode = utils.Governor.getEffectiveMode(rfRoot and rfRoot.session)
   if governorMode ~= state.governorMode then
     state.governorMode = governorMode
     telemetryChanged = true
@@ -5045,6 +5052,7 @@ function Runtime.new(zone, options)
       -- newBatteryPickState above.
       batteryPick = newBatteryPickState(),
       governor = 0,
+      governorSeen = false,
       -- The effective governor mode, computed from the session in readTelemetry; nil until
       -- the connect chain has read the stored mode or found the governor feature off.
       governorMode = nil,
@@ -5136,14 +5144,12 @@ function Runtime.new(zone, options)
 
   -- The count the bounds are derived for, and whether it is a guess from the pack voltage rather
   -- than the cell count sensor's or the flight controller's count.
-  local function resolveVoltageCellCount(state)
+  local function resolveVoltageCellCount(state, batteryConfig)
     local cells = tonumber(state and state.batteryCellCount)
     if cells and cells > 0 then
       return math.floor(cells + 0.5), state.batteryCellSource == "voltage"
     end
 
-    local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-    local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
     local sessionCells = tonumber(batteryConfig and batteryConfig.batteryCellCount)
     if sessionCells and sessionCells > 0 then
       return math.floor(sessionCells + 0.5), false
@@ -5162,9 +5168,7 @@ function Runtime.new(zone, options)
   -- The pack bounds the flight controller's cell limits give for this cell count. The limits are read by the rule
   -- the count goes by (lib/pack_cells.lua), kept here since the bounds are asked for on every logic tick.
   local normalizeCellVoltage = nil
-  local function normalizedVoltageBounds(cells)
-    local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-    local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
+  local function normalizedVoltageBounds(cells, batteryConfig)
     if not normalizeCellVoltage then
       local packCells = requireModule("lib/pack_cells.lua")
       if not packCells then return cells * 3.3, cells * 4.2 end
@@ -5173,6 +5177,19 @@ function Runtime.new(zone, options)
     local minCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmincellvoltage, 3.3)
     local maxCellVoltage = normalizeCellVoltage(batteryConfig and batteryConfig.vbatmaxcellvoltage, 4.2)
     return cells * minCellVoltage, cells * maxCellVoltage
+  end
+
+  -- Whether the bounds in `config` were made from the cell limits in force: they may have been filled in before the flight
+  -- controller's settings were read, or the pilot has changed a limit since. Without settings there is nothing to hold against
+  -- them, as for a moment after a reconnect, and they stand.
+  local function sameCellLimits(config, limits)
+    return not limits or (config._limitMin == limits.vbatmincellvoltage and config._limitMax == limits.vbatmaxcellvoltage)
+  end
+
+  -- The bounds in `config` are the ones for this count and the limits in force.
+  local function tagBounds(config, cells, limits)
+    config._boundsCells = cells
+    config._limitMin, config._limitMax = limits and limits.vbatmincellvoltage, limits and limits.vbatmaxcellvoltage
   end
 
   -- Defined once per widget rather than once per updateVoltageThemeConfig call: that function
@@ -5184,8 +5201,6 @@ function Runtime.new(zone, options)
     local prevMax = tonumber(prev.v_max)
     local nextMin = tonumber(nextConfig and nextConfig.v_min)
     local nextMax = tonumber(nextConfig and nextConfig.v_max)
-
-    self.state.themeConfig = nextConfig
 
     local changed = (
       type(prevMin) ~= "number" or type(prevMax) ~= "number" or
@@ -5202,6 +5217,8 @@ function Runtime.new(zone, options)
       -- throttle computed the real key. Opening it keys the scene on the new bounds in this pass.
       self._lastUIRefresh = 0
     end
+    -- Last: a pass that is stopped before it finds the old bounds again, and marks the scene again.
+    self.state.themeConfig = nextConfig
   end
 
   local function logVoltageThemeDecision(self, reason, cells, inMin, inMax, outMin, outMax)
@@ -5232,6 +5249,10 @@ function Runtime.new(zone, options)
 
   local function updateVoltageThemeConfig(self)
     local currentConfig = self.state.themeConfig or {}
+    -- The flight controller's battery settings, the cell limits among them, nil before they were read: looked up once here for
+    -- everything below.
+    local session = _G.rfsuite.session
+    local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
 
     -- The steady-state pass allocates nothing. When the bounds in hand are already numeric,
     -- the four branches below that would end in a value-identical config -- custom bounds,
@@ -5258,18 +5279,20 @@ function Runtime.new(zone, options)
         logVoltageThemeDecision(self, "custom-config", nil, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
         return
       end
-      local cells, guessed = resolveVoltageCellCount(self.state)
+      local cells, guessed = resolveVoltageCellCount(self.state, batteryConfig)
       self._voltageCellsGuessed = guessed
       local sensorCells = self.state.cellSensorCount
       if guessed and sensorCells and cells ~= sensorCells then self._voltageBoundsPending = true end
       if not cells or cells <= 0 then
-        if math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01 then
+        if currentConfig._boundsCells == nil and math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01 then
           self._voltageBoundsPending = true
         end
         logVoltageThemeDecision(self, "no-cells", cells, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
         return
       end
-      local isExactDefault = math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01
+      -- 6S with 3.0/4.2 V cell limits gives the very pair of the defaults: with a count it was derived for it is none.
+      local boundsCells = currentConfig._boundsCells
+      local isExactDefault = boundsCells == nil and math.abs(curMin - 18.0) <= 0.01 and math.abs(curMax - 25.2) <= 0.01
       local perCellMin = curMin / cells
       local perCellMax = curMax / cells
       local looksInvalidForCells = (
@@ -5277,8 +5300,8 @@ function Runtime.new(zone, options)
         perCellMax < 3.0 or perCellMax > 5.2 or
         perCellMax <= perCellMin
       )
-      local boundsCells = currentConfig._boundsCells
-      if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil or boundsCells == cells) then
+      if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil
+        or (boundsCells == cells and sameCellLimits(currentConfig, batteryConfig))) then
         logVoltageThemeDecision(self, "keep", cells, currentConfig.v_min, currentConfig.v_max, curMin, curMax)
         return
       end
@@ -5288,9 +5311,9 @@ function Runtime.new(zone, options)
       -- values are compared, not curMin/curMax, so bounds held as strings still get converted.
       -- The bounds in hand are then the ones derived for this count, and say so: a tag left at
       -- another count would let them stand if the count ever moved back to it.
-      local nextMin, nextMax = normalizedVoltageBounds(cells)
+      local nextMin, nextMax = normalizedVoltageBounds(cells, batteryConfig)
       if currentConfig.v_min == nextMin and currentConfig.v_max == nextMax then
-        if boundsCells ~= cells then currentConfig._boundsCells = cells end
+        if boundsCells ~= cells or not sameCellLimits(currentConfig, batteryConfig) then tagBounds(currentConfig, cells, batteryConfig) end
         logVoltageThemeDecision(self, "normalize", cells, currentConfig.v_min, currentConfig.v_max, nextMin, nextMax)
         return
       end
@@ -5311,20 +5334,23 @@ function Runtime.new(zone, options)
 
     local defaultMin = 18.0
     local defaultMax = 25.2
-    local cells, guessed = resolveVoltageCellCount(self.state)
+    local cells, guessed = resolveVoltageCellCount(self.state, batteryConfig)
     self._voltageCellsGuessed = guessed
     local sensorCells = self.state.cellSensorCount
     if guessed and sensorCells and cells ~= sensorCells then self._voltageBoundsPending = true end
     if not cells or cells <= 0 then
       applyThemeConfig(self, nextConfig)
-      if math.abs(nextConfig.v_min - defaultMin) <= 0.01 and math.abs(nextConfig.v_max - defaultMax) <= 0.01 then
+      if currentConfig._boundsCells == nil and math.abs(nextConfig.v_min - defaultMin) <= 0.01
+        and math.abs(nextConfig.v_max - defaultMax) <= 0.01 then
         self._voltageBoundsPending = true
       end
       logVoltageThemeDecision(self, "no-cells", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
       return
     end
 
-    local isExactDefault = math.abs(nextConfig.v_min - defaultMin) <= 0.01 and math.abs(nextConfig.v_max - defaultMax) <= 0.01
+    local boundsCells = currentConfig._boundsCells
+    local isExactDefault = boundsCells == nil and math.abs(nextConfig.v_min - defaultMin) <= 0.01
+      and math.abs(nextConfig.v_max - defaultMax) <= 0.01
     local perCellMin = nextConfig.v_min / cells
     local perCellMax = nextConfig.v_max / cells
     -- Reconnect-safe: if configured bounds are implausible for detected cell count,
@@ -5338,16 +5364,16 @@ function Runtime.new(zone, options)
     -- again when the count moves, however plausible they still look per cell: a count inferred
     -- from a voltage that was still rising (11 for a 12S pack) gives bounds that pass the test
     -- above for the real count too, and the real count arriving half a second later has to
-    -- replace them. Bounds with no count of their own are judged by that test alone, as before.
-    local boundsCells = currentConfig._boundsCells
-    if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil or boundsCells == cells) then
+    -- replace them. So do other cell limits than those they were made from (sameCellLimits). Bounds with no count of their own are judged by that test alone, as before.
+    if (not isExactDefault) and (not looksInvalidForCells) and (boundsCells == nil
+        or (boundsCells == cells and sameCellLimits(currentConfig, batteryConfig))) then
       applyThemeConfig(self, nextConfig)
       logVoltageThemeDecision(self, "keep", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
       return
     end
 
-    nextConfig.v_min, nextConfig.v_max = normalizedVoltageBounds(cells)
-    nextConfig._boundsCells = cells
+    nextConfig.v_min, nextConfig.v_max = normalizedVoltageBounds(cells, batteryConfig)
+    tagBounds(nextConfig, cells, batteryConfig)
     applyThemeConfig(self, nextConfig)
     logVoltageThemeDecision(self, "normalize", cells, currentConfig.v_min, currentConfig.v_max, nextConfig.v_min, nextConfig.v_max)
   end
@@ -5863,7 +5889,9 @@ function Runtime.new(zone, options)
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
       self.state.armedTaken = false
-      self.state.armDisableSeen = false
+      self.state.armDisableSeen, self.state.armDisableFlags = false, 0
+      -- The history's as well: a link lost in flight keeps the last model's governor state until the id behind it is read.
+      self.state.governorSeen, self.state.governorFirst, self.state.eventGovernor = false, nil, nil
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:
