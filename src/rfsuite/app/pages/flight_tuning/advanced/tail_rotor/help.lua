@@ -1,16 +1,7 @@
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 return function(ctx)
-  local Common = loadModule("app/pages/settings/common.lua")
+  local Common = _G.rfsuite.require("app/pages/settings/common.lua")
   local t = Common and Common.pageT("flight_tuning_advanced_tail_rotor") or function(_, _, fb) return fb end
-  local ApiVersion = loadModule("lib/api_version.lua")
+  local ApiVersion = _G.rfsuite.require("lib/api_version.lua")
   local i18n = ctx.i18n
 
   local help_p1 = t(i18n, "help_p1", "Yaw stop gain: Stop gain (PD) for CW and CCW rotation, typically 50-200; higher stops more crisply, too high may oscillate.")

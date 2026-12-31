@@ -1,0 +1,1 @@
+- **The help of PID Controller no longer explains Error Rotation without that row when the radio cut its loading short (`flight_tuning/advanced/pid_controller`)**

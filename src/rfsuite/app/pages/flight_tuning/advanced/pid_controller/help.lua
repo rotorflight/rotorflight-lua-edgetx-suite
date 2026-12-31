@@ -1,14 +1,5 @@
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 return function(ctx)
-  local Common = loadModule("app/pages/settings/common.lua")
+  local Common = _G.rfsuite.require("app/pages/settings/common.lua")
   local t = Common and Common.pageT("flight_tuning_advanced_pid_controller") or function(_, _, fb) return fb end
   local i18n = ctx.i18n
 
@@ -26,7 +17,7 @@ return function(ctx)
   local session = ctx.session or (_G.rfsuite and _G.rfsuite.session)
   local rawApiVersion = session and session.apiVersion
   
-  local ApiVersion = loadModule("lib/api_version.lua")
+  local ApiVersion = _G.rfsuite.require("lib/api_version.lua")
   local showRotation = not (rawApiVersion and rawApiVersion ~= "" and tostring(rawApiVersion) ~= "0" and ApiVersion and ApiVersion.isAtLeast and ApiVersion.isAtLeast(rawApiVersion, {12, 0, 9}))
   local showStickGain = rawApiVersion and rawApiVersion ~= "" and tostring(rawApiVersion) ~= "0"
     and ApiVersion and ApiVersion.isAtLeast and ApiVersion.isAtLeast(rawApiVersion, {12, 0, 10})
