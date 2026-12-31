@@ -30,7 +30,7 @@
 --   arm       an arm and a disarm reach the announcements as early as a read every half second and the announcements in
 --             the call behind it allow, and where every call finds the read due in that call; so does an arm that this
 --             widget's own decoder publishes in the middle of the call, behind the MSP runtime's look at it, also
---             where that call has taken in an MSP answer. The arm with Default and with Deck, whose screen stays as the flight begins;
+--             where that call has taken in an MSP answer. Both with Default and with Deck, whose screen stays as the flight begins;
 --   flight    armed, a read that is due is never put off;
 --   landing   behind a flight that went on over a lost link the disarm has the board asked anew who it is: that call takes the
 --             disarm with the landing voltage and does not read. The read comes behind the call of the disarm's flight log, which is the next one;
@@ -371,8 +371,7 @@ for _, flight in ipairs(flights) do
     Stubs.sensors["ARM"], Stubs.sensors["Gov"], Stubs.sensors["Thr%"] = 0, 0, 0
     at = world.call
     for _ = 1, 600 // gap + 6 do step(world); if world.disarmHeard then break end end
-    -- With Default only: at other places of the disarm in the read's cadence it takes a call more, with either theme.
-    if theme == "system/default" then worstDisarm = math.max(worstDisarm, world.disarmHeard and world.disarmHeard - at or 999) end
+    worstDisarm = math.max(worstDisarm, world.disarmHeard and world.disarmHeard - at or 999)
     world.restore()
   end
   local tag = string.format("%s, %.2f s apart", theme, gap / 100)
@@ -383,7 +382,10 @@ for _, flight in ipairs(flights) do
   check(worstArm <= limit, "arm -- the announcements see an arm in time: " .. tag,
     string.format("%d calls, at most %d", worstArm, limit))
   check(worstOwn <= limit, "arm -- and one of this widget's own decoder: " .. tag, string.format("%d calls, at most %d", worstOwn, limit))
-  check(worstDisarm <= limit, "arm -- and a disarm: " .. tag, string.format("%d calls, at most %d", worstDisarm, limit))
+  -- At some places of the disarm in the read's cadence it takes a call more, with either theme. The places above are among them with Deck
+  -- and not with Default.
+  local disarmLimit = theme == "system/deck" and limit + 1 or limit
+  check(worstDisarm <= disarmLimit, "arm -- and a disarm: " .. tag, string.format("%d calls, at most %d", worstDisarm, disarmLimit))
   check(putOff == 0, "flight -- armed, a due read is not put off: " .. tag, putOff .. " calls")
   check(samples > 0 and missed == 0, "record -- the flight record misses no sample: " .. tag,
     string.format("%d samples, %d calls too late", samples, missed))
