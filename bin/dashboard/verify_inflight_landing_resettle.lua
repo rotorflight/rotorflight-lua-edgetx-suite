@@ -13,6 +13,8 @@ FC.reset()
 local Runtime = rfsuite.require("widgets/dashboard/runtime.lua")
 local Msp = rfsuite.require("tasks/msp/runtime.lua")
 local ROOT = "/SCRIPTS/RFSUITE/core/widgets/dashboard/inflight/"
+-- The overlay holds a bank only once the board's own slots are read, so each visit starts with that read.
+local readBoard = dofile("bin/dashboard/inflight_board_fixture.lua")(rfsuite.require)
 
 local passed, failed, checks = 0, {}, 0
 local function check(value, message)
@@ -73,7 +75,7 @@ local function newWidget(trims)
   Stubs.sensors.ARM = 0
   local widget = Runtime.new({x = 0, y = 0, w = 480, h = 320}, {})
   widget.preferences.general = {preview_inflight_tuning = true}
-  widget.preferences.inflight = {enabled = true, bank_ch = 7, value_ch = 8, bank_gvar = 8, value_gvar = 9,
+  widget.preferences.inflight = {enabled = true, bank_ch = 11, value_ch = 12, bank_gvar = 8, value_gvar = 9,
     trims = trims ~= false, trim_mode = "rows", row_trim_1 = 1, row_trim_2 = 2}
   widget._foreground = true
   widget.inflightFullscreen = true
@@ -84,6 +86,8 @@ local function newWidget(trims)
   end
   check(widget._inflight ~= nil, "the overlay opened")
   rfsuite.modules[ROOT .. "setup.lua"].check = setupCheck
+  readBoard(widget._inflight)
+  widget._inflight.readRequired = nil -- as a completed read leaves it (inflight/profiles.lua)
   return widget
 end
 local function forget(widget)
