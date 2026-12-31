@@ -231,7 +231,7 @@ function M.refresh(widget, values, force)
 
   if reads.link then
     local state = widget.state
-    local reading = state and state.lq
+    local reading = state and rawget(state, "lq")
     local rssi = state and type(state.lqSource) == "string" and RSSI_LINK_SOURCES[state.lqSource] == true
     local steps, limits = 0, rssi and RSSI_STEPS or LINK_STEPS
     if type(reading) == "number" and reading == reading then

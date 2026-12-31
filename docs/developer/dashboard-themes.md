@@ -74,7 +74,7 @@ the widget to find the module for the phase it is in.
 | `standalone` | boolean | `true` keeps the theme off the *Dashboard* → *Settings* page even if it declares `configure`. |
 | `fullscreen` | string | Optional. `"theme"` makes fullscreen show this theme at the fullscreen size instead of the quick menu. See [A theme that takes fullscreen](#a-theme-that-takes-fullscreen). Omit it and fullscreen is what it has always been. |
 | `keys` | table | Optional fullscreen bindings for `pageDown`, `pageUp`, `mdl`, `sys`, `tele`, and `exit` (short RTN with the theme itself showing). Host shortcut actions (`widgets/dashboard/keys.lua`): `"none"`, `"openView:menu"`, `"openTool"`, `"openTool:tools_flight_log_page"`, `"exitFullscreen"`; theme views and [the views in detail](#the-views-in-detail) can use `"openView:<id>"` (see [actions](dashboard-views.md#what-follows-a-press)). A non-Theme choice on the global Keys page wins, including the PAGE/SYS/TELE defaults; on Theme, base-layer resolution is `ctx.keys[key]`, then `init.keys[key]`, then nothing. No shipped theme declares this table. |
-| `contract` | number | Optional. The version of the [contract](#the-version-of-the-contract) the theme is written for. The pilot is told where it is higher than the suite's, and what a view in the widget is handed goes by it. |
+| `contract` | number | Optional. The version of the [contract](#the-version-of-the-contract) the theme is written for. The pilot is told where it is higher than the suite's. What a view in the widget is handed goes by it, and so does what `state` holds where a value was not read, see [there](#facts-on-state-that-are-not-a-box-source). |
 | `fullscreenExit` | string | Optional, read only by `bin/themes/validate.lua`. `"longRtn"` declares that the theme binds no control that leaves fullscreen and relies on a long press on RTN. |
 | `look` | string | Optional. File name of the theme's look for [the views in detail](#the-views-in-detail). |
 | `details` | string | Optional, for a free-form theme that has views in detail of its own: what their ids start with. See [the views in detail](#the-views-in-detail). |
@@ -734,7 +734,9 @@ off the widget state — `voltage`, `bec_voltage`, `current`, `watts`, `rpm`, `f
 `link_packet_rate`, `link_floor`, `link_diversity`, `esc_load`,
 `esc_status`, `esc_status_level`, `esc_status_live`, `esc_status_live_level` — and, for anything
 else, the sensor of that name from `lib/sensors.lua`. `governor` has no value until the governor's state was read, so a
-box shows `--` then and no threshold matches; `state.governor` itself is a number then too, see the table of the state.
+box shows `--` then and no threshold matches; `state.governor` itself is 0 until then. Nor have `fuel` and
+`smartfuel`, the battery level, a value before a level was read, while `state.fuel` itself starts at 0. Under a theme for
+version 1 of the contract such a box shows `state.fuel` as it stands.
 
 `model_name` is resolved by the snapshot itself (`widgets/dashboard/derived.lua`, `Derived.build`):
 one `model.getInfo()` per build serves the name, `edgetx_model_name` and `edgetx_model_bitmap`, and
@@ -993,8 +995,10 @@ The plain readings below are for a theme that draws itself. Most are refreshed o
 cadence. Once the model has been in the phase `inflight`, the telemetry read stops while the link is
 down, so what was last read stays for the post-flight page; three fields say what became of a flight whose link
 was lost, see [A link lost in flight](#a-link-lost-in-flight). A reading that does not arrive leaves
-the one before it standing, so around the start and the end of a connection or a flight a value can
-be older than the others. `state.scheme`, `state.units` and `state.fuelLevels` follow the settings: once the
+the one before it standing, so around the end of a connection or a flight a value can be older than the others. As soon
+as the flight controller has been identified, the last helicopter's are gone; the link lost in a flight that went on is no new
+connection. *Not read* in the table means `nil` for a theme that says `contract = 2` or higher, and 0 for any other theme from
+outside the suite, which cannot tell it from a reading of 0. `state.scheme`, `state.units` and `state.fuelLevels` follow the settings: once the
 dashboard has read saved ones, which waits while the model is armed, the theme is loaded anew with them.
 
 | Field | What it holds |
@@ -1006,9 +1010,9 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.armedSeen` | `true` once the arm state has been read since the flight controller connected. While it is `false`, `armed` being `false` says nothing. |
 | `state.armedTaken` | `true` while `state.armed` is the arm state as last read; `false` before one was read, and while a reading is refused because the flight controller says otherwise. A theme that calls a model disarmed or safe asks this. |
 | `state.armDisableSeen` | `true` once `state.armDisableFlags` has been read since the flight controller connected. While it is not, 0 says nothing. |
-| `state.voltage`, `state.current`, `state.watts`, `state.bec_voltage` | The pack voltage, the current, the power and the BEC voltage, in V, A and W; 0 until read. Where no sensor gives the power it is voltage times current. |
-| `state.rpm`, `state.governor` | The headspeed in rpm and the number of the governor state; 0 until read. `state.governorSeen` is `true` once the governor state has been read; until then the number says nothing and can still be the last model's. A new connection clears it, but for one behind a link lost in a flight that went on. In the modes without a state, `state.governorMode` says more; see the section on `text` / `governor` above. |
-| `state.escTemp`, `state.mcuTemp`, `state.altitude` | The temperatures, as whole numbers, and the altitude; 0 until read. The suite takes them as degrees Celsius and metres. A theme that draws them itself converts them to what the pilot has chosen, `state.units`; a box or gauge that names one of them as its `source` does it by itself. |
+| `state.voltage`, `state.current`, `state.watts`, `state.bec_voltage` | The pack voltage, the current, the power and the BEC voltage, in V, A and W; not read until a sensor gives them. Where no sensor gives the power it is voltage times current. |
+| `state.rpm`, `state.governor` | The headspeed in rpm, not read until a sensor gives it, and the number of the governor state, 0 until read. `state.governorSeen` is `true` once the governor state has been read; until then its 0 says nothing. A new connection clears it, but for one behind a link lost in a flight that went on. In the modes without a state, `state.governorMode` says more; see the section on `text` / `governor` above. |
+| `state.escTemp`, `state.mcuTemp`, `state.altitude` | The temperatures, as whole numbers, and the altitude; not read until a sensor gives them. The suite takes them as degrees Celsius and metres. A theme that draws them itself converts them to what the pilot has chosen, `state.units`; a box or gauge that names one of them as its `source` does it by itself. |
 | `state.units` | The units chosen on *Settings* → *Localization*: `state.units.temperature` is `"C"` or `"F"`, `state.units.altitude` is `"m"` or `"ft"`. Read only. |
 | `state.scheme` | The colour scheme chosen on *Settings* → *General* → *Appearance*, `"light"` or `"dark"`, for a theme that has colours for both. Nothing makes a theme follow it. |
 | `state.fuelLevels` | When the battery turns yellow and red, in percent of `state.fuel`, as chosen on *Settings* → *Dashboard* → *Theme*: `state.fuelLevels.low` is yellow at and below, `state.fuelLevels.critical` red. Both are whole numbers from 0 to 100, `critical` is not above `low`, and they are there with nothing chosen, 30 and 15. The suite's own percentage arcs take them for the battery. A theme with levels of its own puts them over these where the pilot has set them. Read only. |
@@ -1020,9 +1024,9 @@ dashboard has read saved ones, which waits while the model is armed, the theme i
 | `state.battery_config` | The battery settings of the flight controller, `nil` until they have been read: `batteryCapacity` in mAh, and where the firmware sends them, the capacities of the six profiles as `batteryCapacity_0` to `batteryCapacity_5`, so that of `state.batteryProfile` is found one lower. The limits for one cell are `vbatmincellvoltage`, `vbatwarningcellvoltage`, `vbatfullcellvoltage` and `vbatmaxcellvoltage`, in hundredths of a volt, and `batteryCellCount` is the cell count set there, 0 where the flight controller counts by itself. The reserve set there is `consumptionWarningPercentage`, in percent; one set for the model on the radio goes before it. Read only: it is the suite's own table. |
 | `state.writesHeld` | Since version 2. `true` for a while after a link lost in flight has come back: the suite then still holds back what writes to the flight controller, the battery profiles among it. A theme that draws the menu's entries itself (`ctx.visible`) puts it into its `renderKey`, beside `state.batteryProfile` and whether there is a `state.battery_config`, as the suite's own menu does; else a button there stays as it was until the menu is opened again. |
 | `state.inflight` | Since version 2. A table while the surface of the in-flight tuning is open, `nil` otherwise. What is in it is the suite's own. |
-| `state.consumedMah` | The capacity used, in mAh. It starts at 0, and is `nil` while the suite's own fuel estimate says it has none. |
+| `state.consumedMah` | The capacity used, in mAh. Not read until a sensor or the suite's own fuel estimate gives it, and `nil` for every theme while that estimate says it has none. |
 | `state.fuelTelemetrySeen` | `true` once a fuel reading has arrived on this connection, `false` again when the link is lost or the suite's fuel estimate says it has none. `state.fuel` starts at 0, so a theme asks this first to tell an empty pack from one not read yet. |
-| `state.throttlePercent` | The throttle in percent, a whole number; 0 until it has been read. |
+| `state.throttlePercent` | The throttle in percent, a whole number; not read until a sensor gives it. |
 | `state.armDisableFlags` | The reasons that block arming, one bit each, as the flight controller numbers them; 0 where nothing blocks, and also until the sensor has been read. Otherwise as last read. |
 | `state.flights` | The number of flights the flight controller counts. |
 | `state.flightSeconds` | How long the model has been armed in this flight, in seconds; while disarmed, the figure of the last flight. It stands still while the link is lost, but for a theme that says `linkLost = true`. |
@@ -1867,7 +1871,7 @@ return M
 | --- | --- |
 | `id`, `label`, `unit` | Its name, its word in the package's language, and its unit, `""` without one. |
 | `sample` | A text about as wide as the reading gets, to choose a font by. |
-| `value()` | The reading as text, without its unit; `-` while there is none. The throttle is a word while the model is disarmed, so its text carries the per cent sign itself. A sensor that is not there reads 0 where its field on `state` starts at 0. |
+| `value()` | The reading as text, without its unit; `-` while there is none, also where the model has no such sensor. The throttle is a word while the model is disarmed, so its text carries the per cent sign itself. |
 | `number()` | The same as a number, `nil` where it is none. |
 | `percent()` | How far a bar for it is filled, 0 to 100, `nil` while there is no reading. The field is missing where a bar says nothing. `warning` and `error` are the places of the two limits on that bar, where there are any. |
 | `level()` | The suite's verdict: `"ok"`, `"warning"` or `"error"`, `nil` without one. The field is missing where the suite gives none. The battery's `level` is a warning as well while `state.packNotFull` says the pack was not full when it was plugged in, as the suite's own battery is orange then. |

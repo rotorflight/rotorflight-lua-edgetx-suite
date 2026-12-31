@@ -441,10 +441,11 @@ end
 M.num = num
 
 -- A reader of one numeric state field, nil for anything that is not a number: `num(state[key])`
--- with the test written out, because a getter calls its reader on every frame.
+-- with the test written out, because a getter calls its reader on every frame. What is stored is asked for: over a theme that
+-- reads 0 for a value not read (widgets/dashboard/runtime.lua, stateCompatMeta) the suite's own pages draw a dash all the same.
 function M.field(state, key)
   return function()
-    local v = state[key]
+    local v = rawget(state, key)
     if type(v) ~= "number" then return nil end
     return v
   end
@@ -610,7 +611,7 @@ function M.throttleText(state)
   return M.getter(function()
     if state.rfConnected ~= true then return -2 end
     if state.armed ~= true then return Armed.isKnown(state) and -1 or -3 end
-    local v = num(state.throttlePercent)
+    local v = num(rawget(state, "throttlePercent"))
     if v == nil then return nil end
     return math.floor(v + 0.5)
   end, function(v)
@@ -826,7 +827,7 @@ end
 -- The link quality in per cent, nil without one. The search for the link's sensor ends in 1RSS and 2RSS, which carry a signal
 -- strength in dBm: `state.lq` is that then, and no quality (`state.lqSource`, widgets/dashboard/runtime.lua).
 function M.link.quality(state)
-  local v = state.lq
+  local v = rawget(state, "lq")
   if type(v) ~= "number" or state.lqSource == "1RSS" or state.lqSource == "2RSS" then return nil end
   return v
 end

@@ -136,7 +136,8 @@ local function isPercentGraded(unit, source, box)
 end
 
 local function getArcValueColor(value, state, box, themeCommon, utils, isTemp, fahrenheit, curHasValue, gaugeMax, percentGraded, source)
-  if type(value) ~= "number" then
+  -- Without a reading the caller hands in a 0, which is none of the steps below.
+  if type(value) ~= "number" or curHasValue == false then
     return ARC_BG_COLOR
   end
 
@@ -151,13 +152,8 @@ local function getArcValueColor(value, state, box, themeCommon, utils, isTemp, f
 
   -- Temperature sources: inverted threshold logic (high = warning/critical).
   -- No division by battery cell count; raw value is evaluated directly.
+  -- Low/negative temperatures (<= 0 °C) are readings (green).
   if isTemp then
-    -- When telemetry has no reading, use background color.
-    -- Legitimate low/negative temperatures (<= 0 °C) remain valid (green).
-    if curHasValue == false then
-      return ARC_BG_COLOR
-    end
-
     -- Resolve warn threshold (°C): box property -> theme config -> default 90.
     local warnTemp = tonumber(box and (box.warntemp or box.warn))
     if not warnTemp then
@@ -204,7 +200,7 @@ local function getArcValueColor(value, state, box, themeCommon, utils, isTemp, f
   end
 
   -- Default: battery cell voltage handling (ascending thresholds, low = bad).
-  if value <= 0 or curHasValue == false then
+  if value <= 0 then
     return ARC_BG_COLOR
   end
 
