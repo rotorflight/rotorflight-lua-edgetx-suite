@@ -564,10 +564,11 @@ function M.step(ui, spec, name, data)
 end
 
 --- Did a save end half way behind a write of this record? What was read is no base for a comparison then: a page that writes,
--- or asks for a restart, only where something differs does it in any case.
-function M.unstored(ui, name)
+-- or asks for a restart, only where something differs does it in any case. `command`: for a record that is written by
+-- another command than the one of its own API file.
+function M.unstored(ui, name, command)
   local pipeline = req("tasks/msp/save_pipeline.lua")
-  return pipeline ~= nil and pipeline.unstored(M.api(ui, name).writeCommand)
+  return pipeline ~= nil and pipeline.unstored(command or M.api(ui, name).writeCommand)
 end
 
 --- Save the one record of the page: what was read, with the values of the page over it, or those `merge(data)` puts there.

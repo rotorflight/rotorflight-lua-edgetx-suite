@@ -1,0 +1,7 @@
+{
+  "id": "restart-after-save",
+  "name": "A save whose value counts from a start on restarts the flight controller",
+  "commands": [
+    "lua5.3 bin/msp/verify_restart_after_save.lua"
+  ]
+}

@@ -18,14 +18,18 @@
 --      Rate/direction changes are live runtime math and do not trigger a reboot.
 --    - setup/mixer/tail: Reboots only if tail rotor mode changed (tailModeChanged, e.g. servo vs
 --      motorized). Trims, yaw rates and limit adjustments do not trigger a reboot.
+--    - setup/servos/pwm: Reboots only if the PWM rate changed; servoInit() sets the timers.
+--    - setup/controls/blackbox/configuration: Reboots only if the device, the logging rate or a debug
+--      value changed; blackboxInit() and the start of the firmware take them.
+--    - tools/diagnostics/elrs_link, ELRS -> RF: Reboots behind the stored write (restartBehind)
+--      if a value changed; initCrsfTelemetry() takes them. The setup assistant owes it to its own restart.
 --
 -- 3. No Reboot (Runtime tuning, mathematical filters & control loops):
 --    - flight_tuning/advanced/filters: In RF2, gyro/D-term filter coefficients and state structures
 --      are dynamically re-calculated in RAM upon MSP write without needing a reboot.
 --    - flight_tuning/governor: Gains, feedforward, and target headspeed tables are active runtime tuning.
 --    - flight_tuning (pids, rates, autolevel, rescue, etc.): Live in-memory updates.
---    - setup/servos (pwm, bus) & controls: Live trim/center/range updates (except servo PWM rate,
---      which takes effect at the next boot).
+--    - setup/servos (pwm, bus) & controls: Live trim/center/range updates.
 --    - setup/model: Profile / model metadata changes only.
 --
 -- Note on MSP_STATUS.reboot_required: Although MSP_STATUS carries a reboot_required flag,
@@ -138,6 +142,8 @@ local STEP_TIMEOUT_SECONDS = 30
 
 -- How long a write that found the slot taken waits for it, counted from the press that asked for it.
 local WAIT_SECONDS = 30
+-- How long the restart behind a stored background write may wait for the slot; later nobody expects it any more.
+local RESTART_OWED_SECONDS = 5
 
 -- How long a SUCCESSFUL outcome stays on the notice before the notice clears itself. A save
 -- that worked needs no acknowledgement -- the box says so and goes, and the button it already
@@ -368,15 +374,32 @@ local function clearsItself(result)
   return result.reboot ~= true or result.rebootProven == true
 end
 
+-- May this message have gone out? The queue notes the start of a send before it hands the message over, and the time of it
+-- after that: a pass stopped in between leaves only the first.
+local function wentOut(msg)
+  return msg ~= nil and (msg.__sentAt ~= nil or msg.__sendStarted == true)
+end
+
+-- Did this run's own restart go out, seen or not? Only the command itself counts: stopped between entering its phase and queueing it,
+-- the run still waits for the question in front of it, which has gone out.
+local function restartWentOut(run)
+  local phase, msg = run.phase, run.waitsFor
+  if phase == PHASE.REBOOT then return msg ~= nil and RebootApi ~= nil and msg.command == RebootApi.writeCommand and wentOut(msg) end
+  return run.reboot == true and phase ~= PHASE.WRITE and phase ~= PHASE.COMMIT and phase ~= PHASE.PREFLIGHT
+end
+
 -- What was sent and not stored is what the flight controller runs now, and no longer what a page has read from it. Kept for
 -- each flight controller by command, as pages share records, until a save that carries that very record has stored it.
 -- Another save stores the whole configuration and this with it: a restart does not take it back then ("stored"), and the
 -- page that sent it still compares with what it read before.
+-- Where such a save wanted a restart, that one is owed beside it (`restartOwed`): it ends with a restart, not with a store, as a
+-- save of the same command can carry another record and ask for none. A flight controller that has not said who it is and was
+-- restarted is taken for the one it is owed for, or each save would restart it again.
 local function noteUnstored(run, result)
   -- Pressed before the flight controller had said who it is, the run knows it by the link its question was asked on.
   local all, id = S.unstored or {}, run.mcuId or run.link and run.link.id or ""
   local marks = all[id] or {}
-  local steps = run.desc.steps
+  local steps, taken = run.desc.steps, run.desc.restartBehind
   if result.saved then
     for i = 1, #steps do
       marks[steps[i].command] = nil
@@ -386,19 +409,27 @@ local function noteUnstored(run, result)
   elseif result.rebootProven then
     for command, mark in pairs(marks) do if mark ~= "stored" then marks[command] = nil end end
   elseif (result.sentAny or result.commitSent) and not run.applyOnly then
+    if run.wantsRestart then
+      S.restartOwed = S.restartOwed or {}
+      S.restartOwed[id] = S.restartOwed[id] or {}
+    end
     for i = 1, math.min(run.stepIndex or 0, #steps) do
       local command = steps[i].command
       if marks[command] ~= "stored" then marks[command] = result.commitSent and "stored" or "sent" end
+      if run.wantsRestart then S.restartOwed[id][command] = true end
     end
   end
   all[id] = next(marks) and marks or nil
   S.unstored = next(all) and all or nil
-end
-
--- May this message have gone out? The queue notes the start of a send before it hands the message over, and the time of it
--- after that: a pass stopped in between leaves only the first.
-local function wentOut(msg)
-  return msg ~= nil and (msg.__sentAt ~= nil or msg.__sendStarted == true)
+  local owed = S.restartOwed
+  if restartWentOut(run) then
+    if owed then owed[id], owed[""] = nil, nil end
+    if id == "" then S.restartOwed = nil end
+    if S.unstoredAny then S.unstoredAny.restart = nil end
+  elseif result.saved and type(taken) == "number" then -- the caller restarts for this command
+    if owed and owed[id] then owed[id][taken] = nil end
+    if S.unstoredAny then S.unstoredAny.restart = nil end
+  end
 end
 
 -- Has the model's arming ended this save? It empties the queue as a lost link does. The runtime has noted the arm by then, and where
@@ -468,9 +499,12 @@ local function finish(status, extra)
   end
 
   -- Stopped in there twice, the save ends all the same: of every record it is then taken to be so, until a
-  -- save that carries that record has stored it (the commands in the table).
+  -- save that carries that record has stored it (the commands in the table), and a restart to be owed (`restart`).
+  -- Nothing is called there: a pass stopped in the same function each time would keep the save open for ever.
   S.run.notings = (S.run.notings or 0) + 1
-  if S.run.notings > 2 then S.unstoredAny = {} else noteUnstored(S.run, result) end
+  if S.run.notings > 2 then
+    S.unstoredAny = { restart = S.run.wantsRestart or S.unstoredAny and S.unstoredAny.restart }
+  else noteUnstored(S.run, result) end
   S.run.result = result
   settle()
 end
@@ -502,6 +536,10 @@ settle = function()
       if run.onDoneCalls == 1 and isCpuLimitError(err) then error(err, 0) end
       logf("warn", "onDone failed page=%s err=%s", tostring(desc.pageId), tostring(err))
     end
+  end
+  -- Noted before the run is let go, so that no stopped pass loses it.
+  if run.background and desc.restartBehind == true and result.saved == true and S.owedRestart == nil then
+    S.owedRestart = { result = result, armed = run.armedCount, at = run.savedAt }
   end
   S.run = nil
   -- The outcome waits for the tool, or for its page: the dashboard tells the pilot behind the disarm (widgets/dashboard/cells_notice.lua).
@@ -745,6 +783,8 @@ local function restartAllowed(run)
   end
   if Armed.isArmed() == true then return false, "armed" end
   if Armed.isUncertain() == true then return false, "uncertain" end
+  -- The restart behind a background write counts from the start of that write: not behind a disarm either.
+  if run.armedCount and Armed.changeCount() ~= run.armedCount then return false, "armed" end
   return true
 end
 
@@ -916,8 +956,10 @@ local function startReboot()
 end
 
 --- The settings are stored. `givenUp`: that is only found out as the queue gives the commit up; the restart is not
--- asked for then, and the notice says that it was not confirmed.
-local function afterCommit(givenUp)
+-- asked for then, and the notice says that it was not confirmed. A stopped pass can come here late: the store is
+-- dated by the queue, as its answer arrived.
+local function afterCommit(msg, givenUp)
+  S.run.savedAt = msg.answeredAt or nowSeconds()
   S.run.saved = true
   if S.run.dismissRequested == true then S.run.dismissed = true end
   changed()
@@ -961,7 +1003,7 @@ local function queueCommit()
     forLink = run.link,
     processReply = function(msg)
       if not isCurrent(run, msg) then return end
-      afterCommit()
+      afterCommit(msg)
     end,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
@@ -969,7 +1011,7 @@ local function queueCommit()
       -- Stored then, but no restart from here, whatever the reason: the clean-up behind it can have been stopped too,
       -- and the model been armed in between. A restart follows only from the commit's own reply.
       if msg.buf then
-        afterCommit(true)
+        afterCommit(msg, true)
       else
         -- Sent and its answer lost (cleared with an arming or a link loss, or given up), or refused, which the firmware
         -- does only while armed and then stores the settings at the disarm: the flight controller may have stored them.
@@ -1621,6 +1663,8 @@ function M.start(desc, mode, evidence, waited)
     ticket = background and desc.ticket or nil,
     client = desc.client or ("save:" .. tostring(desc.pageId or "page")),
     reboot = reboot,
+    -- Of its own or behind it: owed where the save is lost (noteUnstored).
+    wantsRestart = (reboot or desc.restartBehind) and true or nil,
     saved = false,
     dismissed = false,
     stepIndex = 0,
@@ -1628,6 +1672,8 @@ function M.start(desc, mode, evidence, waited)
     phaseStart = { key = PHASE.WRITE .. ":0", at = nowSeconds() },
     -- The board the writes go to; a restart offered after this save fails reaches only that one.
     mcuId = mcuId,
+    -- Armed since then, no restart goes out behind the save (driveOwedRestart), however late a stopped pass ends it.
+    armedCount = background and desc.restartBehind == true and armedChanges() or nil,
     -- The link the page was opened on. The queue sends the run's writes to that flight controller only.
     link = link,
     -- An unidentified read cannot be renewed in a run that waits behind the UID request.
@@ -1719,14 +1765,18 @@ function M.cancelBackground(ticket)
   local waiting = type(ticket) == "table" and takeWaiting(ticket)
   if waiting then endWaiting(waiting, "cancelled") return true end
   if type(ticket) ~= "table" or not run or not run.background or run.ticket ~= ticket then return false end
-  if run.result then return true end
+  -- Ended by a pass that was stopped before the caller got its result.
+  if run.result then
+    ticket.result = run.result
+    return true
+  end
   local msg = run.waitsFor
   local sent = wentOut(msg)
   local commit = run.phase == PHASE.COMMIT and msg and msg.command == 250
   if sent and msg.isWrite and not commit then run.sentAny = true end
   -- The queue may already possess the EEPROM acknowledgement even though
   -- its callback was stopped. Preserve the observed board outcome.
-  if commit and msg.buf then run.saved = true end
+  if commit and msg.buf then run.saved, run.savedAt = true, msg.answeredAt or nowSeconds() end
   finish("failed", { reason = "cancelled", commitSent = commit and (sent or msg.buf ~= nil) or nil })
   return true
 end
@@ -1741,17 +1791,23 @@ function M.offersRestart(result)
     and result.saved ~= true and result.sentAny == true
 end
 
---- Did a save leave values of this write command on the flight controller without storing them? A page that writes, or asks
--- for a restart, only where something differs from what it read does it then in any case.
 -- Behind a lost link the flight controller has to say first who it is: until then the answer is yes, for any of them.
-function M.unstored(command)
-  if S.unstoredAny and not S.unstoredAny[command] then return true end
-  if not S.unstored or not ensureDeps() then return false end
+local function isKept(boards, command)
+  if not boards or not ensureDeps() then return false end
   local id = boardId()
-  for board, marks in pairs(S.unstored) do
+  for board, marks in pairs(boards) do
     if marks[command] and (id == nil or board == id or board == "") then return true end
   end
   return false
+end
+
+--- Did a save leave values of this write command on the flight controller without storing them, or a restart owed for them? A page
+-- that writes, or asks for a restart, only where something differs from what it read does it then in any case.
+-- `restartOnly`: only the restart, for a caller that has just read what the flight controller runs.
+function M.unstored(command, restartOnly)
+  local any = S.unstoredAny
+  if any and (any.restart or not restartOnly and not any[command]) then return true end
+  return isKept(S.restartOwed, command) or not restartOnly and isKept(S.unstored, command)
 end
 
 --- Can a restart be sent right now? A link that answers, the board the failed save wrote to, and a
@@ -1767,19 +1823,9 @@ function M.restartPossible()
     and sameBoard(type(result) == "table" and result.mcuId or nil)
 end
 
---- The restart offered after such a failure: MSP_REBOOT, then the same wait for the board that a
--- save asking for a reboot goes through. Nothing is written or stored. Returns false and a reason
--- when it refuses.
-function M.restartAfterFailure()
-  if S.run then
-    logf("warn", "restart refused reason=busy")
-    return false, "busy"
-  end
-  local result = S.outcome and S.outcome.result or nil
-  if not M.offersRestart(result) then
-    logf("warn", "restart refused reason=nothing_to_restore")
-    return false, "nothing_to_restore"
-  end
+-- MSP_REBOOT for the board `result` names, then the same wait for it that a save asking for a reboot goes
+-- through. Nothing is written or stored. Returns false and a reason when it refuses.
+local function restartBoard(result, why, armedCount)
   if not ensureDeps() then
     logf("warn", "restart refused reason=msp_runtime_unavailable")
     return false, "msp_runtime_unavailable"
@@ -1821,12 +1867,49 @@ function M.restartAfterFailure()
     phaseStart = { key = PHASE.PREFLIGHT .. ":0", at = nowSeconds() },
     mcuId = result.mcuId,
     link = result.link,
+    armedCount = armedCount,
   }
   dropOutcome()
   changed()
-  logf("info", "restart after a failed save page=%s", tostring(pageId))
+  logf("info", "restart after %s page=%s", why, tostring(pageId))
   startReboot()
   return true
+end
+
+--- The restart offered after such a failure.
+function M.restartAfterFailure()
+  if S.run then
+    logf("warn", "restart refused reason=busy")
+    return false, "busy"
+  end
+  local result = S.outcome and S.outcome.result or nil
+  if not M.offersRestart(result) then
+    logf("warn", "restart refused reason=nothing_to_restore")
+    return false, "nothing_to_restore"
+  end
+  return restartBoard(result, "a failed save")
+end
+
+-- The restart behind a background write that is stored (`desc.restartBehind = true`; a command: the caller restarts for it), where the
+-- flight controller takes the values over only as it starts. A run of its own: a background write has no page to hold and no notice.
+-- Not once the model was armed since the save began, nor late: then the notice of a save whose restart was not seen tells the pilot.
+local function driveOwedRestart()
+  local owed = S.owedRestart
+  if S.run then
+    -- Begun by a pass that was stopped before it had said so.
+    if S.run.restart == true then S.owedRestart = nil end
+    return
+  end
+  local ok, why = false, nil
+  if armedChanges() ~= owed.armed then why = "armed"
+  elseif nowSeconds() - owed.at > RESTART_OWED_SECONDS then why = "late"
+  else ok, why = restartBoard(owed.result, "a stored background write", owed.armed) end
+  if not ok then
+    logf("warn", "restart behind a stored write not sent page=%s reason=%s", tostring(owed.result.pageId), tostring(why))
+    S.outcome = { status = "done", result = { status = "done", saved = true, reboot = true, refused = true, pageId = owed.result.pageId } }
+    changed()
+  end
+  S.owedRestart = nil
 end
 
 --- The read after the connect steps: whether they set the clock again.
@@ -1850,6 +1933,7 @@ function M.wakeup()
     ensureDeps()
     dropOwedMessages()
   end
+  if S.owedRestart then driveOwedRestart() end
   if S.waiting and ensureDeps() then driveWaiting() end
   if not S.run then return end
   -- The run state is shared and the module handles above are NOT: they are upvalues of THIS
@@ -1940,19 +2024,24 @@ function M.wakeup()
 end
 
 --- The run that still has something to send, or nil. Behind the restart's command a save only waits for the flight controller.
--- The run keeps its result as it ends, see leftUndone.
+-- The run keeps its result as it ends, see leftUndone. One that stands here with its result was stopped as it ended: what it
+-- owes comes with the next wakeup.
 function M.stillSending()
+  if S.owedRestart then driveOwedRestart() end
   local run = S.run
-  if run and not run.result and (run.release or run.phase ~= PHASE.PROBE and run.phase ~= PHASE.ONCONNECT and run.phase ~= PHASE.VERIFY) then
+  if run and (run.result or run.release or run.phase ~= PHASE.PROBE and run.phase ~= PHASE.ONCONNECT and run.phase ~= PHASE.VERIFY) then
     return run
   end
 end
 
 --- Whether an ended run did less than was asked for: nothing taken or stored, or stored without the restart it needs. Told
--- by the closing tool, as no page is left to show the outcome. A block against arming that may still stand counts as well.
+-- by the closing tool, as no page is left to show the outcome. A block against arming that may still stand counts as well, and
+-- so does a restart behind a stored write that was refused: it had no run, its notice stands until it has been read.
 function M.leftUndone(run)
+  local refused = S.outcome and S.outcome.result
+  if refused and refused.refused then return true end
   local result = run and run.result
-  return result ~= nil and (result.stillBlocked or not (result.saved or result.applied)
+  return result ~= nil and (result.stillBlocked or not (result.saved or result.applied or result.rebootProven)
     or result.status == "done" and result.reboot and result.rebootProven == nil)
 end
 
@@ -2163,7 +2252,7 @@ end
 -- results held for a page are in the shared state and stay; the next caller loads the module again. Answers
 -- whether it went, for a caller that has to drop a reference of its own.
 function M.release()
-  if S.run or S.waiting or S.owedClear or (S.outcome and S.outcome.clearAt) then return false end
+  if S.run or S.waiting or S.owedClear or S.owedRestart or (S.outcome and S.outcome.clearAt) then return false end
   if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("tasks/msp/save_pipeline.lua") end
   return true
 end
@@ -2171,7 +2260,7 @@ end
 function M.reset()
   while S.waiting do endWaiting(takeWaiting(S.waiting[1].desc.ticket), "cancelled") end
   S.run = nil
-  S.owedClear = nil
+  S.owedClear, S.owedRestart = nil, nil
   S.pending = {}
   S.outcome, S.cutByArm = nil, nil
   changed()

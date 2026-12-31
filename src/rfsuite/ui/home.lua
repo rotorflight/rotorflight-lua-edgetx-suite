@@ -2460,13 +2460,14 @@ end
 -- question in place of the generic one, and may require it where the preference would switch the
 -- generic one off. The page supplies the words only: when the write happens stays here, so the
 -- re-checks at dispatch below still stand between the answer and the flight controller.
--- Returns { title, message, always } or nil.
+-- Returns { title, message, always } or nil. A page whose answer is not known, stopped by the instruction limit for
+-- example, may have had a question that has to be asked: `unknown`, and nothing is written (see the press of Save).
 local function getPageSaveConfirm(page)
   if type(page) ~= "table" or type(page.getSaveConfirm) ~= "function" then return nil end
   local ok, confirm = pcall(page.getSaveConfirm, { i18n = state.i18n })
   if not ok then
     reportHookCrash("activePage.getSaveConfirm", state.activePageMenuId, confirm)
-    return nil
+    return { always = true, unknown = true }
   end
   if type(confirm) ~= "table" then return nil end
   return confirm
@@ -2619,6 +2620,14 @@ local function onSave(fromLeavePrompt, onSaved)
     local armedUnknown = armedStateIsUncertain()
     local pageConfirm = getPageSaveConfirm(page)
     local confirmRequired = pageConfirm ~= nil and pageConfirm.always == true
+    if confirmRequired and pageConfirm.unknown then
+      reportSaveOutcome({
+        ok = false,
+        title = SAVE_TEXT.failed_title,
+        message = SAVE_TEXT.confirm_required
+      })
+      return
+    end
     if (savePref == true or armedUnknown or confirmRequired) and lvgl then
       local function tr(key, fallback)
         if state and state.i18n and type(state.i18n.t) == "function" then
@@ -4501,9 +4510,11 @@ function M.closeHeld(event)
     return stood <= 300 and (stood < 100 or event == nil or event == 0)
   end
   -- A save sends its next write when the one before it is answered or read back, so between two of them the queue holds none.
-  local save = state.closeSave
-  local waiting = queue:holdsWrite() or save and SavePipeline.stillSending() == save
-  local failed = save and SavePipeline.leftUndone(save)
+  local save, sending = state.closeSave, SavePipeline and SavePipeline.stillSending()
+  local waiting = queue:holdsWrite() or sending ~= nil
+  local failed = SavePipeline and SavePipeline.leftUndone(save)
+  -- The restart owed behind a stored write begins once the save before it has ended: from then on it is the one to wait for.
+  if sending and not failed then state.closeSave = sending end
   if not waiting and not failed and queue.writesLost <= (state.closeLost or 0) then return false end
   if not state.closeSendSince then
     state.closeSendSince = now

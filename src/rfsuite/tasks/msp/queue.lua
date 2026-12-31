@@ -824,6 +824,7 @@ function Queue:processQueue(now)
       self.retryCount = self.retryCount + 1
       msg.__retryCount = self.retryCount
       msg.__sentAt = now -- answered at once: a save goes by how old an answer is
+      msg.answeredAt = msg.answeredAt or now
       msg.buf = simBuf
       -- The third source, and it is tagged for the same reason `cache` is. This buffer is the
       -- api module's own simulatorResponse constant, or the empty reply of a write that has none:
@@ -949,6 +950,7 @@ function Queue:processQueue(now)
       msg.__dropped = true
       self.common.clearTxBuf()
     end
+    msg.answeredAt = msg.answeredAt or now -- the first answer, and before `buf`, which says that one came
     msg.buf = buf
     -- `src=wire` is the counterpart of the `src=cache` line above, and the pair is the point:
     -- read on its own, neither says whether the bytes came off the transport or out of a table.

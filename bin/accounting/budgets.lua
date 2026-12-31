@@ -463,7 +463,8 @@ return {
     -- Every condition row carries its own ? button and help text since the inline help was added.
     ["page.setup_controls_beepers_configuration_page.build"] = { target = 9850, measured = 7878, proposed = 6450 },
     ["page.setup_controls_beepers_dshot_page.build"] = { target = 3450, measured = 2727 },
-    ["page.setup_controls_blackbox_configuration_page.build"] = { target = 5600, measured = 4476 },
+    -- Every row carries its own ? button and help text since the inline help was added.
+    ["page.setup_controls_blackbox_configuration_page.build"] = { target = 7700, measured = 6130 },
     -- Every field row carries its own ? button and help text since the inline help was added.
     ["page.setup_controls_blackbox_logging_page.build"] = { target = 11300, measured = 9031, proposed = 7050 },
     ["page.setup_controls_blackbox_status_page.build"] = { target = 3800, measured = 3007 },

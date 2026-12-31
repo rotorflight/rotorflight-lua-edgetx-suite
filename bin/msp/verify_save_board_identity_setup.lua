@@ -463,7 +463,7 @@ end
 -- page also writes the debug record after reading STATUS and FEATURE_CONFIG.
 -- Every required reply must belong to the same current identified sequence.
 local blackboxPages = {
-  { page = "setup_controls_blackbox_configuration_page", reads = {101, 36, 80, 59}, commands = "81 60 250" },
+  { page = "setup_controls_blackbox_configuration_page", reads = {101, 36, 80, 59}, commands = "81 60 250 68" },
   { page = "setup_controls_blackbox_logging_page", reads = {36, 80}, commands = "81 250" }
 }
 local BLACKBOX_WRITES = { [81] = true, [60] = true, [EEPROM] = true, [REBOOT] = true }
@@ -1112,7 +1112,7 @@ do
 end
 do
   local task = readyElrs(false)
-  -- Let the real driver finish while the caller has not yet consumed its ticket.
+  -- Let the real driver finish while the caller has not yet consumed its ticket. The restart behind it is a run of its own.
   local wakeup = task.wakeup
   local from = w.cycle
   syncElrs(task)
@@ -1130,10 +1130,10 @@ do
   for _ = 1, 150 do
     local ok, err = pcall(pass)
     if not ok then assert(string.find(tostring(err), "CPU limit", 1, true), err) end
-    if write.ticket.result and not _G.rfsuite.tasks.savePipeline.run then break end
+    if write.ticket.result and not (_G.rfsuite.tasks.savePipeline.run or {}).background then break end
   end
   debug.sethook()
-  check(callbackStops == 2 and write.ticket.result ~= nil and not _G.rfsuite.tasks.savePipeline.run,
+  check(callbackStops == 2 and write.ticket.result ~= nil and not (_G.rfsuite.tasks.savePipeline.run or {}).background,
     "ELRS terminal ticket survives both interrupted callbacks", callbackStops)
   task.wakeup = wakeup
   local session = _G.rfsuite.session
