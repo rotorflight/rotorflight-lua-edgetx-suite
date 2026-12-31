@@ -325,17 +325,11 @@ function M.build(children, zone, state, ctx)
   -- What stands between the segments, where the page would swallow the percentage that runs across them.
   if C.seam ~= nil then UD.rect(children, innerX, innerY, innerW, innerH, C.seam, true, segRounding) end
 
-  local level = UD.fuelLevel(state)
-  local empty = C.empty
+  local segment = UD.fuelSegments(state, C.empty)
   for i = 1, segCount do
     local segX = innerX + (i - 1) * (segW + segGap)
     local thisW = (i == segCount) and segLastW or segW
-    local threshold = (i / segCount) * 100
-    local color = function()
-      local p, fill = level()
-      if p ~= nil and p >= threshold then return fill end
-      return empty
-    end
+    local color = segment((i / segCount) * 100)
     local corner = (i == 1 or i == segCount) and segRounding or 0
     UD.rect(children, segX, innerY, thisW, innerH, color, true, corner)
     if corner > 0 then

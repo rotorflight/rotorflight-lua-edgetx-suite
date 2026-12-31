@@ -614,18 +614,12 @@ function M.fuelGauge(nodes, state, x, y, w, h)
   M.rect(nodes, capX, y + pad + capH - capBaseH, capW, capBaseH, M.C.frame, true, 0)
   M.rect(nodes, bodyX, bodyY, bodyW, bodyH, M.C.frame, false, bodyRounding, 1)
 
-  local level = M.fuelLevel(state)
-  local empty = M.C.empty
+  local segment = M.fuelSegments(state, M.C.empty)
   for i = 1, segCount do
     local top = i - 1
     local segY = innerY + top * (segH + segGap)
     local thisH = (i == segCount) and segLastH or segH
-    local threshold = ((segCount - top) / segCount) * 100
-    local color = function()
-      local p, fill = level()
-      if p ~= nil and p >= threshold then return fill end
-      return empty
-    end
+    local color = segment(((segCount - top) / segCount) * 100)
     local corner = (i == 1 or i == segCount) and segRounding or 0
     M.rect(nodes, innerX, segY, innerW, thisH, color, true, corner)
     if corner > 0 then

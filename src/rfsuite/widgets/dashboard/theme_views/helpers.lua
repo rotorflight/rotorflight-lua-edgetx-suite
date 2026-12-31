@@ -714,8 +714,7 @@ function M.fuel(state)
   return num(state.fuel)
 end
 
--- The fuel reading, decoded once per value change and shared by every node that follows it:
--- a gauge's segments all ask one such closure, so the colour is computed once per change rather than
+-- The fuel reading, decoded once per value change and shared by every node that follows it, so the colour is computed once per change rather than
 -- once per node per frame, and no two of them can disagree about it. The two steps are the theme's
 -- (`M.fuelSteps`).
 function M.fuelLevel(state)
@@ -752,6 +751,28 @@ function M.fuelLevel(state)
     elseif notFull then lastColor = M.C.bar_warn
     else lastColor = M.C.bar_ok end
     return p, lastColor
+  end
+end
+
+-- The colours of a gauge's segments: called once for each threshold, in drawing order. The first segment's colour asks for the
+-- level in every frame and the ones behind it go by that answer, since EdgeTX asks the nodes of a page in the order they
+-- were made, on the build as well (radio/src/lua/lua_lvgl_widget.cpp, callRefs). So the level is worked out once a frame.
+function M.fuelSegments(state, empty)
+  local level = M.fuelLevel(state)
+  local reading, fill, first = nil, nil, true
+  return function(threshold)
+    if first then
+      first = false
+      return function()
+        reading, fill = level()
+        if reading ~= nil and reading >= threshold then return fill end
+        return empty
+      end
+    end
+    return function()
+      if reading ~= nil and reading >= threshold then return fill end
+      return empty
+    end
   end
 end
 
