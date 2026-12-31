@@ -1,0 +1,1 @@
+- **Opening the suite again soon after it was closed can take less long: the dashboard returns its memory in small steps meanwhile (`widgets/dashboard`)**

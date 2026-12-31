@@ -78,6 +78,9 @@ local state = {
   uidReadSettled = false,
   versionReadCompleted = false,
   lastArmed = nil,
+  -- Goes up as tick() goes from disarmed to armed, and with every armed value the decoder takes in until then, and never
+  -- down. So where it has moved an armed value has been read since, also if that is over by now or its link is gone.
+  armings = 0,
   lastConnected = nil,
   -- Whether this link's armed state is known: a current reading of the arming flags or the System
   -- Status word has arrived since the link came up, or ARMED_STATE_WAIT_SECONDS have passed without
@@ -550,34 +553,36 @@ end
 -- their own, and for a moment one can still say disarmed while the other already says armed. Failing
 -- that, the first source with a current reading; failing one, the first with any reading, marked
 -- old. An old row from before the link must not hide a current one.
+-- The third answer goes with a disarmed reading: received within the last third of a second (EdgeTX, isFresh). A sensor that
+-- falls silent while the link goes on stays current for 20 s.
 local function readArmedSources()
   local getSrcV = _G.getSourceValue
   if type(getSrcV) ~= "function" then return nil end
   local oldArmed = nil
-  local disarmed, disarmedCurrent = nil, nil
+  local disarmed, disarmedCurrent, disarmedFresh = nil, nil, nil
   for i = 1, #ARM_SOURCES do
-    local ok, value, current = pcall(getSrcV, ARM_SOURCES[i])
+    local ok, value, current, fresh = pcall(getSrcV, ARM_SOURCES[i])
     if ok and value ~= nil then
       local armed = armedFromValue(value)
       if armed ~= nil then
         if current ~= false then
           if armed then return true, current end
-          if disarmed == nil then disarmed, disarmedCurrent = false, current end
+          if disarmed == nil then disarmed, disarmedCurrent, disarmedFresh = false, current, fresh end
         elseif oldArmed == nil then
           oldArmed = armed
         end
       end
     end
   end
-  if disarmed ~= nil then return false, disarmedCurrent end
+  if disarmed ~= nil then return false, disarmedCurrent, disarmedFresh end
   if oldArmed ~= nil then return oldArmed, false end
   return nil
 end
 
 function Runtime.armedReading()
-  local armed, current = readArmedSources()
+  local armed, current, fresh = readArmedSources()
   if armed == nil then return nil end
-  return armed, current == true
+  return armed, current == true, fresh == true
 end
 
 local function isConnected()
@@ -1594,7 +1599,7 @@ function Runtime.tick()
   if state.heldIdentity or state.identityRestored then armed = settleIdentity(armed) end
   if armed then
     if state.lastArmed ~= true then
-      state.lastArmed = true
+      state.lastArmed, state.armings = true, state.armings + 1
       state.queue:clear()
       log("MSP paused while ARMED", "info")
     end
@@ -1705,10 +1710,11 @@ end
 --- What a host keeps other heavy work out of a call for: how many MSP answers have been handed to whoever asked since
 --- the radio was started, and the id the flight controller has given on this link, nil until then. The dashboard
 --- compares both around its turns of tick() and pump(). Third, whether the craft is known to be armed, by the reading
---- of tick() or by an arm the event runtime has decoded behind it in this same call.
+--- of tick() or by an arm the event runtime has decoded behind it in this same call. Fourth, a count that has moved where
+--- an armed value has been read in between, however short it stood (state.armings).
 function Runtime.passNews()
   return state.queue and state.queue.answersTaken or 0, state.link.id,
-    state.lastArmed == true or (state.link.armedInPass or false) ~= false
+    state.lastArmed == true or (state.link.armedInPass or false) ~= false, state.armings
 end
 
 --- Did a flight go on over this link? True where the link came back with the craft still armed and the flight controller

@@ -212,7 +212,15 @@ EdgeTX gives a widget no way to start a tool script, so the dashboard opens the 
 runs the same tool inside the widget, at full screen, until it is closed, and then shows the
 theme again — or, over a theme that does not take full screen, this menu. A view of the theme's
 that was showing, or that the pilot had closed, does not come back on its own when the tool is
-closed. It is reached three ways, all of them only while the model is disarmed. While the arming
+closed. While the arming sensor (*Arming Flags* or *System Status*) reports the model as disarmed,
+the dashboard gives the closed tool's memory back in small steps, beginning up to about four
+seconds after the close; without that sensor or without a link the radio does it alone, which can
+take longer. Opened again before that is through, the tool comes up all the same, unless less than
+about 1 MB is free or the radio does not say how much: then the memory is cleared first, and the
+screen stands still meanwhile. Once it is through, only a radio with less than 350 kB free clears
+its memory before the tool opens.
+
+The tool is reached three ways, all of them only while the model is disarmed. While the arming
 state cannot be read, as with the link lost in flight, the last one the dashboard has read counts,
 until there is a new reading or a new connection:
 
@@ -250,10 +258,11 @@ Two things are different from the tool started from the tool list:
   at once. When **FLIGHT LOG** or a row of the rolling menu opens the tool on a page, that page is
   built one frame after the tool has started up and appears one frame later.
 - **Some memory stays in use after it is closed.** The pages are released, but the parts of the
-  tool the dashboard shares stay loaded until the widget is. The radio takes the rest back bit
+  tool the dashboard shares stay loaded until the widget is. The rest is taken back bit
   by bit after the close rather than in one go, so the dashboard comes back without holding the
-  closing screen. A page opened again before that is done first clears what the last visit left,
-  so it takes longer to open. With little radio memory free, the closing screen and the next page
+  closing screen. A page opened again before that is done opens on top of it, or first clears what
+  the last visit left where less than about 1 MB is free, or the radio does not say, and then takes
+  longer to open. With little radio memory free, the closing screen and the next page
   wait for the clearing as well.
 
 ## The battery profile page

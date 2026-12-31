@@ -12,7 +12,7 @@ end
 
 local ARM, STAT, CPU = 0x1202, 0x1230, 0x1141
 local function measure(sid, trace, withMsp)
-  local state = { lastArmed = false, link = {} }
+  local state = { lastArmed = false, armings = 0, link = {} }
   local env = setmetatable({}, { __index = _G })
   env._G = env
   env.rfsuite = { loadMode = "t", paths = dofile("src/rfsuite/lib/paths.lua") }

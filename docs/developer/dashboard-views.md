@@ -455,19 +455,37 @@ neither a view, the base layer nor the dashboard's own work runs beside it:
   scene, so the next pass builds the base layer, or with none the quick menu. It runs no full
   garbage collection unless the radio reports less than 350 kB free, where the next build must not
   come on top of the closed tool: that call is not counted by the instruction hook and held the closing
-  screen for seconds on a radio, while the radio steps the widget state's collector on every GUI
-  pass, so what the tool left is collected over the passes that follow -- within one or two
-  collector cycles, since a part of the tool the running cycle had already marked
-  survives that cycle. The close keeps the tool's own tables, and every module it drops from the
+  screen for seconds on a radio. What the tool left is collected over the passes that follow --
+  within one or two collector cycles, since a part of the tool the running cycle had already marked
+  survives that cycle. The radio steps the widget state's collector on every GUI pass; while a closed
+  tool waits, the dashboard adds a share of its own (`returnShare` in `tool_host.lua`, published as
+  `rfsuite.returnTool`) behind the state half of a pass: up to 48 of the smallest collector steps,
+  ended by the step that reaches 20 ms. It takes none on a pass that has read the telemetry, the dearest
+  of a connected dashboard, so that pass has only a few questions on top; none while a build is queued or nothing stands
+  yet, for a second behind a touch, or while in-flight tuning is up. Each needs a value of the arming sensor that
+  says "disarmed" and that was written to the radio's sensor after the close, within the last 3.5 s. By default
+  Rotorflight sends it about every 3 s while it stands and within 0.2 s of a change, so the first share comes
+  up to some 4 s after the close. Nothing counts in the first second the dashboard stands again: a frame from
+  before the close can have waited in the queue until then. A model without that sensor, a lost link and a
+  sensor that has fallen silent get no share: most readers answer "not armed" there as well. Once the
+  dashboard, the MSP runtime or the sensor has shown the model armed, it is over for this closed tool, and
+  the radio returns the rest alone. That holds for an arming between two shares as well: the MSP runtime
+  keeps a count that moves as it finds the model armed, off screen too, and with every armed value the
+  telemetry decoder takes in until then (`state.armings`), and the shares end where it differs from the one at
+  the close, also for a frame from before the close that has waited in the queue. A touch is noted at the start
+  of the pass it comes in, whatever that pass goes on to do. The shares end with the step that finds the tool
+  dead, or 30 s behind the close where something still holds a part of it. The close keeps the tool's own
+  tables, and every module it drops from the
   cache (the cache was a second way to them), in a weak table; the collector clears
   an entry exactly when it finds that table dead and frees its memory over the sweep that follows,
-  which an open inside it does not wait for unless free memory is low. No Lua runs inside the
+  which is the radio's alone and which an open inside it does not wait for unless free memory is low. No Lua runs inside the
   collector for this: a finaliser would run in the radio's per-pass collector step, outside any
   widget call, where an error it raises (a failed allocation, say) escapes the collector and ends
   every widget for the session. The next open, before it loads
-  anything, runs one full collection while that has not happened yet, or when the radio reports
-  less than 350 kB free, and none otherwise. A page opened again at once would otherwise build on
-  top of one or two previous visits' garbage. The record is kept in `tool_host.lua` itself, not on
+  anything, runs one full collection when the radio reports less than 350 kB free, and while the
+  closed tool still waits also when it reports less than 1050 kB or no figure (the simulator): the
+  dearest visit took about 680 kB on a TX15, so with less a page opened again at once could leave less
+  than the 350 kB that count as low. The record is kept in `tool_host.lua` itself, not on
   the widget: the heap is the Lua state's, which every dashboard widget shares. No condition is
   asked while the tool is open, so that pass compares against what the conditions answered when
   it was opened: a theme's view whose condition held then and still holds stays closed, and one
