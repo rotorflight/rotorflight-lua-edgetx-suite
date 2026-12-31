@@ -224,7 +224,10 @@ do
 end
 
 -- `shown`: the phase whose module is drawn, where that is not the phase itself.
+-- `screenStays`: the theme keeps the ground's screen in flight (`inflightStays` in init.lua), and its phase with it.
+local screenStays = false
 local function makeState(phase, shown)
+  if phase == "inflight" and screenStays then shown = "preflight" end
   local armed = phase == "armed" or phase == "inflight"
   return {
     zoneW = width, zoneH = height, zoneX = 0, zoneY = 0,
@@ -496,6 +499,7 @@ if not okInit or type(init) ~= "table" then
   io.stderr:write(folder .. "/init.lua does not return a table\n")
   os.exit(2)
 end
+screenStays = init.inflightStays == true and type(init.inflight) == "string" and init.inflight ~= "" and init.inflight == init.preflight
 
 if type(init.look) == "string" then
   local chunk = loadfile(folder .. "/" .. init.look, "t")
@@ -1000,6 +1004,13 @@ if init.linkLost == true then
   checkLostLink()
 elseif init.linkLost ~= nil then
   red("init.lua: linkLost = " .. tostring(init.linkLost) .. " is not true, so the widget draws its waiting screen")
+end
+
+-- One screen for the ground and the flight (`inflightStays` in init.lua): only for one file, or the word does nothing.
+if init.inflightStays ~= nil and init.inflightStays ~= true then
+  red("init.lua: inflightStays = " .. tostring(init.inflightStays) .. " is not true, so the theme is loaded when the flight begins")
+elseif init.inflightStays == true and not screenStays then
+  red("init.lua: inflightStays = true, but preflight and inflight do not name the same file, so it does nothing")
 end
 
 -- The phase modules, and the phases each of them draws.

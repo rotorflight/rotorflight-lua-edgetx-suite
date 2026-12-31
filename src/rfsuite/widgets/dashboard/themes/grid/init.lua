@@ -3,6 +3,7 @@ local init = {
   -- One module for both: the flight view does not change shape at spool-up.
   preflight = "flight.lua",
   inflight = "flight.lua",
+  inflightStays = true,
   postflight = "postflight.lua",
   -- No `armed` and no `offline` module, and both are decisions rather than omissions.
   --

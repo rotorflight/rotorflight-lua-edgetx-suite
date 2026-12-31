@@ -1,0 +1,1 @@
+- **A flight begins without loading Deck, Grid or Urban a second time, which leaves more room under EdgeTX's instruction limit (`widgets/dashboard`)**

@@ -1,8 +1,8 @@
 -- Free-form phase module for the flight view, before and during a flight. init.lua names
 -- this one file for both `preflight` and `inflight`: the panel reads correctly armed or not,
 -- and a layout that changes under the pilot at spool-up is harder to read than one that stays.
--- The host still reloads the theme on the mode change, as it does for every theme; what it
--- reloads is the same module, cached, and the rebuild it triggers is a warm one.
+-- `inflightStays` in init.lua says so to the host, which then neither loads the theme nor builds the scene again as the
+-- flight begins.
 --
 -- The runtime takes the theme.build branch and hands the returned node list straight to
 -- lvgl.build. Everything is in layout.lua; this file is the host's entry point and nothing else.

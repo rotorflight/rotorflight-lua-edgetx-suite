@@ -61,6 +61,7 @@ local function ask(now)
     set.lookStopped = true
     error(answer, 0)
   end
+  if _G.rfsuite.notePartFailed then _G.rfsuite.notePartFailed() end
   if not set.lookFailed then
     set.lookFailed = true
     log("warn", "the theme's look is not used: %s", reason)

@@ -63,6 +63,7 @@ the widget to find the module for the phase it is in.
 | `fullscreenExit` | string | Optional, read only by `bin/themes/validate.lua`. `"longRtn"` declares that the theme binds no control that leaves fullscreen and relies on a long press on RTN. |
 | `look` | string | Optional. File name of the theme's look for [the views in detail](#the-views-in-detail). |
 | `details` | string | Optional, for a free-form theme that has views in detail of its own: what their ids start with. See [the views in detail](#the-views-in-detail). |
+| `inflightStays` | boolean | Optional. `true` promises that the one file named for `preflight` and `inflight` draws the same screen in both, so nothing is loaded when the flight begins. See [One screen for the ground and the flight](#one-screen-for-the-ground-and-the-flight). |
 | `linkLost` | boolean | Optional, for a free-form theme. `true` promises that the inflight page shows a link lost in flight itself; it then stays in place of the widget's waiting screen. See [A link lost in flight](#a-link-lost-in-flight). |
 | `views` | table | Optional, for a free-form theme. Views of the theme's own, and looks for the widget's: see [Views of a theme's own](#views-of-a-themes-own). |
 
@@ -347,10 +348,43 @@ the shipped themes and for a user theme.
 
 A phase change that resolves to the *same* module does not reload anything, and does not rebuild
 the scene either. What counts is the phase a module is declared for, not its file: a theme that names one
-file for `preflight` and for `inflight` has it loaded again, and the scene rebuilt, when the flight begins.
+file for `preflight` and for `inflight` has it loaded again, and the scene rebuilt, when the flight begins,
+unless it says [`inflightStays`](#one-screen-for-the-ground-and-the-flight).
 That is what keeps the two optional phases free for a theme that does not
 declare them: entering `armed` on a theme without an `armed` module leaves the preflight scene
 standing rather than rebuilding it into itself.
+
+#### One screen for the ground and the flight
+
+A theme that draws the same screen on the ground and in flight names one file for both and may say so in its `init.lua`:
+
+```lua
+return {
+  name = "Mine",
+  preflight = "flight.lua",
+  inflight = "flight.lua",
+  inflightStays = true,
+  postflight = "postflight.lua",
+}
+```
+
+The module and the scene then stay as they stand when the flight begins, which saves the load in one of the dearest calls of a flight. An open
+view in detail is built again only where its own key changes, as at any other time.
+It is a promise, and the theme keeps it itself:
+
+- **What changes in flight is in a function.** What `build` or the file worked out stays as it was on the ground.
+- **`sources` names the readings of both.** It is not asked again when the flight begins. A theme of boxes offers no page for the
+  tiles of the flight: its tiles are the ones of the ground.
+- **`state.themePhase` stays `preflight`** in flight; `state.flightMode` says `inflight`.
+
+`state.alerts` is taken anew at that moment all the same, so read it from `state` each time. The word counts only where both keys name the
+same file.
+
+**The start of the flight still loads, as it does without the word, where anything of the theme failed on the ground:** a file, a view, a
+look or a helper that did not load, a build or a list of readings that raised, a switch that was not found, or the Default theme standing in.
+It is another try for all of them, but not for a view in the widget that was given up: that one is asked for again once another theme
+was chosen in between. It also loads where an `armed` module of its own stands. A theme that looks at the state for which
+screen to draw does without the word. A suite that does not know it loads as ever. Deck, Grid and Urban say it.
 
 Two state fields carry this, and they are not the same question:
 
@@ -925,7 +959,7 @@ the first out for itself will not agree with the announcement that speaks it:
 | `state.packNotFull` | The pack plugged in was not full: `true` when its voltage per cell was below the flight controller's *Full cell voltage* less the *Margin* of the *Pack Not Full* announcement, `false` once it was judged full, `nil` until it has been judged -- which waits for the connect chain to finish and for a pack voltage, a cell count and the battery configuration read over MSP, so it arrives after the first fuel reading. A cell count estimated from the pack voltage is not enough: the verdict waits for the flight controller's, and stays `nil` where *Cell count* is 0 and the flight controller reports one cell for a pack of more, and for a connection on which the model was armed first (`session.armedOnLink`), a link that comes back in flight included. Judged once per connection and kept for the rest of it, so a pack running down in flight does not turn it `true`; judged again after a reconnect. It is the verdict `lib/audio.lua` speaks for that announcement, decided in one place (`Audio.packNotFull`) and published here on the telemetry cadence; it does **not** depend on that announcement being switched on. Read it with `== true`: `nil` and `false` both mean "nothing to say". Urban, Grid and Deck draw their fuel gauge orange instead of green while it is `true`. |
 | `state.cellsUnclear` | The cell count the flight controller detected is in doubt. While it is `true` the widget lays the line *Cell count unclear, please check the battery settings* over the lower edge of the zone (`widgets/dashboard/cells_notice.lua`), except in full screen and where the text does not fit. The rule is in `lib/pack_cells.lua` (`unclear`, `unclearNow`): taken once per connection with the verdict above, over with the first arm. A theme needs to do nothing for it. |
 | `state.cellsCounted` | The cell count the pilot is told for a moment after a pack has been plugged in: a table with `cells` and `estimated`, or `nil`. While it is there the widget lays *6S detected* or *about 14S, estimated* over the lower edge of the zone (`widgets/dashboard/cells_notice.lua`), except in full screen and where the text does not fit. The rule is in `lib/pack_cells.lua` (`countNow`): only with *Cell count* 0, once per pack and connection, once the count has been read for two seconds (a cell count sensor that is silent for up to two seconds in between does not start them again), not while the model is armed, an estimate only once the flight controller has answered one cell for a pack estimated about the same, and `nil` while `state.cellsUnclear` is due. A theme needs to do nothing for it; the count itself is `state.batteryCellCount`. |
-| `state.alerts` | The levels of the announcements under *Settings* → *Audio* → *Events*, one entry per alert, resolved the way the alert itself resolves them — the connected model's own ESC temperature levels where it has them, a pair entered the wrong way round put in order — so a theme colouring the same reading agrees with the voice. `lq`, `rssi`, `trss`, `rsnr`, `tsnr`, `tpwr`, `escTemp`, `mcuTemp` and `escLoad` are each `{ on, warn, critical }`; `skipped` is `{ on, count, window }`, the telemetry dropouts alert. Units are the alert's own: percent for the link entries — the link quality, the headroom over the air rate's sensitivity floor (`rssi`, `trss`), the position between its two SNR thresholds (`rsnr`, `tsnr`) and the share of the TX power maximum (`tpwr`, where higher is worse) — degrees Celsius for the temperatures and percent of the ESC's current limit for `escLoad`. `tpwr` also carries `max`, the maximum in mW its shares are of: the pilot's *Maximum (mW)* where *Own Maximum* is on, otherwise the module's Max Power where the TX power alert (which reads it only while it is on) had read it when the theme was loaded, and *Maximum (mW)* otherwise — a read that finishes later is taken at the next load. `on` is the alert's own switch; whether a theme colours a reading whose alert is off is the theme's choice. Resolved when the theme is loaded — saving the announcement settings reloads it, as saving the theme's own settings does — so a box may read it in a threshold's limit; read-only, a fresh table per load, nothing per frame. An alert the suite does not have is absent rather than a placeholder. Urban's link bars read it, and so does the Default theme's link quality box where its *Colour at alert levels* is on. |
+| `state.alerts` | The levels of the announcements under *Settings* → *Audio* → *Events*, one entry per alert, resolved the way the alert itself resolves them — the connected model's own ESC temperature levels where it has them, a pair entered the wrong way round put in order — so a theme colouring the same reading agrees with the voice. `lq`, `rssi`, `trss`, `rsnr`, `tsnr`, `tpwr`, `escTemp`, `mcuTemp` and `escLoad` are each `{ on, warn, critical }`; `skipped` is `{ on, count, window }`, the telemetry dropouts alert. Units are the alert's own: percent for the link entries — the link quality, the headroom over the air rate's sensitivity floor (`rssi`, `trss`), the position between its two SNR thresholds (`rsnr`, `tsnr`) and the share of the TX power maximum (`tpwr`, where higher is worse) — degrees Celsius for the temperatures and percent of the ESC's current limit for `escLoad`. `tpwr` also carries `max`, the maximum in mW its shares are of: the pilot's *Maximum (mW)* where *Own Maximum* is on, otherwise the module's Max Power where the TX power alert (which reads it only while it is on) had read it when the theme was loaded, and *Maximum (mW)* otherwise — a read that finishes later is taken at the next load or start of a flight. `on` is the alert's own switch; whether a theme colours a reading whose alert is off is the theme's choice. Resolved when the theme is loaded and as a flight begins — saving the announcement settings reloads it, as saving the theme's own settings does — so a box may read it in a threshold's limit; read-only, a fresh table each time, nothing per frame. An alert the suite does not have is absent rather than a placeholder. Urban's link bars read it, and so does the Default theme's link quality box where its *Colour at alert levels* is on. |
 | `state.eventLog` | What changed on the craft and when: the last thirty transitions, oldest first, each `{ kind, value, text, level, time }`. `kind` is `"armed"`, `"disarmed"`, `"connected"`, `"disconnected"`, `"governor"` or `"esc"`; `value` is the governor state index for `"governor"`; `text` is the speed controller's own verdict for `"esc"`, already in the package's language, and nil otherwise, so the theme names every other kind in its own words; `level` is 1 information, 2 warning, 3 error (the speed controller's levels, which `"esc"` carries and a disconnect takes as 2); `time` is the radio's clock as `HH:MM:SS`, empty on a radio without one. A connection's first governor state is its starting point and is not an entry; its speed controller's first verdict is. An `"esc"` entry exists only while the active theme declares `esc_status_live` — the history reads the verdict the snapshot already resolved and never the sensors. The table is never nil, is kept across connections, and changes only on a transition, so a closure reading the newest entries (`log[#log]`, `log[#log - 1]`, ...) reads a few fields per frame and allocates nothing. |
 
 The plain readings below are for a theme that draws itself. Most are refreshed on the telemetry
@@ -1013,8 +1047,8 @@ exactly like `boxes` -- which is how a theme whose `configure.lua` lets the pilo
 show builds the list from its own configuration.
 
 **It is per phase, and that is structural rather than a setting.** The list belongs to the phase
-module, the widget loads only the module for the phase it is drawing, and it rebuilds the list on
-every phase change. A source a statistics screen needs after the flight therefore costs nothing
+module, the widget loads only the module for the phase it is drawing, and it rebuilds the list with
+every module it loads. A source a statistics screen needs after the flight therefore costs nothing
 while the aircraft is in the air. A theme that covers all three phases from one `widget.lua`
 declares one list, which is read in all three.
 

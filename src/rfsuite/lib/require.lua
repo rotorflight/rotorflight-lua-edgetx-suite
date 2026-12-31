@@ -72,6 +72,13 @@ local function normalizePath(path)
   return BASE_PATH .. path
 end
 
+-- How many parts the screens asked for were not there or failed, in this Lua state. A dashboard that keeps its screen into the flight
+-- compares it with what stood as its theme's load began: with one more, the theme is loaded then, and what is missing asked for again
+-- (widgets/dashboard/runtime.lua). A part that does not come through this file notes itself.
+local function notePartFailed()
+  _G.rfsuite.partsFailed = (_G.rfsuite.partsFailed or 0) + 1
+end
+
 local function requireModule(path, forceReload)
   local fullPath = normalizePath(path)
   if not fullPath then return nil end
@@ -89,6 +96,7 @@ local function requireModule(path, forceReload)
 
   local chunk, err = loadScript(fullPath, _G.rfsuite.loadMode)
   if not chunk then
+    notePartFailed()
     if type(err) == "string" then
       -- Raw print on purpose, here and below: this is the module loader reporting that a
       -- load failed, and the logger may be the very module that could not load.
@@ -118,6 +126,7 @@ local function requireModule(path, forceReload)
     ok, result = pcall(chunk)
   end
   if not ok then
+    notePartFailed()
     print("[require] Error executing " .. tostring(fullPath) .. ": " .. tostring(result))
     local Log = _G.rfsuite and _G.rfsuite.Log
     local said = _G.rfsuite
@@ -165,6 +174,7 @@ local function clearAllModules()
 end
 
 _G.rfsuite.require = requireModule
+_G.rfsuite.notePartFailed = notePartFailed
 _G.rfsuite.clearModule = clearModule
 _G.rfsuite.clearAllModules = clearAllModules
 

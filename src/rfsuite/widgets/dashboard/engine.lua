@@ -44,12 +44,14 @@ end
 -- A theme's grid or its list of tiles for one build. Utils.resolveValue takes a stop for "nothing", and the scene would be
 -- built without a tile. It is not called again here: a function of a pilot's theme that does not end would then never come
 -- back. The stop goes on to the job, which builds again in a call of its own; the third stop in a row is the last.
--- Not for the header and the colours: without those a scene is still worth showing.
-local function resolveForBuild(value, state)
+-- Not for the header and the colours (`spare`): without those a scene is still worth showing.
+local function resolveForBuild(value, state, spare)
   if type(value) ~= "function" then return Utils.resolveValue(value, nil, state) end
   local ok, resolved = pcall(value, nil, state)
-  if not ok and isStop(resolved) then error(resolved, 0) end
+  if not ok and not spare and isStop(resolved) then error(resolved, 0) end
   if ok then return resolved end
+  -- The scene stands without it until its key moves.
+  if _G.rfsuite.notePartFailed then _G.rfsuite.notePartFailed() end
   return nil
 end
 
@@ -91,7 +93,7 @@ end
 -- of the node list is the surface the tiles sit on. A theme that wants the radio
 -- background to show through sets `layout.bgcolor = false`.
 local function buildBackgroundNode(zone, layout, state)
-  local bgcolor = Utils.resolveValue(layout and layout.bgcolor, nil, state)
+  local bgcolor = resolveForBuild(layout and layout.bgcolor, state, true)
   if bgcolor == nil then bgcolor = BLACK end
   if bgcolor == false then return nil end
   return { type = "rectangle", x = zone.x, y = zone.y, w = zone.w, h = zone.h, color = bgcolor, filled = true }
@@ -268,8 +270,8 @@ function Engine.beginBuild(zone, state, theme)
     rects[#rects + 1] = mainRects[i]
   end
 
-  local headerLayout = Utils.resolveValue(theme.header_layout, nil, state)
-  local headerBoxes = Utils.resolveValue(theme.header_boxes, nil, state)
+  local headerLayout = resolveForBuild(theme.header_layout, state, true)
+  local headerBoxes = resolveForBuild(theme.header_boxes, state, true)
   if type(headerLayout) == "table" and type(headerBoxes) == "table" and #headerBoxes > 0 then
     local headerHeight = math.max(24, math.floor(zone.h * 0.16))
     local headerZone = { x = zone.x, y = zone.y, w = zone.w, h = headerHeight }

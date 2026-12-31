@@ -484,9 +484,9 @@ if selfTest then
     { "settings", "the settings page's tiles told the defaults", "app/pages/settings/dashboard/fields_form.lua", "ThemeApi.choices(_G.rfsuite.preferences)", "ThemeApi.choices(nil)" },
     { "settings", "the settings page's tiles without scheme and units", "app/pages/settings/dashboard/fields_form.lua", ", scheme = scheme, units = units, ", ", " },
     { "module", "a loaded file run at each call", API, "    modules[path] = module\n", "" },
-    { "stop", "a file kept before it has run", API, "    module = chunk(suite)\n    modules[path] = module\n",
-      "    modules[path] = {}\n    module = chunk(suite)\n    modules[path] = module\n" },
-    { "module", "a loaded file without the argument", API, "module = chunk(suite)", "module = chunk()" },
+    { "stop", "a file kept before it has run", API, "    if ok then ok, module = pcall(chunk, suite)",
+      "    modules[path] = {}\n    if ok then ok, module = pcall(chunk, suite)" },
+    { "module", "a loaded file without the argument", API, "pcall(chunk, suite)", "pcall(chunk)" },
     { "module", "a pilot's theme read from bytecode", API, 'local mode = user and "t" or', "local mode =" },
     { "module", "every theme taken for a shipped one", API, '(user and "user/" or "system/")', '"system/"' },
   }
