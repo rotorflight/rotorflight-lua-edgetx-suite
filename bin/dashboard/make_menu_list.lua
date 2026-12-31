@@ -3,7 +3,7 @@
 --   widgets/dashboard/menu_targets.lua   the pages the pilot may put in the quick menu: the entries marked
 --                                        `quickMenu` in the manifest
 -- Run it after changing the manifest, and after a change to a title of its entries.
---   lua5.3 bin/dashboard/make_menu_list.lua           writes both
+--   lua5.3 bin/dashboard/make_menu_list.lua           writes both, or neither where the manifest is refused
 --   lua5.3 bin/dashboard/make_menu_list.lua --check   exit 1 where one is stale; changes nothing
 -- Run from the repository root.
 
@@ -287,9 +287,12 @@ elseif arg[1] ~= nil then
   os.exit(2)
 end
 
-for _, file in ipairs(FILES) do
+-- Both texts before either file: opening a file for writing empties it, and a manifest that is refused leaves both as they are.
+local texts = {}
+for i, file in ipairs(FILES) do texts[i] = file.render(loadManifest()) end
+for i, file in ipairs(FILES) do
   local handle = assert(io.open(file.path, "wb"))
-  handle:write(file.render(loadManifest()))
+  handle:write(texts[i])
   handle:close()
   print("make_menu_list: wrote " .. file.path)
 end
