@@ -99,6 +99,17 @@ local FEW = { ["Vbat"] = true, ["RQly"] = true, ["1RSS"] = true, ["2RSS"] = true
 local READINGS = { rpm = "Hspd", current = "Curr", bec_voltage = "Vbec", escTemp = "EscT", mcuTemp = "Tmcu", throttlePercent = "Thr%",
   altitude = "Alt", consumedMah = "Capa", voltage = "Vbat", lq = "RQly", rss1 = "1RSS", rss2 = "2RSS" }
 
+-- Runs `fn` with `hook` asked at each instruction, which may raise. The hook stands inside the pcall alone, or a stop just behind the
+-- end of `fn` would end this test.
+local function stoppable(hook, fn, ...)
+  pcall(function(...)
+    debug.sethook(hook, "", 1)
+    fn(...)
+    debug.sethook()
+  end, ...)
+  debug.sethook()
+end
+
 local w
 local function set(values) for name, value in pairs(values) do Stubs.sensors[name] = value end end
 local function pass()
@@ -410,16 +421,14 @@ do
       local left = nil
       Stubs.tick()
       w.count = w.count + 1
-      debug.sethook(function()
+      stoppable(function()
         if left == nil then
           if asked and not cut then left = at end
         else
           left = left - 1
           if left == 0 then cut = true debug.sethook() error("CPU limit", 0) end
         end
-      end, "", 1)
-      pcall(w.widget.refresh, w.widget, w.event, nil)
-      debug.sethook()
+      end, w.widget.refresh, w.widget, w.event, nil)
       if cut or asked then break end
     end
     _G.getSourceValue, mute = source, false
@@ -769,12 +778,10 @@ do
     assert(Preferences.save(prefs))
     w.widget.preferences.dashboard.theme_preflight = "user/one"
     local left = at * 100
-    debug.sethook(function()
+    stoppable(function()
       left = left - 1
       if left == 0 then debug.sethook() error("CPU limit", 0) end
-    end, "", 1)
-    pcall(w.widget.reload, w.widget, true)
-    debug.sethook()
+    end, w.widget.reload, w.widget, true)
     if left > 0 then loadedAll = true break end
     stops = stops + 1
     for _ = 1, 40 do
