@@ -4075,19 +4075,24 @@ end
 
 -- The entry ids that lead from a root entry down to the page `menuId`, depth first through the
 -- menus the entries open. A menu is entered once per search, so a manifest that links menus in a
--- circle cannot loop.
+-- circle cannot loop. The search passes every entry before the page, in the call that initialises the
+-- tool, and most entries are pages, listed among the menus with nothing in them: those are not entered.
 local function findMenuPath(menuId, entries, path, seen)
   local menus = manifest and manifest.menus or {}
   for i = 1, #entries do
-    local entry = entries[i]
-    path[#path + 1] = entry.id
-    if entry.menuId == menuId then return true end
-    local sub = entry.menuId and menus[entry.menuId] or nil
-    if type(sub) == "table" and type(sub.pages) == "table" and not seen[entry.menuId] then
-      seen[entry.menuId] = true
-      if findMenuPath(menuId, sub.pages, path, seen) then return true end
+    local opens = entries[i].menuId
+    if opens == menuId then
+      path[#path + 1] = entries[i].id
+      return true
     end
-    path[#path] = nil
+    local menu = opens and menus[opens]
+    local pages = menu and menu.pages
+    if pages and pages[1] and not seen[opens] then
+      seen[opens] = true
+      path[#path + 1] = entries[i].id
+      if findMenuPath(menuId, pages, path, seen) then return true end
+      path[#path] = nil
+    end
   end
   return false
 end

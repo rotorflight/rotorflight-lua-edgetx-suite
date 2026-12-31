@@ -54,8 +54,8 @@ OUTPUT = "docs/reference/menu-structure.md"
 
 DOCS_PAGES_DIR = "docs/pages/"
 
-#: The keys that identify an entry or place its tile. Every other key is a condition.
-STRUCTURAL_KEYS = ("id", "title", "menuId", "icon", "row", "col")
+#: The keys that identify an entry, place its tile or offer it elsewhere. Every other key is a condition.
+STRUCTURAL_KEYS = ("id", "title", "menuId", "icon", "row", "col", "quickMenu")
 #: The keys of a menu table that are not a condition of the menu.
 MENU_KEYS = ("title", "pages")
 

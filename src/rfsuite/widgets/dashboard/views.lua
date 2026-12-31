@@ -70,7 +70,7 @@ local function forgetView(widget, id)
     stack.rolls[id] = nil
     if _G.rfsuite.logSteps then viewStep("%s left the stack, its rolling menu starts over", tostring(id)) end
   end
-  if id == M.DEFAULT_VIEW then stack.tree = nil end
+  if id == M.DEFAULT_VIEW then stack.tree, stack.targets = nil, nil end
 end
 
 -- How deep the stack may grow. A push beyond it is refused rather than dropping the bottom
@@ -700,9 +700,21 @@ local SIMPLE_ACTIONS = {
 -- it: the page has to be in the tool's menu and reachable now. A target that is not here is
 -- refused, so a key bound to a page that is not offered does nothing rather than opening the tool
 -- somewhere else.
+--
+-- Beside these, every page the pilot may put in the quick menu (menu_targets.lua), under the rule the
+-- suite's own menu has for it.
 local TOOL_LANDINGS = {
   tools_flight_log_page = "flightLogOffered",
 }
+
+local function landingOffered(widget, page)
+  local condition = TOOL_LANDINGS[page]
+  if condition ~= nil then return M.condition(condition, widget) end
+  local Tree = requireModule("widgets/dashboard/menu_tree.lua")
+  if type(Tree) ~= "table" then return false end
+  local row = Tree.target(widget, M.session(widget), page)
+  return row ~= nil and row.menuId == page and Tree.why(widget, row) == nil
+end
 
 --- The one place an action is read: its verb, and the view id for `openView` or the page for
 --- `openTool:<menuId>`.
@@ -900,8 +912,9 @@ end
 --                   view, and a theme's view whose condition still holds is not opened again
 --   openTool:<menuId>
 --                   the same, with the tool opened on that page rather than on its menu, and
---                   closed again by the back key there; only for a page in TOOL_LANDINGS whose
---                   condition holds, and nothing at all otherwise
+--                   closed again by the back key there; only for a page in TOOL_LANDINGS or one
+--                   the quick menu may hold, while it can be opened, and nothing at all
+--                   otherwise
 --   none            nothing at all; the press did whatever needed doing itself
 --
 -- An `openView` that is refused -- a view this widget does not have, a theme's view that did not
@@ -911,7 +924,21 @@ function M.navigate(widget, after)
   local verb, id = M.parseAction(after)
   if _G.rfsuite.logSteps then viewStep("press: %s %s", tostring(verb), tostring(id)) end
   if verb == "none" then return end
-  if verb == "openView" then
+  -- First: a press on the waiting screen, whose instructions are counted closely, asks for this.
+  if verb == "openTool" then
+    if id ~= nil and not landingOffered(widget, id) then
+      viewLog("tool not opened on '" .. id .. "': that page is not offered now")
+      return
+    end
+    local ToolHost = requireModule("widgets/dashboard/tool_host.lua")
+    if type(ToolHost) == "table" and type(ToolHost.request) == "function"
+      -- A page of the quick menu is a visit, as from the rolling menu: where the link goes or the tool
+      -- refuses the page, the tool closes instead of showing its own menu, which nobody asked for.
+      and ToolHost.request(widget, id, id ~= nil and TOOL_LANDINGS[id] == nil) then
+      newSession(widget)
+      M.invalidate(widget)
+    end
+  elseif verb == "openView" then
     local entry = M.find(widget, id)
     if entry == nil or entry.failed then
       viewLog("view '" .. id .. "' not opened: this widget has no such view")
@@ -956,16 +983,6 @@ function M.navigate(widget, after)
     end
     widget.inflightFullscreen = true
     M.invalidate(widget)
-  elseif verb == "openTool" then
-    if id ~= nil and not M.condition(TOOL_LANDINGS[id], widget) then
-      viewLog("tool not opened on '" .. id .. "': that page is not offered now")
-      return
-    end
-    local ToolHost = requireModule("widgets/dashboard/tool_host.lua")
-    if type(ToolHost) == "table" and type(ToolHost.request) == "function" and ToolHost.request(widget, id) then
-      newSession(widget)
-      M.invalidate(widget)
-    end
   end
 end
 

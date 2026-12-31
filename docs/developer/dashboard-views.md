@@ -320,7 +320,7 @@ string:
 | `done` | The interaction is finished: the stack is emptied. With no base layer that leaves full screen; with one, the base layer — the theme — shows again. From a view that rose by itself over a rolling menu, the battery prompt, it closes that view only, and the menu's place shows again. |
 | `exitFullscreen` | Empty the stack and leave full screen, base layer or not. |
 | `openTool` | Open the suite's tool inside the widget, where the model is disarmed. It is refused while `state.armed` is true, which holds the last reading while there is none. The tool takes full screen until it is closed; see [The tool](#the-tool). The stack is emptied as for `done`, keeping what the theme's views' conditions last answered, so once the tool is closed the base layer shows, or with none the quick menu, and a theme's view whose condition still holds is not opened again. |
-| `openTool:<menuId>` | The same, with the tool opened on that page instead of on its menu; the back key there closes the tool again, because the pilot came from the widget. Only for a page `views.lua` lists in `TOOL_LANDINGS` — `tools_flight_log_page`, while `flightLogOffered` holds — and nothing at all otherwise, so a key bound to it does nothing while the page is not offered. |
+| `openTool:<menuId>` | The same, with the tool opened on that page instead of on its menu; the back key there closes the tool again, because the pilot came from the widget. Only for a page `views.lua` lists in `TOOL_LANDINGS` — `tools_flight_log_page`, while `flightLogOffered` holds — or one the pilot may put in the quick menu (`menu_targets.lua`), while the model is disarmed and, for a page that needs it, the flight controller has answered with firmware new enough. Nothing at all otherwise, so a key bound to it does nothing while the page is not offered. A page of the second kind closes the tool when the link is lost, as a page opened from the rolling menu does; the Flight Log goes back to the tool's menu. |
 | `none` | Nothing. The press did whatever needed doing itself. |
 
 A missing `after`, and anything that is not one of these, is `none`. `views.parseAction()` is
@@ -336,6 +336,7 @@ built, so the next pass builds the view now on top. The shipped buttons:
 | Quick menu | BATTERY | `openView:battery_pick` |
 | Quick menu | MAIN MENU | `openTool` in the card style; in the rotary style it leads on through the menu, and a page opens with `Views.visit` |
 | Quick menu | FLIGHT LOG, where the pilot has put it in the menu | `openTool:tools_flight_log_page` |
+| Quick menu | a page of the suite, where the pilot has put it in the menu | `openTool:<menuId>` of that page |
 | Quick menu | BATTERY PROFILE | `openView:battery_profile` |
 | Quick menu | the header's X | `done` |
 | Battery profile page | each profile | `none` — the page stays open and its foot line shows the outcome |
@@ -412,10 +413,18 @@ that returns nothing rather than raising when the file cannot be loaded.
 tool script runs — and `widget.refresh` drives it in place of the whole pass, keys included, so
 neither a view, the base layer nor the dashboard's own work runs beside it:
 
-- **Opening** takes two passes after the press: one loads `ui/home.lua`, one calls
+- **Opening** takes two passes after the press: one takes the dashboard's scene down, puts a still
+  *Opening...* in its place and loads `ui/home.lua`, one calls
   `init({ hosted = true })` — with `landing = <menuId>` for `openTool:<menuId>`, which opens that
   page the way the pilot would reach it, through its root entry and its menu, under the menu's
-  own conditions; where a step fails the tool opens on its menu instead. A hosted tool leaves alone what the widget's state already owns:
+  own conditions; where a step fails, the tool closes again, except for a page of `TOOL_LANDINGS` asked for by
+  `openTool:<menuId>`: there it stays open on its menu. The scene goes first because EdgeTX
+  calls the functions its properties are bound to after each pass, on what the pass left of its
+  instruction limit, and disables the widget on a stop there, while the tool does not draw before it has
+  loaded, been initialised and written its colours: a scene left standing would be charged to each of
+  those passes. The notice binds no function. Full screen left, or the model seen armed, before the tool is
+  initialised ends the open, and the dashboard is built again; after that it is the tool's own closing
+  sequence. A hosted tool leaves alone what the widget's state already owns:
   it does not compile the tree, announce, reset the event runner, shut the card log, clear the
   chunk cache or drop `_G.rfsuite` on its way out.
 - **Loading**, from the first of those passes until the tool closes, `loadScript` is the tool

@@ -675,6 +675,7 @@ end
 --   options       – array of { value = any, label = string }
 --   selectedValue – currently selected value (compared with ==)
 --   onSelect      – called with (value) when an option is chosen
+--   opts.comboW   – the field's width, 172 without it; at most the row's
 
 local COMBO_OPTION_H = 44
 
@@ -687,7 +688,7 @@ function Controls.appendComboSelect(children, x, y, w, labelText, options,
   opts = opts or {}
 
   local rowH = opts.rowH or Controls.ROW_H
-  local comboW = 172
+  local comboW = opts.comboW or 172
   if comboW > w then comboW = w end
   local helpText = opts.helpText
   local helpTitle = opts.helpTitle

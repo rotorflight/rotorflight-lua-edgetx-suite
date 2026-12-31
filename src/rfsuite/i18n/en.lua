@@ -4044,10 +4044,13 @@ return {
         help_tele = "TELE: Quick menu by default. Flight log requires a disarmed model.",
       },
       settings_dashboard_quick_menu = {
-        help_place = "The entry in this place; the dash leaves it empty, and an entry chosen twice counts at its first place.",
-        place = "Position %d",
+        help_area = "Where the entry in this place comes from; the dash leaves the place empty.",
+        help_entry = "What this place opens or does; an entry chosen twice counts at its first place.",
+        place_area = "Position %d: area",
+        place_entry = "Entry",
+        area_actions = "Quick actions",
         none = "-",
-        help_message = "Which entries the quick menu shows and in which order. An entry still hides where it does not apply; Battery profile is always the last one.",
+        help_message = "What the quick menu shows and in which order: per place the area, then the entry. Pages open only while disarmed. An entry still hides where it does not apply; Battery profile is always the last one.",
       },
       settings_dashboard_standby = {
         help_field = "What this field shows. Only fields that fit this row are offered.",

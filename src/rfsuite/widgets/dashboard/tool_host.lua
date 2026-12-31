@@ -615,7 +615,55 @@ local function stopped(widget, host, err, phase)
   finish(widget, phase .. " failed", outcome)
 end
 
+-- What stands while the tool loads: the page's colour and one line of text, in the pilot's scheme. No
+-- property is a function, so nothing on it is called in the sweep after a pass.
+local function openingNodes(widget)
+  local general = widget.preferences and widget.preferences.general
+  local colors = requireModule("lib/color_schemes.lua").colors(general and general.color_scheme)
+  local t = (widget.i18n and type(widget.i18n.t) == "function") and widget.i18n.t or function(_, fallback) return fallback end
+  local zone = widget.zone
+  local w, h = zone and zone.w or LCD_W or 320, zone and zone.h or LCD_H or 240
+  return {
+    { type = "rectangle", x = 0, y = 0, w = w, h = h, color = colors.page, filled = true },
+    { type = "label", x = 0, y = math.floor(h / 2) - 10, w = w, text = t("widgets.dashboard.roll_opening", "Opening..."),
+      color = colors.text, align = CENTER, font = MIDSIZE },
+  }
+end
+
+-- The dashboard's scene goes before the first part of the tool is loaded. After the pass EdgeTX calls the
+-- functions that properties of the scene are bound to, on what the pass left of its instruction limit and
+-- outside every pcall here, and a stop there disables the widget. The tool draws only after its load, its
+-- init and its colours, so the scene the pilot pressed on would be swept on top of each of them.
+-- Answers false where the pass was stopped, and is then called again on the next one.
+local function coverScene(widget, host)
+  if host.covered then return true end
+  if not (lvgl and type(lvgl.clear) == "function" and type(lvgl.build) == "function") then return true end
+  -- The runtime's record of the tree on screen goes first: a stop after the clear must not leave a
+  -- cleared scene on record as standing.
+  widget._treeKind, widget._treeKey = nil, nil
+  local ok, err = pcall(function()
+    local nodes = openingNodes(widget)
+    lvgl.clear()
+    lvgl.build(nodes)
+  end)
+  if not ok and isCpuLimit(err) then
+    stopped(widget, host, err, "cover")
+    return false
+  end
+  host.covered = true
+  if not ok then
+    -- The notice could not be made, a colour file that did not load for one. The scene goes all the same:
+    -- an empty screen calls nothing back either.
+    pcall(lvgl.clear)
+    hostLog("no opening notice, the screen stays empty until the tool draws: " .. tostring(err), "warn")
+  elseif _G.rfsuite.logSteps and Log and type(Log.emit) == "function" then
+    pcall(Log.emit, "rfsuite.widget.tool", "scene taken down, the opening notice stands", "trace")
+  end
+  return true
+end
+
 local function loadStep(widget, host)
+  if not coverScene(widget, host) then return end
   local root = _G.rfsuite
   if not host.snapshot then
     collectLeftGarbage()

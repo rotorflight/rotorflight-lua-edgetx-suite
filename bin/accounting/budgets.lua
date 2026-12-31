@@ -448,7 +448,9 @@ return {
     ["page.settings_dashboard_inflight_page.build"] = { target = 10200, measured = 8152 },
     ["page.settings_dashboard_keys_page.build"] = { target = 1400, measured = 1171 },
     ["page.settings_dashboard_overrides_page.build"] = { target = 12200, measured = 9725 },
-    ["page.settings_dashboard_quick_menu_page.build"] = { target = 3750, measured = 2976, proposed = 2500 },
+    -- Raised when each place gained a second row, the area before the entry, and a sixth place: ten choice
+    -- rows on the default menu where there were five. Target: measured x 1.25, rounded up to the next 50.
+    ["page.settings_dashboard_quick_menu_page.build"] = { target = 5300, measured = 4219, proposed = 2500 },
     -- Priced on the Default theme's Before flight page (measure.lua, SETTINGS_THEME/SETTINGS_PAGE):
     -- the heaviest of its pages, which reads a phase module and lists its tiles.
     ["page.settings_dashboard_settings_page.build"] = { target = 18650, measured = 12895 },
