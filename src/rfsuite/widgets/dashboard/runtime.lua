@@ -7231,7 +7231,7 @@ function Runtime.new(zone, options)
       end
       nextRenderKey = self._cachedRenderKey
       local zoneView = self._zoneView
-      if zoneView ~= nil and zoneView.pages ~= nil then viewSources = viewSnapshotSources(self, zoneView, true) end
+      if zoneView ~= nil and zoneView.pages ~= nil then viewSources = utils.asNext(self, viewSnapshotSources, zoneView, true) end
     end
 
     if viewSources ~= self._snapshotSources then
