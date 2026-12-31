@@ -104,8 +104,9 @@ service widget and a tool hosted by the dashboard all use the same event runtime
    answered, or not for two seconds. Its code is loaded only then; a failed load is tried again 10 s later. One request at a time with a single 2 s attempt. An answer without a usable count -- the
    flight controller has not detected the pack yet, or its count is too low for the voltage -- is asked
    again like no answer, after 1 s and then after a pause that doubles, up to 60 s. An answer that comes after the
-   pack was seen to be taken off, or for the battery profile before, is ignored, and the count is asked for anew at
-   once. The answer does not say which pack it is for: where no reading showed the change, it is taken if it fits the
+   pack was seen to be taken off is ignored, and the count is asked for anew at once; one that comes later still, when that
+   new question is out, cannot be told from its answer. The first answer that names another battery profile is left aside
+   too, and asked for again at once; a further one is taken if it fits the voltage it came with, as the profile's sensor can be silent. The answer does not say which pack it is for: where no reading showed the change, it is taken if it fits the
    voltage it came with. An arm does not end
    it: it goes on after the disarm. Where the answer is one cell for a pack of more,
    `session.boardCellsWanted` holds the pack voltage of that answer: the estimate stays until a usable

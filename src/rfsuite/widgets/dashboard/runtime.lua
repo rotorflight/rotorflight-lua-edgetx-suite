@@ -4710,14 +4710,17 @@ readTelemetry = function(state, audioState)
   -- (lib/pack_cells.lua). A count from the voltage is a guess; the last count the sensor gave is kept
   -- across connections (`cellSensorCount`, forgotten when a wait for it runs out), and a guess that
   -- differs from it holds the gate's first opening for the sensor's answer (updateVoltageThemeConfig).
-  -- After the arm state of this pass, since a count is only given up on the ground.
+  -- After the arm state of this pass, since a count is only given up on the ground. A disarm reading that was refused says
+  -- neither, and `armed` is false until a reading is taken: a pack that is off then is judged with the next arm state.
   -- Logged when the count or its source changes, never per pass.
   local cellsBefore, cellSourceBefore = state.batteryCellCount, state.batteryCellSource
   local cells, cellSource = cellsBefore, cellSourceBefore
   local cellsSensed = getSensor("battery_cell_count")
   if PackCells and (cellsSensed ~= nil or not _G.rfsuite.streamGone) then
+    local unsure = nil
+    if type(armState) == "number" then unsure = type(armTaken) ~= "number" end
     cells, cellSource = PackCells.resolve(cellsSensed, voltageValue, cellsBefore,
-      cellSourceBefore, state.armed == true)
+      cellSourceBefore, state.armed == true, unsure)
   end
   setField("batteryCellCount", cells)
   state.batteryCellSource = cellSource

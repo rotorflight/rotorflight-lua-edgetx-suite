@@ -191,6 +191,7 @@ end
 local function dropBoardCells(session)
   if PackCellsRead then PackCellsRead.stop() end
   PackCellsRead, session.boardCells, session.boardCellsWanted, session.cellsSensedAt = nil, nil, nil, nil
+  session.packOffUnsure = nil -- of the pack before as well (lib/pack_cells.lua)
   state.cellsLoadAfter = 0
 end
 
