@@ -12,6 +12,7 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
+local Rows = nil
 local Common = nil
 local ApiVersion = nil
 local t = nil
@@ -68,17 +69,6 @@ local function getBaseTitle()
   return pageText(nil, "title", "PID Controller")
 end
 
-local function formatValue(val, spec)
-  val = tonumber(val) or 0
-  local scale = spec.scale or 1
-  local mult = spec.mult or 1
-  local decimals = spec.decimals or 0
-  
-  local displayVal = (val * mult) / scale
-  local fmt = "%." .. tostring(decimals) .. "f"
-  return string.format(fmt, displayVal)
-end
-
 local function isAtLeastVersion(req)
   local session = getSession()
   local rawApiVersion = session and session.apiVersion
@@ -89,6 +79,12 @@ local function isAtLeastVersion(req)
 end
 
 
+
+local function field(label, key, spec)
+  local made = Rows.field(ui, label, key, spec)
+  made.set = Reader.setter(ui, RECORD, made.set)
+  return made
+end
 
 local function appendSingleFieldRow(children, x, y, w, labelText, label1, key1, spec1)
   local rowH = (Controls and Controls.ROW_H) or 40
@@ -126,161 +122,7 @@ local function appendSingleFieldRow(children, x, y, w, labelText, label1, key1, 
     }
   end
 
-  local rawMin = spec1.min or 0
-  local rawMax = spec1.max or 1000
-  local stepSize = spec1.step or 1
-
-  children[#children + 1] = {
-    type = "numberEdit",
-    x = xEdit1,
-    y = cellTop,
-    w = editW1,
-    min = math.floor(rawMin / stepSize),
-    max = math.ceil(rawMax / stepSize),
-    active = function() return true end,
-    get = function()
-      local rVal = ui.config[key1] or rawMin
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      return math.floor(rVal / stepSize)
-    end,
-    set = Reader.setter(ui, RECORD, function(val)
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      ui.config[key1] = rVal
-      ui.dirty = true
-    end),
-    display = function(val)
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      return formatValue(rVal, spec1) .. spec1.suffix
-    end
-  }
-
-  children[#children + 1] = {
-    type   = "rectangle",
-    x = x, y = y + rowH,
-    w = w, h = 1,
-    color  = Palette.border, filled = true
-  }
-
-  return rowH + 1
-end
-
-local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spec1, label2, key2, spec2)
-  local rowH = (Controls and Controls.ROW_H) or 40
-  local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
-  local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
-  
-  local editW   = math.floor(w * 0.24)
-  local labelW  = math.floor(w * 0.14)
-  local gap     = 8
-  local margin  = 10
-  local labelGap = 4
-  
-  local xEdit2  = x + w - editW - margin
-  local xLabel2 = xEdit2 - labelW - gap
-  local xEdit1  = xLabel2 - editW - gap
-  local xLabel1 = xEdit1 - labelW - gap
-  local mainW   = xLabel1 - x - 8
-  
-  -- Left main label
-  if rowLabel and rowLabel ~= "" then
-    children[#children + 1] = {
-      type  = "label",
-      x = x, y = labelY,
-      w = mainW,
-      text  = rowLabel,
-      color = Palette.text,
-      font  = SMLSIZE
-    }
-  end
-  
-  -- Column 1
-  children[#children + 1] = {
-    type  = "label",
-    x = xLabel1, y = labelY,
-    w = labelW - labelGap,
-    text  = label1,
-    color = Palette.text,
-    font  = SMLSIZE,
-    align = RIGHT
-  }
-  
-  local spec = spec1
-  local rawMin = spec.min or 0
-  local rawMax = spec.max or 1000
-  local stepSize = spec.step or 1
-  children[#children + 1] = {
-    type = "numberEdit",
-    x = xEdit1,
-    y = cellTop,
-    w = editW,
-    min = math.floor(rawMin / stepSize),
-    max = math.ceil(rawMax / stepSize),
-    active = function() return true end,
-    get = function()
-      local rVal = ui.config[key1] or rawMin
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      return math.floor(rVal / stepSize)
-    end,
-    set = Reader.setter(ui, RECORD, function(val)
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      ui.config[key1] = rVal
-      ui.dirty = true
-    end),
-    display = function(val)
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      return formatValue(rVal, spec) .. spec.suffix
-    end
-  }
-
-  -- Column 2
-  if label2 and key2 and spec2 then
-    children[#children + 1] = {
-      type  = "label",
-      x = xLabel2, y = labelY,
-      w = labelW - labelGap,
-      text  = label2,
-      color = Palette.text,
-      font  = SMLSIZE,
-      align = RIGHT
-    }
-    
-    local specB = spec2
-    local rawMinB = specB.min or 0
-    local rawMaxB = specB.max or 1000
-    local stepSizeB = specB.step or 1
-    children[#children + 1] = {
-      type = "numberEdit",
-      x = xEdit2,
-      y = cellTop,
-      w = editW,
-      min = math.floor(rawMinB / stepSizeB),
-      max = math.ceil(rawMaxB / stepSizeB),
-      active = function() return true end,
-      get = function()
-        local rVal = ui.config[key2] or rawMinB
-        if rVal < rawMinB then rVal = rawMinB end
-        if rVal > rawMaxB then rVal = rawMaxB end
-        return math.floor(rVal / stepSizeB)
-      end,
-      set = Reader.setter(ui, RECORD, function(val)
-        local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
-        if rVal < rawMinB then rVal = rawMinB end
-        if rVal > rawMaxB then rVal = rawMaxB end
-        ui.config[key2] = rVal
-        ui.dirty = true
-      end),
-      display = function(val)
-        local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
-        return formatValue(rVal, specB) .. specB.suffix
-      end
-    }
-  end
+  Rows.place(children, xEdit1, cellTop, editW1, field(label1, key1, spec1))
 
   children[#children + 1] = {
     type   = "rectangle",
@@ -297,7 +139,6 @@ local function appendTripleFieldRow(children, x, y, w, i18n, labelText, key0, sp
   local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
   local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
 
-  -- Calculate the exact same startX as appendDualFieldRow to keep alignment consistent
   local editW   = math.floor(w * 0.20)
   local labelW  = math.floor(w * 0.14)
   local gap     = 8
@@ -306,7 +147,7 @@ local function appendTripleFieldRow(children, x, y, w, i18n, labelText, key0, sp
   local xEdit2  = x + w - editW - margin
   local xLabel2 = xEdit2 - labelW - gap
   local xEdit1  = xLabel2 - editW - gap
-  local startX  = xEdit1 - labelW - gap -- This matches xLabel1 in appendDualFieldRow
+  local startX  = xEdit1 - labelW - gap
   
   local rightEdge = x + w - margin
 
@@ -361,36 +202,7 @@ local function appendTripleFieldRow(children, x, y, w, i18n, labelText, key0, sp
         align = RIGHT
       }
 
-      local rawMin = spec.min or 0
-      local rawMax = spec.max or 250
-      local stepSize = spec.step or 1
-
-      children[#children + 1] = {
-        type = "numberEdit",
-        x = editX[i],
-        y = cellTop,
-        w = editW,
-        min = math.floor(rawMin / stepSize),
-        max = math.ceil(rawMax / stepSize),
-        active = function() return true end,
-        get = function()
-          local rVal = ui.config[key] or rawMin
-          if rVal < rawMin then rVal = rawMin end
-          if rVal > rawMax then rVal = rawMax end
-          return math.floor(rVal / stepSize)
-        end,
-        set = Reader.setter(ui, RECORD, function(val)
-          local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-          if rVal < rawMin then rVal = rawMin end
-          if rVal > rawMax then rVal = rawMax end
-          ui.config[key] = rVal
-          ui.dirty = true
-        end),
-        display = function(val)
-          local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-          return formatValue(rVal, spec) .. spec.suffix
-        end
-      }
+      Rows.place(children, editX[i], cellTop, editW, field(prefixes[i], key, spec))
     end
   end
 
@@ -483,6 +295,7 @@ function M.getViewState(requestRebuild, i18n)
 end
 
 function M.build(ctx)
+  if not Rows then Rows = loadModule("ui/field_rows.lua")(Controls) end
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -506,11 +319,11 @@ function M.build(ctx)
   end
 
   -- Specs
-  local specDecay  = { scale=10, mult=1, min=0, max=250, suffix="s", decimals=1 }
-  local specLimitC = { scale=1, mult=1, min=0, max=250, suffix="°", decimals=0 }
-  local specLimitE = { scale=1, mult=1, min=0, max=180, suffix="°", decimals=0 }
-  local specCutoff = { scale=1, mult=1, min=1, max=100, suffix="Hz", decimals=0 }
-  local specGain   = { scale=1, mult=1, min=0, max=250, suffix="", decimals=0 }
+  local specDecay  = { scale=10, min=0, max=250, suffix="s", decimals=1 }
+  local specLimitC = { scale=1, min=0, max=250, suffix="°", decimals=0 }
+  local specLimitE = { scale=1, min=0, max=180, suffix="°", decimals=0 }
+  local specCutoff = { scale=1, min=1, max=100, suffix="Hz", decimals=0 }
+  local specGain   = { scale=1, min=0, max=250, suffix="", decimals=0 }
 
   -- 1) Ground Error Decay (single right-aligned field)
   cursorY = cursorY + appendSingleFieldRow(children, x, cursorY, w,
@@ -519,11 +332,24 @@ function M.build(ctx)
   )
 
   -- 2) Inflight Error Decay (dual field: Time & Limit)
-  cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-    pageText(i18n, "inflight_error_decay", "Inflight Error Decay"),
-    pageText(i18n, "time", "Time"), "error_decay_time_cyclic", specDecay,
-    pageText(i18n, "limit", "Limit"), "error_decay_limit_cyclic", specLimitC
-  )
+  local rows = {
+    { name = pageText(i18n, "inflight_error_decay", "Inflight Error Decay"),
+      left = field(pageText(i18n, "time", "Time"), "error_decay_time_cyclic", specDecay),
+      right = field(pageText(i18n, "limit", "Limit"), "error_decay_limit_cyclic", specLimitC) }
+  }
+  -- 3b) Master gains (dual field: Cyclic & Yaw). They came without an API version change, so the
+  -- row goes by the PID profile reply that carried them (session.hasMasterGain, set by
+  -- tasks/msp/api/pid_profile.lua) and not by the version; the merged values alone can be left
+  -- over from an earlier board.
+  local session = getSession()
+  if session and session.hasMasterGain == true and type(ui.config.cyclic_master_gain) == "number" then
+    local specMaster = { scale=1, min=25, max=200, suffix="%", decimals=0 }
+    rows[2] = { name = pageText(i18n, "master_gain", "Master Gain"),
+      left = field(pageText(i18n, "cyclic", "Cyclic"), "cyclic_master_gain", specMaster),
+      right = field(pageText(i18n, "yaw", "Yaw"), "yaw_master_gain", specMaster) }
+  end
+  local columns = Rows.columns(w, rows)
+  cursorY = cursorY + Rows.append(children, x, cursorY, w, columns, rows[1])
 
   -- 3) Error decay stick gain (single field, API 12.10 and later). It scales the cyclic decay
   -- on the ground and in flight alike, so it has a row of its own rather than a third column.
@@ -534,18 +360,8 @@ function M.build(ctx)
     )
   end
 
-  -- 3b) Master gains (dual field: Cyclic & Yaw). They came without an API version change, so the
-  -- row goes by the PID profile reply that carried them (session.hasMasterGain, set by
-  -- tasks/msp/api/pid_profile.lua) and not by the version; the merged values alone can be left
-  -- over from an earlier board.
-  local session = getSession()
-  if session and session.hasMasterGain == true and type(ui.config.cyclic_master_gain) == "number" then
-    local specMaster = { scale=1, mult=1, min=25, max=200, suffix="%", decimals=0 }
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-      pageText(i18n, "master_gain", "Master Gain"),
-      pageText(i18n, "cyclic", "Cyclic"), "cyclic_master_gain", specMaster,
-      pageText(i18n, "yaw", "Yaw"), "yaw_master_gain", specMaster
-    )
+  if rows[2] then
+    cursorY = cursorY + Rows.append(children, x, cursorY, w, columns, rows[2])
   end
 
   -- 4) Error limit (triple field: Roll, Pitch, Yaw)
@@ -634,6 +450,7 @@ function M.onClose()
     })
   else ui.runtime = nil end
   Controls = nil
+  Rows = nil
   Common = nil
   Reader = nil
   ApiVersion = nil

@@ -113,6 +113,10 @@ local SECTION_ARROW_H      = 30
 
 Controls.CTRL_H = CTRL_H
 Controls.LABEL_H = LABEL_H
+-- Where a section's title starts. The large font's line is 42 high on a screen 800 wide and the bar stands 40
+-- below the section's top, so the title ends at the bar; two lower, the tail of a "y" stood on it.
+local SECTION_TITLE_Y      = SECTION_H >= 46 and -2 or 2
+
 Controls.SECTION_H = SECTION_H
 Controls.STATIC_SECTION_H = STATIC_SECTION_H
 Controls.ROW_H = ROW_H
@@ -270,7 +274,7 @@ function Controls.appendSectionHeader(children, x, y, w, title, expanded, onTogg
   -- Title label
   children[#children + 1] = {
     type  = "label",
-    x = x, y = y + 2,
+    x = x, y = y + SECTION_TITLE_Y,
     text  = title,
     color = Palette.text,
     font  = MIDSIZE
@@ -324,7 +328,7 @@ function Controls.appendStaticSectionHeader(children, x, y, w, title)
 
   children[#children + 1] = {
     type  = "label",
-    x = x, y = y + 2,
+    x = x, y = y + SECTION_TITLE_Y,
     text  = title,
     color = Palette.text,
     font  = MIDSIZE
@@ -809,6 +813,8 @@ function Controls.appendTextField(children, x, y, w, labelText, opts)
   local editW = 172
   if editW > w then editW = w end
   local editX = x + w - editW - 10
+  -- Among rows with a `?` the field stands in their column.
+  if opts.besideHelp then editX = editX - HELP_BTN_W - HELP_BTN_GAP end
   local labelW = editX - x - 8
   local editY = Controls.controlY(y, rowH)
 

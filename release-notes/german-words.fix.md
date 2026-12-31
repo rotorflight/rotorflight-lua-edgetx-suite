@@ -1,0 +1,1 @@
+- **German pages use German words for telemetry, pitch, yaw, the sticks and the selected battery (`i18n/de`)**

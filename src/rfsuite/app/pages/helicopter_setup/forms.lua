@@ -107,7 +107,7 @@ function M.attach(w, PortLabels)
   end
   -- The reverse button says whether the axis is reversed now; a getter, so a press shows at once.
   function w:reversalLabel(axis)
-    local normal, reversed = self.L.wrongReverse, self.L.wrongReverse .. "  (" .. self.L.reversed .. ")"
+    local normal, reversed = self.L.wrongReverse, self.L.wrongReverse .. " (" .. self.L.reversed .. ")"
     return function() return self.data.mixer_input.inputs[axis].rate < 0 and reversed or normal end
   end
   function w:ack(key)

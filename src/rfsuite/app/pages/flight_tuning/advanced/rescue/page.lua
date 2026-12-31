@@ -9,9 +9,8 @@ local function loadModule(path)
   return mod
 end
 
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
-
 local Controls = nil
+local Rows = nil
 local Common = nil
 local t = nil
 local Reader = nil
@@ -34,11 +33,11 @@ local modeOptions = {}
 local altHoldOptions = {}
 local flipUpOptions = {}
 
-local specCollective = { scale=10, mult=1, min=0, max=1000, step=10, suffix="%", decimals=0 }
-local specTime       = { scale=10, mult=1, min=0, max=250, suffix="s", decimals=1 }
-local specGain       = { scale=1, mult=1, min=0, max=250, suffix="", decimals=0 }
-local specRate       = { scale=1, mult=1, min=5, max=1000, suffix="°/s", decimals=0 }
-local specAccel      = { scale=1, mult=1, min=0, max=10000, suffix="°/s^2", decimals=0 }
+local specCollective = { scale=10, min=0, max=1000, step=10, suffix="%", decimals=0 }
+local specTime       = { scale=10, min=0, max=250, suffix="s", decimals=1 }
+local specGain       = { scale=1, min=0, max=250, suffix="", decimals=0 }
+local specRate       = { scale=1, min=5, max=1000, suffix="°/s", decimals=0 }
+local specAccel      = { scale=1, min=0, max=10000, suffix="°/s^2", decimals=0 }
 
 local ui = {
   dirty = false,
@@ -79,140 +78,10 @@ local function getBaseTitle()
   return pageText(nil, "title", "Rescue")
 end
 
-local function formatValue(val, spec)
-  val = tonumber(val) or 0
-  local scale = spec.scale or 1
-  local mult = spec.mult or 1
-  local decimals = spec.decimals or 0
-  
-  local displayVal = (val * mult) / scale
-  local fmt = "%." .. tostring(decimals) .. "f"
-  return string.format(fmt, displayVal)
-end
-
-local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spec1, label2, key2, spec2)
-  local rowH = (Controls and Controls.ROW_H) or 40
-  local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
-  local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
-  local mainW    = math.floor(w * 0.18)
-  local labelW1  = math.floor(w * 0.14)
-  local editW1   = math.floor(w * 0.24)
-  local gap      = 8
-  local labelGap = 4
-  
-  -- Left main label
-  children[#children + 1] = {
-    type  = "label",
-    x = x, y = labelY,
-    w = mainW,
-    text  = rowLabel,
-    color = Palette.text,
-    font  = SMLSIZE
-  }
-  
-  -- Column 1
-  local xLabel1 = x + mainW
-  local xEdit1  = xLabel1 + labelW1
-  
-  children[#children + 1] = {
-    type  = "label",
-    x = xLabel1, y = labelY,
-    w = labelW1 - labelGap,
-    text  = label1,
-    color = Palette.text,
-    font  = SMLSIZE,
-    align = RIGHT
-  }
-  
-  local spec = spec1
-  local rawMin = spec.min or 0
-  local rawMax = spec.max or 1000
-  local stepSize = spec.step or 1
-  children[#children + 1] = {
-    type = "numberEdit",
-    x = xEdit1,
-    y = cellTop,
-    w = editW1,
-    min = math.floor(rawMin / stepSize),
-    max = math.ceil(rawMax / stepSize),
-    active = function() return true end,
-    get = function()
-      local rVal = ui.config[key1] or rawMin
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      return math.floor(rVal / stepSize)
-    end,
-    set = Reader.setter(ui, RECORD, function(val)
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      ui.config[key1] = rVal
-      ui.dirty = true
-    end),
-    display = function(val)
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      return formatValue(rVal, spec) .. spec.suffix
-    end
-  }
-
-  -- Column 2
-  if label2 and key2 and spec2 then
-    local labelW2 = math.floor(w * 0.14)
-    local editW2  = math.floor(w * 0.24)
-    local xLabel2 = xEdit1 + editW1 + gap
-    local xEdit2  = xLabel2 + labelW2
-
-    children[#children + 1] = {
-      type  = "label",
-      x = xLabel2, y = labelY,
-      w = labelW2 - labelGap,
-      text  = label2,
-      color = Palette.text,
-      font  = SMLSIZE,
-      align = RIGHT
-    }
-    
-    local specB = spec2
-    local rawMinB = specB.min or 0
-    local rawMaxB = specB.max or 1000
-    local stepSizeB = specB.step or 1
-    children[#children + 1] = {
-      type = "numberEdit",
-      x = xEdit2,
-      y = cellTop,
-      w = editW2,
-      min = math.floor(rawMinB / stepSizeB),
-      max = math.ceil(rawMaxB / stepSizeB),
-      active = function() return true end,
-      get = function()
-        local rVal = ui.config[key2] or rawMinB
-        if rVal < rawMinB then rVal = rawMinB end
-        if rVal > rawMaxB then rVal = rawMaxB end
-        return math.floor(rVal / stepSizeB)
-      end,
-      set = Reader.setter(ui, RECORD, function(val)
-        local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
-        if rVal < rawMinB then rVal = rawMinB end
-        if rVal > rawMaxB then rVal = rawMaxB end
-        ui.config[key2] = rVal
-        ui.dirty = true
-      end),
-      display = function(val)
-        local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
-        return formatValue(rVal, specB) .. specB.suffix
-      end
-    }
-  end
-
-  -- Draw separator line below the row
-  children[#children + 1] = {
-    type   = "rectangle",
-    x = x, y = y + rowH,
-    w = w, h = 1,
-    color  = Palette.border, filled = true
-  }
-
-  return rowH + 1
+local function field(label, key, spec)
+  local made = Rows.field(ui, label, key, spec)
+  made.set = Reader.setter(ui, RECORD, made.set)
+  return made
 end
 
 function M.wakeup(ctx)
@@ -237,6 +106,7 @@ function M.getViewState(requestRebuild, i18n)
 end
 
 function M.build(ctx)
+  if not Rows then Rows = loadModule("ui/field_rows.lua")(Controls) end
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -303,47 +173,31 @@ function M.build(ctx)
     local timeLabel = pageText(i18n, "time", "Time")
     local flipLabel = pageText(i18n, "flip", "Flip")
 
-    -- 3) Pull-up (Collective & Time)
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w, 
-      pageText(i18n, "pull_up", "Pull-up"), 
-      collectiveLabel, "rescue_pull_up_collective", specCollective,
-      timeLabel, "rescue_pull_up_time", specTime
-    )
-
-    -- 4) Climb (Collective & Time)
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w, 
-      pageText(i18n, "climb", "Climb"), 
-      collectiveLabel, "rescue_climb_collective", specCollective,
-      timeLabel, "rescue_climb_time", specTime
-    )
-
-    -- 5) Hover (Collective)
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w, 
-      pageText(i18n, "hover", "Hover"), 
-      collectiveLabel, "rescue_hover_collective", specCollective,
-      nil, nil, nil
-    )
-
-    -- 6) Flip (Fail time & Exit time)
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w, 
-      flipLabel,
-      pageText(i18n, "fail_time", "Fail time"), "rescue_flip_time", specTime, 
-      pageText(i18n, "exit_time", "Exit time"), "rescue_exit_time", specTime
-    )
-
-    -- 7) Gains (Level & Flip)
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w, 
-      pageText(i18n, "gains", "Gains"), 
-      pageText(i18n, "level_gain", "Level"), "rescue_level_gain", specGain, 
-      flipLabel, "rescue_flip_gain", specGain
-    )
-
-    -- 8) Dynamics (Rate & Accel)
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w, 
-      pageText(i18n, "dynamics", "Dynamics"), 
-      pageText(i18n, "rate", "Rate"), "rescue_max_setpoint_rate", specRate, 
-      pageText(i18n, "accel", "Accel"), "rescue_max_setpoint_accel", specAccel
-    )
+    Rows.appendAll(children, x, cursorY, w, {
+      -- 3) Pull-up (Collective & Time)
+      { name = pageText(i18n, "pull_up", "Pull-up"),
+        left = field(collectiveLabel, "rescue_pull_up_collective", specCollective),
+        right = field(timeLabel, "rescue_pull_up_time", specTime) },
+      -- 4) Climb (Collective & Time)
+      { name = pageText(i18n, "climb", "Climb"),
+        left = field(collectiveLabel, "rescue_climb_collective", specCollective),
+        right = field(timeLabel, "rescue_climb_time", specTime) },
+      -- 5) Hover (Collective)
+      { name = pageText(i18n, "hover", "Hover"),
+        left = field(collectiveLabel, "rescue_hover_collective", specCollective) },
+      -- 6) Flip (Fail time & Exit time)
+      { name = flipLabel,
+        left = field(pageText(i18n, "fail_time", "Fail time"), "rescue_flip_time", specTime),
+        right = field(pageText(i18n, "exit_time", "Exit time"), "rescue_exit_time", specTime) },
+      -- 7) Gains (Level & Flip)
+      { name = pageText(i18n, "gains", "Gains"),
+        left = field(pageText(i18n, "level_gain", "Level"), "rescue_level_gain", specGain),
+        right = field(flipLabel, "rescue_flip_gain", specGain) },
+      -- 8) Dynamics (Rate & Accel)
+      { name = pageText(i18n, "dynamics", "Dynamics"),
+        left = field(pageText(i18n, "rate", "Rate"), "rescue_max_setpoint_rate", specRate),
+        right = field(pageText(i18n, "accel", "Accel"), "rescue_max_setpoint_accel", specAccel) }
+    })
   end
 end
 
@@ -376,6 +230,7 @@ function M.onClose()
     })
   else ui.runtime = nil end
   Controls = nil
+  Rows = nil
   Common = nil
   Reader = nil
   t = nil

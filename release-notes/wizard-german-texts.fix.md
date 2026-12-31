@@ -1,0 +1,1 @@
+- **The German link card and the button that reverses the mixer show their whole text (`helicopter_setup`)**

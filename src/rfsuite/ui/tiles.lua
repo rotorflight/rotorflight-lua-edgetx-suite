@@ -23,22 +23,79 @@ local function resolveTileTextColor(isEnabled)
   return Palette.text
 end
 
-local function formatTileText(text)
-  if type(text) ~= "string" then return "" end
-  local len = string.len(text)
-  if len <= 11 then return text end
-  local bestSpace, mid = nil, math.floor(len / 2)
-  for i = 1, len do
-    if string.sub(text, i, i) == " " then
-      if bestSpace == nil or math.abs(i - mid) < math.abs(bestSpace - mid) then
-        bestSpace = i
+local function textWidth(text, font)
+  local fn = lcd and lcd.sizeText
+  if type(fn) == "function" then
+    local ok, w = pcall(fn, text, font)
+    if ok and type(w) == "number" then return w end
+  end
+  return nil
+end
+
+-- Breaks `text` in two lines of at most `room` pixels each, or answers nil: behind a space or a hyphen of its own,
+-- or with `parted` between two syllables, with a hyphen put in. Of the breaks that fit it is the one with the
+-- shortest longer line. A step's number is not put on a line of its own here.
+-- A syllable begins with its last consonant, or with letters that stay together: "sch", "ch", "st", "pr" and
+-- their like. That is right for German and for the few English names.
+-- "\195" is the first byte of a German umlaut.
+local function breakToFit(text, font, room, parted)
+  local best, bestW
+  local function try(first, second)
+    local w = math.max(textWidth(first, font) or 0, textWidth(second, font) or 0)
+    if w <= room and (bestW == nil or w < bestW) then best, bestW = first .. "\n" .. second, w end
+  end
+  if not parted then
+    for at, mark in string.gmatch(text, "()([ %-])") do
+      local first = string.sub(text, 1, mark == "-" and at or at - 1)
+      if not string.find(first, "^%d+%.$") then try(first, string.sub(text, at + 1)) end
+    end
+    return best
+  end
+  -- Only the places where each line can fit, by the length: the room in characters, and a little more.
+  local low, chars = string.lower(text), #text * room / math.max(1, textWidth(text, font) or 1) * 1.15
+  if #text > 2 * chars then return nil end
+  for at in string.gmatch(low, "()[b-df-hj-np-tv-xz][aeiouy\195]") do
+    if at <= chars + 3 and #text - at <= chars then
+      local head = string.sub(low, 1, at)
+      local first = string.find(head, "sch[lmnrw]?$") or string.find(head, "[cpt]h$") or string.find(head, "s[tp]$")
+        or string.find(head, "[bdfgkpt][lr]$") or string.find(head, "ck$") or at
+      head = string.sub(low, 1, first - 1)
+      -- At least two letters of the word, one of them a vowel, stay on the first line.
+      if string.find(head, "[aeiouy\195][^ %-]+$") or string.find(head, "[^ %-][aeiouy]$") then
+        try(string.sub(text, 1, first - 1) .. "-", string.sub(text, first))
       end
     end
   end
-  if bestSpace then
-    return string.sub(text, 1, bestSpace - 1) .. "\n" .. string.sub(text, bestSpace + 1)
+  return best
+end
+
+-- A tile's name on two lines, and the font it is drawn in. More than eleven characters are broken at the space
+-- nearest the middle, as long as both lines fit the tile; EdgeTX would break a longer word at any letter.
+-- A smaller font at a space comes before a parted word.
+local function formatTileText(text, room)
+  if type(text) ~= "string" then return "", SMLSIZE end
+  local len = string.len(text)
+  local whole = textWidth(text, SMLSIZE)
+  if len <= 11 and (whole or 0) <= room then return text, SMLSIZE end
+  local bestSpace, mid = nil, math.floor(len / 2)
+  for i in string.gmatch(text, "() ") do
+    if bestSpace == nil or math.abs(i - mid) < math.abs(bestSpace - mid) then bestSpace = i end
   end
-  return string.sub(text, 1, mid) .. "\n" .. string.sub(text, mid + 1)
+  if bestSpace then
+    local first, second = string.sub(text, 1, bestSpace - 1), string.sub(text, bestSpace + 1)
+    if math.max(textWidth(first, SMLSIZE) or 0, textWidth(second, SMLSIZE) or 0) <= room then
+      return first .. "\n" .. second, SMLSIZE
+    end
+  elseif whole == nil or whole <= room then
+    return text, SMLSIZE
+  end
+  for _, parted in ipairs({ false, true }) do
+    for _, font in ipairs({ SMLSIZE, TINSIZE }) do
+      local broken = breakToFit(text, font, room, parted)
+      if broken then return broken, font end
+    end
+  end
+  return text, TINSIZE
 end
 
 -- The line height of one font, measured. `lcd.sizeText(text, flags)` answers for the font the
@@ -194,13 +251,14 @@ function Tiles.append(children, x, y, size, iconFile, text, focused, pressHandle
     end
   end
 
+  local name, font = formatTileText(text, size - 8)
   children[#children + 1] = {
     type  = "label",
     x = x + 4,
     y = y + math.floor(size * 0.56),
     w = size - 8,
-    text  = formatTileText(text),
-    font  = SMLSIZE,
+    text  = name,
+    font  = font,
     color = live and function() return resolveTileTextColor(enabled()) end
       or resolveTileTextColor(isEnabled),
     align = CENTER

@@ -1865,8 +1865,6 @@ return {
       },
       flight_tuning_advanced_pid_controller = {
         title = "PID Controller",
-        roll = "Roll",
-        pitch = "Pitch",
         yaw = "Yaw",
         time = "Time",
         limit = "Limit",

@@ -1,0 +1,7 @@
+{
+  "id": "layout-details",
+  "name": "Tile names fit and rows end in one column",
+  "commands": [
+    "lua5.3 bin/ui/verify_layout_details.lua"
+  ]
+}
