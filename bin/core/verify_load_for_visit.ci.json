@@ -1,0 +1,7 @@
+{
+  "id": "load-for-visit",
+  "name": "Module loader and a module for one page visit",
+  "commands": [
+    "lua5.3 bin/core/verify_load_for_visit.lua"
+  ]
+}

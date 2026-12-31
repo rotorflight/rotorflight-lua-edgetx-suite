@@ -5,10 +5,19 @@ sidebar_label: Module loader
 
 # The module loader
 
-`rfsuite.require(path)` (`src/rfsuite/lib/require.lua`) loads a suite module once and hands the
-same result to every later caller. A relative `path` is taken under the code root,
-`rfsuite.paths.core` (see below); the loaded results are kept in `rfsuite.modules`, keyed by that
-full path.
+`src/rfsuite/lib/require.lua` publishes two entries, and a caller says with the one it takes how
+long the module lives:
+
+| Entry | For | Instance |
+| --- | --- | --- |
+| `rfsuite.require(path)` | a module several pages, tasks or widgets use (`lib/log.lua`, `ui/controls.lua`) | one for the whole Lua state, handed to every later caller |
+| `rfsuite.loadForVisit(path, ...)` | a module that belongs to one page visit | a new one on every call, held by the caller alone |
+
+A module that only one page uses stays in memory after the page has closed when it is loaded
+through `rfsuite.require`; that is what the second entry is for. A relative `path` is taken under
+the code root, `rfsuite.paths.core` (see below). `rfsuite.require` keeps the loaded results in
+`rfsuite.modules`, keyed by that full path. Down to *Reloading and releasing* this page is about
+`rfsuite.require` where it does not name the other one.
 
 ## Card paths
 
@@ -62,6 +71,32 @@ answer, a miss included, for the life of the Lua state.
 A caller can therefore treat any falsy result as "not available", which is what
 `rfsuite.require(path) or false` followed by `if not mod` relies on.
 
+## A module for one page visit
+
+`rfsuite.loadForVisit(path, ...)` runs the module's file on every call and hands it the arguments
+behind the path (`local a, b = ...` in the file). It keeps nothing: the caller holds the module,
+and it goes with the caller. What the file itself puts elsewhere, or loads through
+`rfsuite.require`, stays. In the tool the compiled chunk of most files stays cached
+(`src/main.lua`), so a second visit runs the file again without reading the card.
+
+| The module's file | `rfsuite.loadForVisit` |
+| --- | --- |
+| returns a value | returns that value |
+| returns nothing | returns `nil` |
+| cannot be read or compiled, or raises an error | returns `nil` and the reason; the file is named on the console and in the log, and once the log has it, not again. Before `lib/log.lua` is loaded only the console has it, on every call |
+| is stopped at the instruction limit | runs it again at once, with the same arguments, as `rfsuite.require` does (see *A load the instruction limit stops*) |
+
+So a page, a task or a save need not know about the limit. A file from outside the suite's folder is
+the exception: it is not run again, and the stop is raised on to the caller, who has to come back in
+a later call. A file of the suite that loads such a one while it is itself being loaded is not run
+again either, as that would run the other one twice: there `rfsuite.require` answers nil and the
+reason, and `rfsuite.loadForVisit` raises the stop on. Whoever takes that error and raises it again
+keeps its text, which holds the mark the loader looks for. The pages that run a pilot's own theme file handle that themselves
+(`app/pages/settings/dashboard/`).
+
+Both entries count a load that failed in `rfsuite.partsFailed`, whoever asked. The dashboard compares that figure to load its
+theme again at the start of a flight where a part may have failed. A file that was only stopped and came through the second time is not counted.
+
 ## A module that has to run once returns its table
 
 Only a value is kept. A module that returns nothing is run again on every `rfsuite.require` of it,
@@ -98,12 +133,15 @@ time -- from the card, unless the tool already holds its compiled chunk (see bel
 ## A load the instruction limit stops
 
 EdgeTX stops a widget call at its instruction limit by raising an error once, and the innermost `pcall` takes it: the
-loader's own, where a module's chunk is running. The rest of that call runs on without a limit. So the loader runs the chunk
-again at once, and the caller gets the module whole. Before, it answered nil, the module that had asked went on without the
+loader's own, where a module's chunk is running. The rest of that call runs on without a limit. So both entries run the
+chunk again at once, and the caller gets the module whole. Before, it answered nil, the module that had asked went on without the
 other one, and was kept like that until the radio restarted.
 
-Only a file under the suite's code root is run again. One that a pilot wrote may not end, and nothing would stop it the second
-time; it is answered with nil and the error, as any file that raises.
+Only a file under the suite's code root is run again, and none whose path holds a `..`, which can lead out of it. One that a pilot wrote may not end, and nothing would stop it the second
+time. `rfsuite.require` answers it with nil and the error, as any file that raises; `rfsuite.loadForVisit` raises the stop on.
+
+A file is therefore run twice after a stop, the first time in part. So what it does at file level must be harmless the second
+time: it fills its own locals and returns them. A file that counts, registers or sends something when it is loaded does not fit.
 
 ## Reloading and releasing
 

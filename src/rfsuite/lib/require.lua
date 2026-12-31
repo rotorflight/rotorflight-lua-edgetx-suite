@@ -3,6 +3,9 @@
 --
 -- Prevents repeated disk reads, bytecode compilation, and redundant
 -- module execution of shared libraries and singletons across the suite.
+--
+-- Two entries, and a caller says with them how long a module lives: rfsuite.require keeps one instance for the whole Lua
+-- state, rfsuite.loadForVisit hands out a new one on every call, which goes with whoever holds it.
 
 _G.rfsuite = _G.rfsuite or {}
 _G.rfsuite.modules = _G.rfsuite.modules or {}
@@ -79,6 +82,50 @@ local function notePartFailed()
   _G.rfsuite.partsFailed = (_G.rfsuite.partsFailed or 0) + 1
 end
 
+-- EdgeTX stopped the widget call at its instruction limit. That is no fault of the file that was running.
+local function isLimitStop(err)
+  return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil
+end
+
+-- Stands in a stop that loadForVisit raises on. A suite file that loaded the stopped one while it was itself loading would else be
+-- run again by its own loader, and the other file with it.
+local NOT_AGAIN = "not run again: "
+
+-- Raw print on purpose: this is the module loader reporting that a load failed, and the logger may be the very module that
+-- could not load. The log gets the line once per file, as a caller may ask again every pass and the ring holds sixty lines;
+-- the console opted out there, as the print went to it. The file is marked behind the line: where the instruction limit stops
+-- the log, the next load of the file says it again, at worst a second time. `printOnce`: not printed again either once it is marked.
+local function reportFailure(fullPath, what, err, printOnce)
+  local root = _G.rfsuite
+  local said = root and root.requireFailures and root.requireFailures[fullPath]
+  if said and printOnce then return end
+  print("[require] " .. what .. " " .. tostring(fullPath) .. ": " .. tostring(err))
+  local Log = root and root.Log
+  if said or type(Log) ~= "table" or type(Log.emit) ~= "function" then return end
+  local ok, why = pcall(Log.emit, "rfsuite.require", string.lower(what) .. " " .. tostring(fullPath) .. ": " .. tostring(err),
+    "error", false)
+  if not ok and isLimitStop(why) then return end
+  root.requireFailures = root.requireFailures or {}
+  root.requireFailures[fullPath] = true
+end
+
+-- What becomes of a chunk whose run ended in `err`; answers as pcall does. The radio's instruction limit is no fault of the file. It
+-- is raised once in a widget call, and the innermost pcall takes it, which is the loader's own; the rest of the call runs on
+-- without a limit. So the file is run again at once, whole. Answered with nil, whoever asked would go on without it: a module kept
+-- like that until the radio restarts, a save given up halfway, a flight not logged.
+-- Only for files of the suite: one a pilot wrote may not end, and nothing would stop it the second time. A path with ".." is taken
+-- for such a one, as it can leave the suite's folder: a theme's box names the file it is drawn by (widgets/dashboard/engine.lua).
+local function runAgain(fullPath, chunk, err, ...)
+  if not isLimitStop(err) or string.find(err, NOT_AGAIN, 1, true)
+    or string.sub(fullPath, 1, #BASE_PATH) ~= BASE_PATH or string.find(fullPath, "..", 1, true) then
+    return false, err
+  end
+  -- In which file a call was stopped. Behind the flag of the lines per load.
+  local Logger = _G.rfsuite and _G.rfsuite.logModuleLoads and _G.rfsuite.Log
+  if Logger then pcall(Logger.emitf, "rfsuite.require", "debug", "%s stopped at the instruction limit, run again", fullPath) end
+  return pcall(chunk, ...)
+end
+
 local function requireModule(path, forceReload)
   local fullPath = normalizePath(path)
   if not fullPath then return nil end
@@ -97,46 +144,15 @@ local function requireModule(path, forceReload)
   local chunk, err = loadScript(fullPath, _G.rfsuite.loadMode)
   if not chunk then
     notePartFailed()
-    if type(err) == "string" then
-      -- Raw print on purpose, here and below: this is the module loader reporting that a
-      -- load failed, and the logger may be the very module that could not load.
-      print("[require] Failed to load " .. tostring(fullPath) .. ": " .. err)
-      local Log = _G.rfsuite and _G.rfsuite.Log
-      local said = _G.rfsuite
-      if type(Log) == "table" and type(Log.emit) == "function" and said then
-        -- Once per file, as a caller may ask again every pass and the ring holds sixty lines. The
-        -- console opted out: the line above already went there.
-        said.requireFailures = said.requireFailures or {}
-        if not said.requireFailures[fullPath] then
-          said.requireFailures[fullPath] = true
-          pcall(Log.emit, "rfsuite.require", "failed to load " .. tostring(fullPath) .. ": " .. err, "error", false)
-        end
-      end
-    end
+    if type(err) == "string" then reportFailure(fullPath, "Failed to load", err) end
     return nil, err
   end
 
   local ok, result = pcall(chunk)
-  -- The radio's instruction limit is no fault of the file. It is raised once in a widget call, and the innermost pcall takes
-  -- it, which is this one; the rest of the call runs on without a limit. So the file is run again at once, whole. Answered
-  -- with nil, the module that asked would go on without it and be kept like that until the radio restarts.
-  -- Only for files of the suite: one a pilot wrote may not end, and nothing would stop it the second time.
-  if not ok and type(result) == "string" and string.find(result, "CPU limit", 1, true)
-    and string.sub(fullPath, 1, #BASE_PATH) == BASE_PATH then
-    ok, result = pcall(chunk)
-  end
+  if not ok then ok, result = runAgain(fullPath, chunk, result) end
   if not ok then
     notePartFailed()
-    print("[require] Error executing " .. tostring(fullPath) .. ": " .. tostring(result))
-    local Log = _G.rfsuite and _G.rfsuite.Log
-    local said = _G.rfsuite
-    if type(Log) == "table" and type(Log.emit) == "function" and said then
-      said.requireFailures = said.requireFailures or {}
-      if not said.requireFailures[fullPath] then
-        said.requireFailures[fullPath] = true
-        pcall(Log.emit, "rfsuite.require", "error executing " .. tostring(fullPath) .. ": " .. tostring(result), "error", false)
-      end
-    end
+    reportFailure(fullPath, "Error executing", result)
     return nil, result
   end
 
@@ -156,6 +172,33 @@ local function requireModule(path, forceReload)
   return result
 end
 
+--- A module that belongs to one page visit: its file is run on every call, with the arguments behind the path, and what it
+--- returns is kept nowhere here. The page holds it, and it goes with the page.
+--
+-- A file that is missing or broken answers nil and the reason, and is reported once (reportFailure). A file the instruction limit
+-- stops is run again at once (runAgain), so nobody has to know about the limit. A stop in a file from outside the suite's folder is
+-- raised on, as that file may not end: the caller has to come back in a later call.
+local function loadForVisit(path, ...)
+  local fullPath = normalizePath(path)
+  if not fullPath then return nil end
+
+  local chunk, err = loadScript(fullPath, _G.rfsuite.loadMode)
+  if not chunk then
+    notePartFailed()
+    err = err or "no reason given"
+    reportFailure(fullPath, "Failed to load", err, true)
+    return nil, err
+  end
+
+  local ok, result = pcall(chunk, ...)
+  if not ok then ok, result = runAgain(fullPath, chunk, result, ...) end
+  if ok then return result end
+  notePartFailed()
+  if isLimitStop(result) then error(string.find(result, NOT_AGAIN, 1, true) and result or NOT_AGAIN .. result, 0) end
+  reportFailure(fullPath, "Error executing", result, true)
+  return nil, result
+end
+
 local function clearModule(path)
   local fullPath = normalizePath(path)
   if fullPath then
@@ -173,9 +216,11 @@ local function clearAllModules()
   end
 end
 
-_G.rfsuite.require = requireModule
 _G.rfsuite.notePartFailed = notePartFailed
+-- rfsuite.require last: a state that finds it takes this file as loaded, also where a stop ended the first load.
+_G.rfsuite.loadForVisit = loadForVisit
 _G.rfsuite.clearModule = clearModule
 _G.rfsuite.clearAllModules = clearAllModules
+_G.rfsuite.require = requireModule
 
 return requireModule
