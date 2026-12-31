@@ -2460,13 +2460,14 @@ end
 -- question in place of the generic one, and may require it where the preference would switch the
 -- generic one off. The page supplies the words only: when the write happens stays here, so the
 -- re-checks at dispatch below still stand between the answer and the flight controller.
--- Returns { title, message, always } or nil.
+-- Returns { title, message, always } or nil. A page whose answer is not known, stopped by the instruction limit for
+-- example, may have had a question that has to be asked: `unknown`, and nothing is written (see the press of Save).
 local function getPageSaveConfirm(page)
   if type(page) ~= "table" or type(page.getSaveConfirm) ~= "function" then return nil end
   local ok, confirm = pcall(page.getSaveConfirm, { i18n = state.i18n })
   if not ok then
     reportHookCrash("activePage.getSaveConfirm", state.activePageMenuId, confirm)
-    return nil
+    return { always = true, unknown = true }
   end
   if type(confirm) ~= "table" then return nil end
   return confirm
@@ -2619,6 +2620,14 @@ local function onSave(fromLeavePrompt, onSaved)
     local armedUnknown = armedStateIsUncertain()
     local pageConfirm = getPageSaveConfirm(page)
     local confirmRequired = pageConfirm ~= nil and pageConfirm.always == true
+    if confirmRequired and pageConfirm.unknown then
+      reportSaveOutcome({
+        ok = false,
+        title = SAVE_TEXT.failed_title,
+        message = SAVE_TEXT.confirm_required
+      })
+      return
+    end
     if (savePref == true or armedUnknown or confirmRequired) and lvgl then
       local function tr(key, fallback)
         if state and state.i18n and type(state.i18n.t) == "function" then
@@ -4066,19 +4075,24 @@ end
 
 -- The entry ids that lead from a root entry down to the page `menuId`, depth first through the
 -- menus the entries open. A menu is entered once per search, so a manifest that links menus in a
--- circle cannot loop.
+-- circle cannot loop. The search passes every entry before the page, in the call that initialises the
+-- tool, and most entries are pages, listed among the menus with nothing in them: those are not entered.
 local function findMenuPath(menuId, entries, path, seen)
   local menus = manifest and manifest.menus or {}
   for i = 1, #entries do
-    local entry = entries[i]
-    path[#path + 1] = entry.id
-    if entry.menuId == menuId then return true end
-    local sub = entry.menuId and menus[entry.menuId] or nil
-    if type(sub) == "table" and type(sub.pages) == "table" and not seen[entry.menuId] then
-      seen[entry.menuId] = true
-      if findMenuPath(menuId, sub.pages, path, seen) then return true end
+    local opens = entries[i].menuId
+    if opens == menuId then
+      path[#path + 1] = entries[i].id
+      return true
     end
-    path[#path] = nil
+    local menu = opens and menus[opens]
+    local pages = menu and menu.pages
+    if pages and pages[1] and not seen[opens] then
+      seen[opens] = true
+      path[#path + 1] = entries[i].id
+      if findMenuPath(menuId, pages, path, seen) then return true end
+      path[#path] = nil
+    end
   end
   return false
 end
@@ -4501,9 +4515,11 @@ function M.closeHeld(event)
     return stood <= 300 and (stood < 100 or event == nil or event == 0)
   end
   -- A save sends its next write when the one before it is answered or read back, so between two of them the queue holds none.
-  local save = state.closeSave
-  local waiting = queue:holdsWrite() or save and SavePipeline.stillSending() == save
-  local failed = save and SavePipeline.leftUndone(save)
+  local save, sending = state.closeSave, SavePipeline and SavePipeline.stillSending()
+  local waiting = queue:holdsWrite() or sending ~= nil
+  local failed = SavePipeline and SavePipeline.leftUndone(save)
+  -- The restart owed behind a stored write begins once the save before it has ended: from then on it is the one to wait for.
+  if sending and not failed then state.closeSave = sending end
   if not waiting and not failed and queue.writesLost <= (state.closeLost or 0) then return false end
   if not state.closeSendSince then
     state.closeSendSince = now

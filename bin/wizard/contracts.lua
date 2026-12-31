@@ -1364,7 +1364,7 @@ return function(h)
     local ratio={options={"1:4","1:8"},selectedIndex=0}
     local fake={MODE_PROBE=0,MODE_ROTORFLIGHT_TO_ELRS=1,MODE_ELRS_TO_ROTORFLIGHT=2,
       start=function(mode) starts[#starts+1]=mode;running=true end,wakeup=function() running=false end,
-      reset=function() running=false end,isRunning=function() return running end,
+      reset=function() running=false end,restartOwed=function() end,isRunning=function() return running end,
       getStatus=function() return "idle" end,getStatusText=function() return "task status" end,
       getRateField=function() return rate end,getRatioField=function() return ratio end,
       selectOption=function(kind,index) choices[#choices+1]={kind,index};running=true end,setOwner=function() end}
@@ -1483,7 +1483,7 @@ return function(h)
     local fake={MODE_PROBE=0,MODE_ROTORFLIGHT_TO_ELRS=1,MODE_ELRS_TO_ROTORFLIGHT=2,
       start=function(mode) starts[#starts+1]=mode;running=true end,
       wakeup=function() wakes=wakes+1;running=false end,
-      reset=function() resets=resets+1;running=false end,
+      reset=function() resets=resets+1;running=false end,restartOwed=function() end,
       isRunning=function() return running end,
       getStatus=function() return "idle" end,getStatusText=function() return "task status" end,
       getRateField=function() return rate end,getRatioField=function() return ratio end,
@@ -1785,9 +1785,18 @@ return function(h)
     eq(session.crsfTelemetryConfig.linkRate,500,"S02 FC rate is published only after EEPROM acknowledgement")
     eq(session.crsfTelemetryConfig.linkRatio,4,"S02 FC ratio is published only after EEPROM acknowledgement")
     check(not task.isRunning(),"S02 acknowledged FC save completes the task")
-    -- An FC whose RAM already holds the module values ends the sync without a write and without an
-    -- EEPROM save, also when a save of those values failed before (Set on both saves them itself).
+    -- Writes above were cut behind their answer, and nothing has restarted the FC since: its values are saved
+    -- once more, for the restart they still owe, although both sides read the same.
     task.reset();w.statusAt=getTime();q.messages={}
+    local pipeline,shared=load("tasks/msp/save_pipeline.lua"),_G.rfsuite.tasks.savePipeline
+    check(pipeline.unstored(74,true),"S02 the cut FC writes leave a restart owed (control)")
+    start(true)
+    eq(q.messages[1] and q.messages[1].command,h.api("uid").command,"S02 a restart still owed: the matching sync verifies UID first")
+    h.pump();save=q.messages[1]
+    eq(save and save.command,h.api("eeprom_write").writeCommand,"S02 a restart still owed: it is the EEPROM save, without rewriting telemetry")
+    -- With none owed an FC whose RAM already holds the module values ends the sync without a write and
+    -- without an EEPROM save (Set on both saves them itself).
+    task.reset();h.pump();shared.restartOwed=nil;w.statusAt=getTime();q.messages={}
     start(true)
     eq(task.getStatus(),"status_rf_matches_elrs","S02 an FC already holding the module values ends the sync as matching")
     eq(#q.messages,0,"S02 an FC already holding the module values gets no write and no EEPROM save from the task")
@@ -8535,7 +8544,7 @@ return function(h)
     local w=world();settle(w);w.step=2;w.rx={}
     w.data.feature_config.enabledFeatures=w.data.feature_config.enabledFeatures & ~(1<<3)
     local task={getRateField=function() return nil end,getRatioField=function() return nil end,
-      isRunning=function() return false end,reset=function() end,setOwner=function() end,
+      isRunning=function() return false end,reset=function() end,setOwner=function() end,restartOwed=function() end,
       getStatusText=function() return "" end,wakeup=function() end,start=function() end}
     local realLoad=w.loadModule
     w.loadModule=function(self,path)
@@ -8569,7 +8578,7 @@ return function(h)
     local status="status_idle"
     local requestedMode,requestedRead,requestedCommit
     local task={getRateField=function() return nil end,getRatioField=function() return nil end,
-      isRunning=function() return false end,reset=function() end,setOwner=function() end,
+      isRunning=function() return false end,reset=function() end,setOwner=function() end,restartOwed=function() end,
       getStatus=function() return status end,getStatusText=function() return "" end,
       wakeup=function() end,start=function(mode,read,commit) requestedMode,requestedRead,requestedCommit=mode,read,commit end,MODE_ELRS_TO_ROTORFLIGHT=2}
     local realLoad=w.loadModule
@@ -8640,7 +8649,7 @@ return function(h)
     local field={id=1,options={"333Hz","500Hz"},selectedIndex=1}
     local fields,running,selected=nil,false,{}
     local task={getRateField=function() return fields end,getRatioField=function() return nil end,
-      isRunning=function() return running end,reset=function() fields,running=nil,false end,setOwner=function() end,
+      isRunning=function() return running end,reset=function() fields,running=nil,false end,setOwner=function() end,restartOwed=function() end,
       getStatus=function() return "status_probe_complete" end,getStatusText=function() return "" end,
       wakeup=function() fields,running=field,false end,start=function() running=true end,
       selectOption=function(kind,index)
@@ -8688,6 +8697,41 @@ return function(h)
     session.telemetryType,w.data.rx_config.serialrx_provider,w.data.feature_config.enabledFeatures=oldType,oldProvider,oldFeatures
     session.crsfTelemetryConfig,session.telemetryConfigBuffer=nil,nil
     task.reset();w.loadModule=realLoad;w.linkTick,w.stopLink=nil,nil
+  end)
+  case("LINK.a-stored-fc-side-owes-the-wizards-restart",function()
+    -- The flight controller takes the link's mode, rate and ratio only as it starts.
+    local w=world();settle(w);w.step=2;w.rx={}
+    local owed,taken=nil,0
+    local task={getRateField=function() return nil end,getRatioField=function() return nil end,
+      isRunning=function() return false end,reset=function() end,setOwner=function() end,
+      restartOwed=function() return owed end,restartTaken=function() owed=nil;taken=taken+1 end,
+      getStatusText=function() return "" end,wakeup=function() end,start=function() end}
+    local realLoad=w.loadModule
+    w.loadModule=function(self,path)
+      if string.find(path,"elrslink_task",1,true) then return task end
+      return realLoad(self,path)
+    end
+    local session=w:session()
+    local oldType,oldProvider,oldFeatures=session.telemetryType,w.data.rx_config.serialrx_provider,w.data.feature_config.enabledFeatures
+    session.telemetryType,w.data.rx_config.serialrx_provider="crsf",9
+    w.data.feature_config.enabledFeatures=oldFeatures|(1<<3)
+    w.statusAt=getTime()
+    local controller=load("app/pages/helicopter_setup/elrs_link.lua").new(w)
+    local card=w:cardDef(L.linkTitle,L.linkHint,{});w.cards={card};w.card=1
+    controller:enter(card);controller.asked=true
+    w.rebootPending,w.savedRebootPending=nil,nil
+    controller:tick()
+    check(w.rebootPending==nil,"LINK nothing stored owes no restart")
+    owed={saved=true};controller:tick()
+    check(w.rebootPending==true and w.savedRebootPending==true,"LINK what is stored owes the restart, also behind a discard")
+    eq(taken,1,"LINK the wizard has taken the restart over from the task")
+    eq(w.message,L.pendingReboot,"LINK the pilot reads that a restart is owed")
+    -- Left while the write was being stored.
+    w.rebootPending,w.savedRebootPending=nil,nil;owed={saved=true};controller:stop()
+    check(w.rebootPending==true and w.savedRebootPending==true,"LINK leaving the card does not lose the restart")
+    w.rebootPending,w.savedRebootPending=nil,nil
+    session.telemetryType,w.data.rx_config.serialrx_provider,w.data.feature_config.enabledFeatures=oldType,oldProvider,oldFeatures
+    w.loadModule=realLoad;w.linkTick,w.stopLink,w.linkBusy=nil,nil,nil
   end)
   case("REVIEW26.esc-sensor-feature-asks-for-a-restart",function()
     local w=world();settle(w);w.step=9

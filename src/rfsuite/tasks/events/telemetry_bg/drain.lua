@@ -212,6 +212,8 @@ end
 local function publishArmingValue(sid, value, sensor, now)
     local link, armed
     if mspState and not mspState.lastArmed then
+        -- Ahead of the rest: a disarmed value behind it in this pass, or a stop, leaves no other trace of an armed one.
+        if (value & 1) ~= 0 then mspState.armings = mspState.armings + 1 end
         -- A live ARM single owns the verdict even when STAT is decoded later.
         local at = sid == SID_SYSTEM_STATUS and singleAt[SID_ARMING_FLAGS]
         if not at or now - at >= SINGLE_GONE_SECONDS then link = mspState.link end

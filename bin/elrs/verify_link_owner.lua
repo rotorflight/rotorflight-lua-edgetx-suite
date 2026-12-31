@@ -116,6 +116,12 @@ equal(task.getStatus(), "status_rotorflight_updated", "no owner: acknowledged sa
 task.reset()
 equal(#cleared, 0, "no owner: reset clears no unrelated clients")
 
+-- Writes above went out and were cut in front of their store, and nothing restarts in here: a restart is still owed.
+start(true)
+equal(#queued, 1, "standalone matching parameters are stored where a cut write still owes a restart")
+task.reset()
+local shared = rfsuite.tasks.savePipeline
+shared.restartOwed = nil
 start(true)
 equal(#queued, 0, "standalone matching parameters send no write or EEPROM")
 start(true, true)
@@ -129,6 +135,55 @@ task.reset()
 equal(commit.sendIf(commit), false, "cancelled matching commit is withheld")
 commit.processReply(commit, {})
 equal(#queued, 1, "cancelled matching commit's late reply sends nothing else")
+
+-- What is stored and used only from the next start on stays owed until somebody sees to the restart.
+task.setOwner("wizard", function() return true end, true)
+start(true, true)
+dispatch(queued[1])
+equal(task.restartOwed(), nil, "restart: values the flight controller runs already owe none")
+start(false)
+dispatch(queued[1])
+equal(task.restartOwed(), nil, "restart: nothing owed before the store")
+dispatch(queued[2])
+local owed = task.restartOwed()
+equal(owed ~= nil and owed.saved, true, "restart: owed once the changed values are stored")
+task.reset()
+equal(task.restartOwed(), owed, "restart: a reset does not forget it")
+task.restartTaken()
+equal(task.restartOwed(), nil, "restart: taken over")
+-- Written, and its store lost: the values run by then are the new ones, so the next sync finds no difference.
+start(false)
+dispatch(queued[1])
+queued[2].errorHandler(queued[2], "max_retries")
+task.wakeup()
+equal(task.restartOwed(), nil, "restart: none for a write that was not stored")
+start(true)
+equal(#queued == 1 and queued[1].command, 250, "restart: the next sync stores what a lost one left, without being told to")
+for _, commands in pairs(shared.restartOwed or {}) do commands[212] = true end -- a servo rate, lost the same way
+if queued[1] then dispatch(queued[1]) end
+equal(pipeline.unstored(212, true), true, "restart: the owner takes over its own alone")
+equal((task.restartOwed() or {}).saved, true, "restart: owed by the commit that stores what a lost one left")
+task.restartTaken()
+start(true)
+equal(#queued, 0, "restart: the owner sees to it, so the sync behind that one has nothing to store")
+-- A pass stopped between the end of the run and the caller's result: the reset finds what was stored.
+start(false)
+dispatch(queued[1])
+shared.run.result = { status = "done", saved = true, background = true }
+task.reset()
+equal((task.restartOwed() or {}).saved, true, "restart: a result not handed over yet is not lost")
+task.restartTaken()
+shared.run = nil
+-- An owner that does not restart leaves it to the save pipeline.
+task.setOwner("page", function() return true end)
+start(false)
+dispatch(queued[1])
+dispatch(queued[2])
+equal(task.restartOwed(), nil, "restart: not the task's where the pipeline restarts")
+equal(shared.owedRestart ~= nil, true, "restart: the pipeline has it")
+shared.owedRestart = nil
+task.setOwner(nil, nil)
+task.reset()
 
 -- The shared save refuses to begin: nothing was written, so the record read before stays.
 local begin, asked, held, readBefore = pipeline.startBackground, 0, nil, nil

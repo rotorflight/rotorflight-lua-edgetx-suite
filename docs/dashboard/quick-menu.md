@@ -54,9 +54,10 @@ model. They can also open the core menu on the connection screen, before the FC 
 | **BATTERY** | Brings the battery prompt back, with this model's packs. It stays full screen, the picker taking the menu's place. Only listed while the battery registry has a pack for this model and the model is disarmed. |
 | **MAIN MENU** | Opens the suite's tool, with its whole menu, inside the widget — see [the tool from full screen](#the-tool-from-full-screen). Only listed while the model is disarmed. |
 | **FLIGHT LOG** | Opens the suite's tool inside the widget on its [Flight Log](../pages/tools/flight_log.md) page; the back key there closes it again. Not in the menu as it comes — the pilot adds it on the *Quick Settings* page — and then only listed while the model is disarmed. |
+| **A page of the suite** | *PIDs*, *Governor*, *Adjustments* and others the pilot has put in the menu on the *Quick Settings* page: opens the suite's tool inside the widget on that page, as *FLIGHT LOG* does; the back key there closes it again. The entry has the page's own name, and under it the menu the page stands in where the name alone could mean another page or entry. Only listed while the model is disarmed, and a page that needs the flight controller only once it has answered with firmware new enough for the page. A lost link closes such a page, and the tool with it. |
 | **BATTERY PROFILE** | Opens [the battery profile page](#the-battery-profile-page), where pressing a profile makes it the one in force. Not one of the entries above: a row of its own under them — see [the layout](#the-layout). Only shown while the connection is ready, the model is disarmed and the flight controller has reported at least one battery profile with a capacity. |
 
-That is the menu as it comes, *FLIGHT LOG* aside. Which of the first five entries it shows, and in which order, is the
+That is the menu as it comes, *FLIGHT LOG* and the pages aside. Which entries it shows, and in which order, is the
 pilot's to choose on *System* → *Settings* → *Dashboard* →
 [*Quick Settings*](../pages/settings/dashboard/quick_menu.md). An entry chosen there still hides
 where the table says it is not listed. BATTERY PROFILE is not chosen there; the menu always draws
@@ -151,8 +152,8 @@ from the page comes back to the same place in the roll. The tool's tile home sta
 what the card style's MAIN MENU opens, and what a key set to *Suite: Main menu* opens in either style.
 
 A press that opens a page says *Opening...* under its row at once, in the accent colour, because loading the suite
-holds the screen for a moment; the page follows. A press whose page has not started opening when the link
-comes back is called off: the roll keeps its place, and the page needs a new press.
+holds the screen for a moment; the menu then gives way to the same word on an empty page, and the page follows.
+A press whose page has not started opening when the link comes back is called off: the roll keeps its place, and the page needs a new press.
 
 Three places open in the tool with their tiles instead of rolling on, and RTN walks the tool's levels
 before it comes back to the roll: **ESC & Motors**, whose entries depend on the ESC protocol, **Helicopter
@@ -212,11 +213,19 @@ EdgeTX gives a widget no way to start a tool script, so the dashboard opens the 
 runs the same tool inside the widget, at full screen, until it is closed, and then shows the
 theme again — or, over a theme that does not take full screen, this menu. A view of the theme's
 that was showing, or that the pilot had closed, does not come back on its own when the tool is
-closed. It is reached three ways, all of them only while the model is disarmed. While the arming
+closed. While the arming sensor (*Arming Flags* or *System Status*) reports the model as disarmed,
+the dashboard gives the closed tool's memory back in small steps, beginning up to about four
+seconds after the close; without that sensor or without a link the radio does it alone, which can
+take longer. Opened again before that is through, the tool comes up all the same, unless less than
+about 1 MB is free or the radio does not say how much: then the memory is cleared first, and the
+screen stands still meanwhile. Once it is through, only a radio with less than 350 kB free clears
+its memory before the tool opens.
+
+The tool is reached three ways, all of them only while the model is disarmed. While the arming
 state cannot be read, as with the link lost in flight, the last one the dashboard has read counts,
 until there is a new reading or a new connection:
 
-- **MAIN MENU** in the quick menu, and **FLIGHT LOG**, which opens it on its *Flight Log* page;
+- **MAIN MENU** in the quick menu, and **FLIGHT LOG** and the pages the pilot has put there, which open it on their page;
 - the tool control — three slider lines — beside the menu control, over a theme that takes full
   screen and binds no control of its own;
 - the same control on the connect screen, when the widget is put full screen before the link is
@@ -229,7 +238,7 @@ While it is open the tool works as it does when started from the radio's tool li
 widget's own connection to the flight controller. That includes memory: the helicopter setup's code
 is let go once you leave the Helicopter Setup menu, not only when the tool closes (see
 [Helicopter Setup](../pages/helicopter_setup.md)). The return key at the top of its menu closes
-it, and so does the return key on the *Flight Log* page where *FLIGHT LOG* opened it there. Arming the model closes it as well, because while it is open the dashboard does not run and
+it, and so does the return key on a page the quick menu opened it on. Arming the model closes it as well, because while it is open the dashboard does not run and
 nothing is announced. So does leaving full screen with a long press on the return key. In both
 cases the tool's own closing sequence runs, so a page's changes that were already sent still
 reach the flight controller. A save, or a **Restart FC** after a failed save, that is still running
@@ -250,10 +259,11 @@ Two things are different from the tool started from the tool list:
   at once. When **FLIGHT LOG** or a row of the rolling menu opens the tool on a page, that page is
   built one frame after the tool has started up and appears one frame later.
 - **Some memory stays in use after it is closed.** The pages are released, but the parts of the
-  tool the dashboard shares stay loaded until the widget is. The radio takes the rest back bit
+  tool the dashboard shares stay loaded until the widget is. The rest is taken back bit
   by bit after the close rather than in one go, so the dashboard comes back without holding the
-  closing screen. A page opened again before that is done first clears what the last visit left,
-  so it takes longer to open. With little radio memory free, the closing screen and the next page
+  closing screen. A page opened again before that is done opens on top of it, or first clears what
+  the last visit left where less than about 1 MB is free, or the radio does not say, and then takes
+  longer to open. With little radio memory free, the closing screen and the next page
   wait for the clearing as well.
 
 ## The battery profile page
@@ -339,7 +349,7 @@ stays on the battery profile it is on.
 ## Closing it
 
 The **X** in the header closes the menu and leaves full screen. So does every entry except
-in-flight tuning, BATTERY, MAIN MENU, FLIGHT LOG and BATTERY PROFILE, which swap one full-screen surface for another. The battery
+in-flight tuning, BATTERY, MAIN MENU, FLIGHT LOG, a page of the suite and BATTERY PROFILE, which swap one full-screen surface for another. The battery
 picker's packs, *NO BATTERY* and its own X leave full screen as well, and the next entry into
 full screen shows the quick menu, with BATTERY to bring the picker back. EdgeTX's own way out of
 full screen — a long press on the return key — works as it does anywhere else.
@@ -400,7 +410,11 @@ battery profile page passes one for each press and shows the outcome in its foot
 than the default: `M.entries(widget)` and `M.list(widget, "quick")` read the ids from the
 `dashboard.quick_menu` preference through `src/rfsuite/widgets/dashboard/quick_menu_order.lua`,
 which also holds the entries a pilot may choose (`OFFERED`), the default (`DEFAULT`) and their
-titles for the settings page, so the page and the menu cannot disagree. The preference is a
+titles for the settings page, so the page and the menu cannot disagree. The pages of the suite a pilot may choose are in
+`src/rfsuite/widgets/dashboard/menu_targets.lua`, made from the entries `app/manifest.lua` marks
+`quickMenu` (see [marks on menu tiles](../developer/menu-entry-marks.md)). The settings page always reads
+it, the widget only where the stored list names a page or a theme asks for one. While the pages cannot be read, the menu shows
+the list without them, never the default in its place, and reads the preference again with its next build. The preference is a
 string of ids separated by commas: absent, or not a string, is the default; the empty string is
 an emptied menu; an id the build does not offer is dropped, and an id named twice counts at its
 first place. A string that names nothing the build offers reads as the default. An entry added

@@ -113,25 +113,17 @@ end
 local REASON_ARMED, REASON_FC = "armed", "fc"
 
 local function quickWhy(widget, entry)
+  if entry.page ~= nil then return Tree.why(widget, entry.page) end
   if widget.state and widget.state.armed == true then return REASON_ARMED end
   local id = entry.id
   if (id == "erase_blackbox" or id == "battery_profile") and (widget.connectionReady ~= true or widget.writesHeld == true) then return REASON_FC end
   return nil
 end
 
--- A row of the suite's menu.
-local function treeWhy(widget, row)
-  if widget.state and widget.state.armed == true then return REASON_ARMED end
-  if row.needsFc == true and not Tree.connected() then return REASON_FC end
-  -- A version gate holds whether or not a board has answered: unknown is not passed.
-  if not Tree.versionPassed(row) then return REASON_FC end
-  return nil
-end
-
 -- Armed, every row of every list is grey, whatever it is; else it depends on the row.
 local function whyOf(widget, row)
   if widget.state and widget.state.armed == true then return REASON_ARMED end
-  if row.tree == true then return treeWhy(widget, row) end
+  if row.tree == true then return Tree.why(widget, row) end
   if row.needsConnection == true and (widget.connectionReady ~= true or widget.writesHeld == true) then return REASON_FC end
   if row.id ~= nil and row.kind ~= nil then return quickWhy(widget, row) end
   return nil

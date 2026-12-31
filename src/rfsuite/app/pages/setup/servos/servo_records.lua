@@ -209,6 +209,13 @@ return function(ui, page)
     return Reader.view(ui, RECORD, requestRebuild, text, heading)
   end
 
+  --- Does a save now carry a rate the flight controller has not started with? It sets its timers from it in servoInit() alone.
+  -- Behind a save that ended half way what was read is no base for the comparison (Reader.unstored).
+  function M.restarts()
+    if page.rate or not M.canSave() then return false end
+    return ui.config.rate ~= ui.runtime.record.rate or Reader.unstored(ui, "get_servo_config", MSP_SET_SERVO_CONFIGURATION)
+  end
+
   --- `onSaved`: the pilot answered Save to the question put before another servo is picked, and the pick happens once this
   -- servo is stored, never before.
   function M.save(onSaved)
@@ -221,7 +228,7 @@ return function(ui, page)
       payload[#payload + 1] = value & 0xFF
       payload[#payload + 1] = (value >> 8) & 0xFF
     end
-    local desc = { reboot = false, steps = { { label = "MSP_SET_SERVO_CONFIGURATION", command = MSP_SET_SERVO_CONFIGURATION, payload = payload } } }
+    local desc = { reboot = M.restarts(), steps = { { label = "MSP_SET_SERVO_CONFIGURATION", command = MSP_SET_SERVO_CONFIGURATION, payload = payload } } }
     local function start(desc)
       local onDone = desc.onDone
       desc.onDone = function(result)

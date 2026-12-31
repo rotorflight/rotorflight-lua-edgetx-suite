@@ -468,5 +468,116 @@ for _, flying in ipairs({ false, true }) do
   check((said == true) == not flying, label .. (flying and ": nothing is said" or ": said"), said)
 end
 
+-- Behind *ELRS -> RF* the flight controller is restarted, and the tool is closed right behind the store. Where the restart may not be
+-- sent any more -- another flight controller, one without an id, too late -- the closing tool says to switch it off and on; where it
+-- goes out, or the model is armed, it says nothing.
+for _, case in ipairs({ { "it goes out", {}, false }, { "another flight controller", { board = "another" }, true }, { "no id", { nameless = true }, true },
+  { "too late", { age = 60 }, true }, { "armed", { armed = true }, false } }) do
+  nameless = case[2].nameless
+  openPage("setup_mixer_swashgeometry_page")
+  sent = {}
+  local Armed, shared = _G.rfsuite.require("lib/armed.lua"), _G.rfsuite.tasks.savePipeline
+  local owed = { result = { status = "done", saved = true, pageId = "diagnostics_elrs_link_page", mcuId = case[2].board or _G.rfsuite.session.mcu_id },
+    armed = Armed.changeCount(), at = _G.getTime() / 100 - (case[2].age or 0) }
+  if case[2].armed then armed = true run(5) end
+  shared.owedRestart = owed
+  home.requestClose()
+  local said
+  local took = run(400, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+  local label = "a restart owed behind a stored write, " .. case[1]
+  check(ended and shared.owedRestart == nil, label .. ": the tool closes, and it is not owed any more", took)
+  check((table.concat(sent, " ") == "68") == (case[1] == "it goes out"), label .. ": the restart", table.concat(sent, " "))
+  check((said == true) == case[3], label .. (case[3] and ": said" or ": nothing is said"), said)
+end
+nameless = nil
+-- The same while another save is still on its way as the tool is closed: the restart begins behind it, or is refused then. And refused
+-- in a pass that was stopped before the closing tool took note of it: the notice that stands says it.
+for _, case in ipairs({ { "goes out behind a save", nil, false }, { "refused behind a save", "another", true }, { "refused before the tool looked", "another", true, true } }) do
+  openPage("setup_mixer_trims_page")
+  local Pipeline, shared = _G.rfsuite.require("tasks/msp/save_pipeline.lua"), _G.rfsuite.tasks.savePipeline
+  sent, delay = {}, case[4] and 0 or 3
+  if not case[4] then
+    page.onSave({ requestRebuild = function() end, reportSave = function() end })
+    assert(run(60, function() return shared.run ~= nil and #sent > 0 end), "no save is on its way")
+  end
+  shared.owedRestart = { result = { status = "done", saved = true, pageId = "diagnostics_elrs_link_page", mcuId = case[2] or _G.rfsuite.session.mcu_id },
+    armed = _G.rfsuite.require("lib/armed.lua").changeCount(), at = _G.getTime() / 100 }
+  if case[4] then Pipeline.stillSending() end
+  home.requestClose()
+  local said
+  local took = run(600, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+  local label, wire = "a restart owed behind a stored write, " .. case[1], table.concat(sent, " ")
+  check(ended and shared.owedRestart == nil, label .. ": the tool closes, and it is not owed any more", took)
+  check((string.sub(wire, -6) == "250 68") == (case[1] == "goes out behind a save"), label .. ": the restart", wire)
+  check((said == true) == case[3], label .. (case[3] and ": said" or ": nothing is said"), said)
+end
+
+-- The write itself on its way as the tool is closed, and passes from then on stopped at the instruction limit: `stopHere` is asked at
+-- each line of the save pipeline and of the closing. Answers how many were stopped, and what is wrong where the restart neither goes out,
+-- once, nor is said to be missing. `before`: the tool is closed only once the write is answered and its end was stopped.
+local function closedAndStopped(wait, stopHere, before)
+  openPage("setup_mixer_swashgeometry_page")
+  local Pipeline, link = _G.rfsuite.require("tasks/msp/save_pipeline.lua"), _G.rfsuite.require("tasks/msp/runtime.lua").getState().link
+  sent, delay = {}, wait
+  assert(Pipeline.startBackground({ pageId = "elrs_fc_sync", restartBehind = true, ticket = {},
+    steps = { { command = 37, label = "write", payload = { table.unpack(FC.replies[36]) } } } }, { link = link, id = link.id }), "the write was not taken")
+  if not before then home.requestClose() end
+  local tool, stops, said, restarts = home.run, 0, false, 0
+  home.run = function(event)
+    debug.sethook(function()
+      local info = debug.getinfo(2, "Snf")
+      if (info.func == tool or info.func ~= home.closeHeld and not string.find(info.source, "save_pipeline.lua", 1, true)) or not stopHere(info.name) then return end
+      debug.sethook()
+      stops = stops + 1
+      error("CPU limit", 0)
+    end, "l")
+    local ok, answer = pcall(tool, event)
+    debug.sethook()
+    if not ok and not string.find(tostring(answer), "CPU limit", 1, true) then error(answer, 0) end
+    return ok and answer or 0
+  end
+  if before then
+    assert(run(60, function() local write = _G.rfsuite.tasks.savePipeline.run return write and write.result end), "the write is not answered")
+    run(3)
+    before()
+    home.requestClose()
+  end
+  run(900, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+  for i = 1, #sent do if sent[i] == 68 then restarts = restarts + 1 end end
+  local right = ended and (restarts == 1 or restarts == 0 and said)
+  return stops, not right and string.format("closed %s, sent %s, said %s", tostring(ended), table.concat(sent, " "), tostring(said)) or nil
+end
+do
+  local places, bad, first = 0, 0, nil
+  for at = 1, 2000, 29 do
+    local lines = 0
+    local stops, wrong = closedAndStopped(4, function() lines = lines + 1 return lines == at end)
+    if wrong then bad, first = bad + 1, first or at .. ": " .. wrong end
+    if stops == 0 then break end
+    places = places + 1
+  end
+  check(places > 20 and bad == 0, string.format("a write that owes a restart, the tool closed on it and one pass stopped, at %d places: one restart, or said", places), first)
+  for times = 1, 4 do
+    local left = times
+    local stops, wrong = closedAndStopped(4, function(name) if name ~= "settle" or left == 0 then return false end left = left - 1 return true end)
+    check(stops == times and not wrong, "the same, stopped as the write settles in " .. times .. " passes", wrong or stops .. " stops")
+  end
+  local closing = false
+  local stops, wrong = closedAndStopped(0, function(name) return name == "settle" and not closing end, function() closing = true end)
+  check(stops > 2 and not wrong, "the same, stopped there in each pass until the tool is closed", wrong or stops .. " stops")
+end
+
+-- A restart on its own that was seen, its end stopped as well: it stored nothing, and there is nothing to say. Not seen, there is.
+for _, seen in ipairs({ true, false }) do
+  openPage("setup_mixer_swashgeometry_page")
+  local shared = _G.rfsuite.tasks.savePipeline
+  shared.run = { desc = { pageId = "elrs_fc_sync", steps = {} }, restart = true, reboot = true, phase = "reload",
+    result = { status = seen and "done" or "timeout", saved = false, restart = true, reboot = true, rebootProven = seen or nil } }
+  home.requestClose()
+  local said
+  run(900, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+  check(ended and shared.run == nil and (said == true) == not seen, "a restart on its own, " .. (seen and "seen: nothing is said" or "not seen: said"), said)
+end
+
 print(string.format("tool close waits: %d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

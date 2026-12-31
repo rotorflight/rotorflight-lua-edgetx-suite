@@ -1,14 +1,18 @@
 -- Ported ELRS link task for EdgeTX
 local M = {}
 local ownerClient, ownerAllowed
+local ownerRestarts = false
 local generation = 0
 local rfRead, rfWrite, forceRfCommit
+-- The stored write whose values the flight controller takes over only as it starts, until its owner has seen to the restart.
+local owedRestart
 local completion
 
--- Optional visit ownership for callers that must cancel in-flight FC writes on leave.
-function M.setOwner(client, allowed)
+-- Optional visit ownership for callers that must cancel in-flight FC writes on leave. `restarts`: the caller restarts the
+-- flight controller itself behind a stored sync (`restartOwed`); without it the save pipeline does.
+function M.setOwner(client, allowed, restarts)
     M.reset()
-    ownerClient, ownerAllowed = client, allowed
+    ownerClient, ownerAllowed, ownerRestarts = client, allowed, restarts == true
 end
 
 local math_floor = math.floor
@@ -570,14 +574,18 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
 
     local config = record.config
     local matched = config.linkRate == moduleRate and config.linkRatio == effectiveRatio and config.mode == 1
-    if matched and not forceRfCommit then
+    -- Values the flight controller runs already need no restart, unless one is owed for a write of them whose store was lost.
+    local restarts = not matched or pipeline.unstored(api.writeCommand, true)
+    if not restarts and not forceRfCommit then
         setStatus("status_rf_matches_elrs")
         completeTask()
         return
     end
 
     local steps, stored = {}, record
-    if not matched then
+    if matched then
+        logMsg("syncElrsToRotorflight: values match, stored again" .. (restarts and ", a restart is still owed" or ""), "info")
+    else
         local writeBuffer = {}
         for i = 1, #record.buffer do writeBuffer[i] = record.buffer[i] end
         -- Only these link fields change; preserve every sensor and other raw byte.
@@ -596,7 +604,7 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
 
     local ticket = {}
     local write = {ticket = ticket, pipeline = pipeline, api = api, msp = msp, session = session,
-        record = record, stored = stored, epoch = generation}
+        record = record, stored = stored, epoch = generation, owes = restarts and ownerRestarts}
     -- Publish the exact caller ticket before acquiring the shared transmit slot.
     rfWrite = write
     state = "write_rf"
@@ -607,6 +615,7 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
         client = ownerClient,
         pageId = "elrs_fc_sync",
         waits = true,
+        restartBehind = restarts and (ownerRestarts and api.writeCommand or true),
         steps = steps,
         ticket = ticket,
         commitOnly = matched and true or nil,
@@ -683,6 +692,8 @@ function M.reset()
     generation = generation + 1
     if rfWrite then
         rfWrite.pipeline.cancelBackground(rfWrite.ticket)
+        local result = rfWrite.ticket.result
+        if rfWrite.owes and result and result.saved == true then owedRestart = result end
         rfWrite = nil
     end
     rfRead, forceRfCommit = nil, nil
@@ -919,6 +930,7 @@ pollRfWrite = function()
     local result = write.ticket.result
     if result then
         if result.saved == true then
+            if write.owes then owedRestart = result end
             local session, original, stored = write.session, write.record, write.stored
             -- A stopped publication can resume using exactly these two records.
             -- A newer accepted read or a different board cannot be replaced.
@@ -1210,6 +1222,11 @@ end
 
 function M.isRunning() return not taskComplete or completion ~= nil or rfWrite ~= nil end
 function M.getMode() return manualSyncMode end
+
+--- For an owner that restarts itself: what a sync has stored on the flight controller and it does not use before it starts
+-- again, the result of that write, or nil. It stands over a reset, until the owner says that it sees to it (`restartTaken`).
+function M.restartOwed() return owedRestart end
+function M.restartTaken() owedRestart = nil end
 
 M.MODE_PROBE = SYNC_MODE_OFF
 M.MODE_ROTORFLIGHT_TO_ELRS = SYNC_MODE_ROTORFLIGHT_TO_ELRS

@@ -448,7 +448,9 @@ return {
     ["page.settings_dashboard_inflight_page.build"] = { target = 10200, measured = 8152 },
     ["page.settings_dashboard_keys_page.build"] = { target = 1400, measured = 1171 },
     ["page.settings_dashboard_overrides_page.build"] = { target = 12200, measured = 9725 },
-    ["page.settings_dashboard_quick_menu_page.build"] = { target = 3750, measured = 2976, proposed = 2500 },
+    -- Raised when each place gained a second row, the area before the entry, and a sixth place: ten choice
+    -- rows on the default menu where there were five. Target: measured x 1.25, rounded up to the next 50.
+    ["page.settings_dashboard_quick_menu_page.build"] = { target = 5300, measured = 4219, proposed = 2500 },
     -- Priced on the Default theme's Before flight page (measure.lua, SETTINGS_THEME/SETTINGS_PAGE):
     -- the heaviest of its pages, which reads a phase module and lists its tiles.
     ["page.settings_dashboard_settings_page.build"] = { target = 18650, measured = 12895 },
@@ -463,7 +465,8 @@ return {
     -- Every condition row carries its own ? button and help text since the inline help was added.
     ["page.setup_controls_beepers_configuration_page.build"] = { target = 9850, measured = 7878, proposed = 6450 },
     ["page.setup_controls_beepers_dshot_page.build"] = { target = 3450, measured = 2727 },
-    ["page.setup_controls_blackbox_configuration_page.build"] = { target = 5600, measured = 4476 },
+    -- Every row carries its own ? button and help text since the inline help was added.
+    ["page.setup_controls_blackbox_configuration_page.build"] = { target = 7700, measured = 6130 },
     -- Every field row carries its own ? button and help text since the inline help was added.
     ["page.setup_controls_blackbox_logging_page.build"] = { target = 11300, measured = 9031, proposed = 7050 },
     ["page.setup_controls_blackbox_status_page.build"] = { target = 3800, measured = 3007 },

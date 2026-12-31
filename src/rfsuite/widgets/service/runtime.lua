@@ -298,7 +298,7 @@ local function driveLeftSave()
   local tasks = _G.rfsuite and _G.rfsuite.tasks
   local shared = tasks and tasks.savePipeline
   if type(shared) ~= "table" then return end
-  if shared.run == nil and shared.waiting == nil and shared.owedClear == nil
+  if shared.run == nil and shared.waiting == nil and shared.owedClear == nil and shared.owedRestart == nil
       and not (type(shared.outcome) == "table" and shared.outcome.clearAt) then return end
   if not SavePipeline then SavePipeline = requireModule("tasks/msp/save_pipeline.lua") end
   if type(SavePipeline) == "table" and type(SavePipeline.wakeup) == "function" then

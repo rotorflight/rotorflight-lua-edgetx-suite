@@ -36,12 +36,20 @@ The first is an arming state that cannot be read: the question is asked anyway, 
 alternative is writing to a flight controller that may be armed without anybody having been told
 the check did not run.
 
-The second is a page whose Save destroys something that cannot be read back afterwards. Such a page
-supplies the words of the question itself, so that it names what is about to be lost instead of
-only asking whether to save, and it requires the question rather than leaving it to the preference.
-**Tools > Copy Profiles** is the one page that does this today: it asks which profile is about to be
-overwritten and which one it is copied from, because the destination profile's tune is replaced and
-nothing anywhere holds what was there before. Answering *No* writes nothing.
+The second is a page whose Save does something the pilot has to know first. Such a page supplies the
+words of the question itself, so that it names what is about to happen instead of only asking whether
+to save, and it requires the question rather than leaving it to the preference:
+
+- **Tools > Copy Profiles** names the profile that is about to be overwritten and the one it is copied from,
+  because nothing anywhere holds what was there before.
+- **Setup > Servos > PWM Output** says, for a changed *Rate*, that the flight controller restarts and that the
+  servos can move then.
+- **Setup > Telemetry** names the sensors that are replaced or no longer sent.
+- **Flight Tuning > Tune Advisor** lists the changes it is about to write.
+
+Answering *No* writes nothing. Nor is anything written where the page's question cannot be put up, because its
+call was stopped for example: the notice then says that the confirmation could not be shown, and the next press
+of Save asks again.
 
 The re-checks described above are unaffected either way: the page, its read state and the arming
 state are all checked again after the answer and immediately before anything is written.
@@ -151,7 +159,8 @@ while a save of the page is still on its way: then Back leaves the page as befor
 when the page goes without a Back on it -- the link to the flight controller is lost, or the tool
 opened from the dashboard closes because full screen was left or the model armed; the changes are
 discarded then as before. On Trims, Tail, Swash Geometry and both Servos pages an override that is on stays on while
-the question stands and behind *Stay* and *Save*. *Discard* takes back what was sent live and then releases the
+the question stands and behind *Stay* and *Save*. A save that restarts the flight controller ends it: a changed *Rate* on
+*PWM Output*, for example. *Discard* takes back what was sent live and then releases the
 outputs (see *A change sent live under an override* below).
 
 The page decides what counts as a change through `hasUnsavedChanges()`, an optional hook the
@@ -248,9 +257,11 @@ A save on Configuration, Alignment, GPS, Ports, Radio Config, Setup > Telemetry,
 RPM, Telemetry and Throttle restarts the flight controller after writing; on Swash and Tail it does so when the swash
 type or the tail mode differs from what the page read; on the four Setup > Governor pages it does
 so when the governor settings written differ from what the page read, or, on General, the governor
-feature changes. A Save that was refused or did not finish
-leaves that comparison as it was, so the next Save restarts the flight controller too; the page
-compares with the new values only once a save is done. While the settings are being written the
+feature changes; on Setup > Servos > PWM Output when the rate of the servo was changed, and on Blackbox >
+Configuration when the device, the logging rate or a debug value was. PWM Output asks first, whatever the preference says,
+since the servos can move as the flight controller starts. A Save that was refused or did not finish
+leaves that comparison as it was, so the next Save restarts the flight controller too, also where another
+page has stored its own settings in between; the page compares with the new values only once a save is done. While the settings are being written the
 page cannot be left.
 Once the flight controller has confirmed they are stored, the notice can be closed and the page
 left, and the save finishes on its own. Its outcome is shown the next time that page is opened, in
@@ -445,7 +456,7 @@ controller included where the page asks for one. That takes as long as before, o
 If something is still waiting then, or was given up while the tool closed because the link was lost or no answer came, or if the
 save failed or its restart was not sent, the tool says so for three seconds and closes; after the first second any key ends it.
 Then switch the flight controller off and on before you fly. Closed while the model is armed, the tool says nothing and waits
-only for a save that still has to take back its block against arming. It can miss a model that is armed while it closes.
+only for a save that still has to take back its block against arming.
 Opened from the dashboard, the tool closes at once and the dashboard sends the rest.
 
 **An override that could not be released** ends by itself after a few seconds, where the firmware knows a

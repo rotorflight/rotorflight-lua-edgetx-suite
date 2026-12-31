@@ -22,7 +22,7 @@ so it matches the code it was generated from.
   **none** where that file does not exist yet, &mdash; where nothing opens a page.
 - **Conditions** -- every other key of the entry as the menu definition writes it,
   and the keys of the submenu it opens (`menu:`). The keys that only identify or place
-  an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`) are left out. What a condition
+  an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`, `quickMenu`) are left out. What a condition
   does is not explained here.
 
 **149 entries, 126 of them open a page, 114 of those pages are documented.**

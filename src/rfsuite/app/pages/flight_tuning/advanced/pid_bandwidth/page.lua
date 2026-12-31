@@ -92,10 +92,11 @@ local function drawColumnHeader(children, x, y, w, i18n)
     color = Palette.border, filled = true
   }
 
-  local columns = { "roll", "pitch", "yaw" }
+  -- Whole keys: the package puts the language's word in only where it can read the key.
+  local columns = { pageText(i18n, "roll", "Roll"), pageText(i18n, "pitch", "Pitch"), pageText(i18n, "yaw", "Yaw") }
   for i = 1, 3 do
     local cellX = x + labelW + ((i - 1) * (cellW + gap))
-    local headerText = string.upper(pageText(i18n, columns[i], string.upper(columns[i])))
+    local headerText = string.upper(columns[i])
     children[#children + 1] = {
       type = "label",
       x = cellX, y = y + headerTextY,

@@ -281,6 +281,13 @@ for _, name in ipairs({ "service", "dashboard" }) do
   shared.owedClear = "background-test"
   run(10, { name })
   check(shared.owedClear == nil and not held(), name .. ": ended run's owed queue cleanup completes")
+  -- A restart owed behind a stored write, too late to be sent: the pilot is told, whichever widget drives.
+  putBack()
+  shared.owedRestart = { result = { status = "done", saved = true, pageId = "background-test" }, at = nowSeconds() - 60 }
+  run(10, { name })
+  local told = shared.outcome and shared.outcome.result
+  check(shared.owedRestart == nil and told and told.reboot == true and told.rebootProven ~= true,
+    name .. ": an owed restart that comes too late is told")
 end
 
 shared.outcome = { status = "failed", result = { status = "failed", saved = false } }

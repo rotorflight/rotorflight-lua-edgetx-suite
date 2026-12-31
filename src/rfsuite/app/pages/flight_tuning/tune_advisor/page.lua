@@ -348,11 +348,7 @@ local function loadTexts(i18n)
     "@i18n(app.pages.flight_tuning_rates.pitch)@",
     "@i18n(app.pages.flight_tuning_rates.yaw)@"
   }
-  local controllerAxis = {
-    "@i18n(app.pages.flight_tuning_advanced_pid_controller.roll)@",
-    "@i18n(app.pages.flight_tuning_advanced_pid_controller.pitch)@",
-    "@i18n(app.pages.flight_tuning_advanced_pid_controller.yaw)@"
-  }
+  local controllerAxis = { "R", "P", "Y" } -- as the PID Controller page heads its columns, in every language
   local centerSens = "@i18n(app.pages.flight_tuning_rates.center_sensitivity)@"
   local maxRate = "@i18n(app.pages.flight_tuning_rates.max_rate)@"
   local rcRate = "@i18n(app.pages.flight_tuning_rates.rc_rate)@"

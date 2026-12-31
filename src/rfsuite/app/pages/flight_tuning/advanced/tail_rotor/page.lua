@@ -12,6 +12,7 @@ end
 local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
 
 local Controls = nil
+local Rows = nil
 local Common = nil
 local Governor = nil
 local ApiVersion = nil
@@ -115,153 +116,10 @@ local function getBaseTitle()
   return pageText(nil, "title", "Tail Rotor")
 end
 
-local function canEdit(visit, token)
-  return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
-end
-
-local function formatValue(val, spec)
-  val = tonumber(val) or 0
-  local scale = spec.scale or 1
-  local mult = spec.mult or 1
-  local decimals = spec.decimals or 0
-  
-  local displayVal = (val * mult) / scale
-  local fmt = "%." .. tostring(decimals) .. "f"
-  return string.format(fmt, displayVal)
-end
-
-local function appendDualFieldRow(children, x, y, w, rowLabel, label1, key1, spec1, label2, key2, spec2)
-  local visit, token = ui.runtime, ui.runtime.readToken
-  local rowH = (Controls and Controls.ROW_H) or 40
-  local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
-  local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
-  
-  local mainW    = math.floor(w * 0.18)
-  local labelW1  = math.floor(w * 0.14)
-  local editW1   = math.floor(w * 0.24)
-  local gap      = 8
-  local labelGap = 4
-  
-  -- Left main label
-  children[#children + 1] = {
-    type  = "label",
-    x = x, y = labelY,
-    w = mainW,
-    text  = rowLabel,
-    color = Palette.text,
-    font  = SMLSIZE
-  }
-  
-  -- Column 1
-  local xLabel1 = x + mainW
-  local xEdit1  = xLabel1 + labelW1
-  
-  children[#children + 1] = {
-    type  = "label",
-    x = xLabel1, y = labelY,
-    w = labelW1 - labelGap,
-    text  = label1,
-    color = Palette.text,
-    font  = SMLSIZE,
-    align = RIGHT
-  }
-  
-  local spec = spec1
-  local rawMin = spec.min or 0
-  local rawMax = spec.max or 1000
-  local stepSize = spec.step or 1
-  local activeA = spec.active == nil or spec.active
-  if type(activeA) == "function" then activeA = activeA() end
-  
-  children[#children + 1] = {
-    type = "numberEdit",
-    x = xEdit1,
-    y = cellTop,
-    w = editW1,
-    min = math.floor(rawMin / stepSize),
-    max = math.ceil(rawMax / stepSize),
-    active = function() return activeA end,
-    get = function()
-      local rVal = ui.config[key1] or rawMin
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      return math.floor(rVal / stepSize)
-    end,
-    set = function(val)
-      if not activeA or not canEdit(visit, token) then return end
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      if rVal < rawMin then rVal = rawMin end
-      if rVal > rawMax then rVal = rawMax end
-      ui.config[key1] = rVal
-      ui.dirty = true
-    end,
-    display = function(val)
-      local rVal = math.floor((tonumber(val) or math.floor(rawMin / stepSize)) * stepSize)
-      return formatValue(rVal, spec) .. spec.suffix
-    end
-  }
-
-  -- Column 2
-  if label2 and key2 and spec2 then
-    local labelW2 = math.floor(w * 0.14)
-    local editW2  = math.floor(w * 0.24)
-    local xLabel2 = xEdit1 + editW1 + gap
-    local xEdit2  = xLabel2 + labelW2
-    
-    local activeB = spec2.active == nil or spec2.active
-    if type(activeB) == "function" then activeB = activeB() end
-
-    children[#children + 1] = {
-      type  = "label",
-      x = xLabel2, y = labelY,
-      w = labelW2 - labelGap,
-      text  = label2,
-      color = Palette.text,
-      font  = SMLSIZE,
-      align = RIGHT
-    }
-    
-    local specB = spec2
-    local rawMinB = specB.min or 0
-    local rawMaxB = specB.max or 1000
-    local stepSizeB = specB.step or 1
-    children[#children + 1] = {
-      type = "numberEdit",
-      x = xEdit2,
-      y = cellTop,
-      w = editW2,
-      min = math.floor(rawMinB / stepSizeB),
-      max = math.ceil(rawMaxB / stepSizeB),
-      active = function() return activeB end,
-      get = function()
-        local rVal = ui.config[key2] or rawMinB
-        if rVal < rawMinB then rVal = rawMinB end
-        if rVal > rawMaxB then rVal = rawMaxB end
-        return math.floor(rVal / stepSizeB)
-      end,
-      set = function(val)
-        if not activeB or not canEdit(visit, token) then return end
-        local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
-        if rVal < rawMinB then rVal = rawMinB end
-        if rVal > rawMaxB then rVal = rawMaxB end
-        ui.config[key2] = rVal
-        ui.dirty = true
-      end,
-      display = function(val)
-        local rVal = math.floor((tonumber(val) or math.floor(rawMinB / stepSizeB)) * stepSizeB)
-        return formatValue(rVal, specB) .. specB.suffix
-      end
-    }
-  end
-
-  children[#children + 1] = {
-    type   = "rectangle",
-    x = x, y = y + rowH,
-    w = w, h = 1,
-    color  = Palette.border, filled = true
-  }
-
-  return rowH + 1
+local function field(label, key, spec)
+  local made = Rows.field(ui, label, key, spec)
+  made.set = Reader.setter(ui, RECORD, made.set)
+  return made
 end
 
 function M.wakeup(ctx)
@@ -294,6 +152,7 @@ function M.getViewState(requestRebuild, i18n)
 end
 
 function M.build(ctx)
+  if not Rows then Rows = loadModule("ui/field_rows.lua")(Controls) end
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -317,66 +176,56 @@ function M.build(ctx)
   end
 
   -- Specs
-  local specGain    = { scale=1, mult=1, min=0, max=250, suffix="", decimals=0 }
-  local specCutoff  = { scale=1, mult=1, min=0, max=250, suffix="Hz", decimals=0 }
-  local specCutoff1 = { scale=10, mult=1, min=0, max=250, suffix="Hz", decimals=1 }
-  local specLimit   = { scale=1, mult=1, min=0, max=100, suffix="%", decimals=0 }
+  local specGain    = { scale=1, min=0, max=250, suffix="", decimals=0 }
+  local specCutoff  = { scale=1, min=0, max=250, suffix="Hz", decimals=0 }
+  local specCutoff1 = { scale=10, min=0, max=250, suffix="Hz", decimals=1 }
+  local specLimit   = { scale=1, min=0, max=100, suffix="%", decimals=0 }
 
   local session = getSession()
   ui.runtime.builtFeature = session and session.governorFeature
   local govMode = tonumber(Governor.getEffectiveMode(session)) or 0
   local isTtaActive = (govMode >= 1) and ui.governorRecord ~= nil
 
-  -- 1) Yaw stop gain (CW & CCW)
-  cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-    pageText(i18n, "yaw_stop_gain", "Yaw stop gain"),
-    pageText(i18n, "cw", "CW"), "yaw_cw_stop_gain", specGain,
-    pageText(i18n, "ccw", "CCW"), "yaw_ccw_stop_gain", specGain
-  )
-
-  -- 2) Precomp Cutoff
-  cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-    pageText(i18n, "precomp_cutoff", "Precomp Cutoff"),
-    pageText(i18n, "cutoff", "Cutoff"), "yaw_precomp_cutoff", specCutoff,
-    nil, nil, nil
-  )
-
-  -- 3) Cyclic FF gain
-  cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-    pageText(i18n, "cyclic_ff_gain", "Cyclic FF gain"),
-    pageText(i18n, "gain", "Gain"), "yaw_cyclic_ff_gain", specGain,
-    nil, nil, nil
-  )
-
-  -- 4) Collective FF gain
-  cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-    pageText(i18n, "collective_ff_gain", "Collective FF gain"),
-    pageText(i18n, "gain", "Gain"), "yaw_collective_ff_gain", specGain,
-    nil, nil, nil
-  )
+  local rows = {
+    -- 1) Yaw stop gain (CW & CCW)
+    { name = pageText(i18n, "yaw_stop_gain", "Yaw stop gain"),
+      left = field(pageText(i18n, "cw", "CW"), "yaw_cw_stop_gain", specGain),
+      right = field(pageText(i18n, "ccw", "CCW"), "yaw_ccw_stop_gain", specGain) },
+    -- 2) Precomp Cutoff
+    { name = pageText(i18n, "precomp_cutoff", "Precomp Cutoff"),
+      left = field(pageText(i18n, "cutoff", "Cutoff"), "yaw_precomp_cutoff", specCutoff) },
+    -- 3) Cyclic FF gain
+    { name = pageText(i18n, "cyclic_ff_gain", "Cyclic FF gain"),
+      left = field(pageText(i18n, "gain", "Gain"), "yaw_cyclic_ff_gain", specGain) },
+    -- 4) Collective FF gain
+    { name = pageText(i18n, "collective_ff_gain", "Collective FF gain"),
+      left = field(pageText(i18n, "gain", "Gain"), "yaw_collective_ff_gain", specGain) }
+  }
 
   -- 5) Inertia Precomp (12.0.8+) OR Collective Impulse FF (<=12.0.7)
   if isAtLeastVersion({12, 0, 8}) then
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-      pageText(i18n, "inertia_precomp", "Inertia Precomp"),
-      pageText(i18n, "gain", "Gain"), "yaw_inertia_precomp_gain", specGain,
-      pageText(i18n, "cutoff", "Cutoff"), "yaw_inertia_precomp_cutoff", specCutoff1
-    )
+    rows[5] = { name = pageText(i18n, "inertia_precomp", "Inertia Precomp"),
+      left = field(pageText(i18n, "gain", "Gain"), "yaw_inertia_precomp_gain", specGain),
+      right = field(pageText(i18n, "cutoff", "Cutoff"), "yaw_inertia_precomp_cutoff", specCutoff1) }
   else
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-      pageText(i18n, "collective_impulse_ff", "Collective Impulse FF"),
-      pageText(i18n, "gain", "Gain"), "yaw_collective_dynamic_gain", specGain,
-      pageText(i18n, "decay", "Decay"), "yaw_collective_dynamic_decay", specGain
-    )
+    rows[5] = { name = pageText(i18n, "collective_impulse_ff", "Collective Impulse FF"),
+      left = field(pageText(i18n, "gain", "Gain"), "yaw_collective_dynamic_gain", specGain),
+      right = field(pageText(i18n, "decay", "Decay"), "yaw_collective_dynamic_decay", specGain) }
   end
 
   -- 6) Tail Torque Assist (12.0.9+)
   if isAtLeastVersion({12, 0, 9}) and govMode >= 1 then
-    local specTtaGain = { scale=1, mult=1, min=0, max=250, suffix="", decimals=0, active = isTtaActive }
-    local specTtaLimit = { scale=1, mult=1, min=0, max=100, suffix="%", decimals=0, active = isTtaActive }
+    local specTtaGain = { scale=1, min=0, max=250, suffix="", decimals=0, active = isTtaActive }
+    local specTtaLimit = { scale=1, min=0, max=100, suffix="%", decimals=0, active = isTtaActive }
+    rows[6] = { name = pageText(i18n, "tail_torque_assist", "Tail Torque Assist"),
+      left = field(pageText(i18n, "tta_gain", "Gain"), "governor_tta_gain", specTtaGain),
+      right = field(pageText(i18n, "tta_limit", "Limit"), "governor_tta_limit", specTtaLimit) }
+  end
 
+  local columns = Rows.columns(w, rows)
+  for i = 1, #rows do
     -- Hint when TTA is inactive due to failed governor read
-    if govMode >= 1 and not isTtaActive then
+    if i == 6 and not isTtaActive then
       children[#children + 1] = {
         type = "label",
         x = x,
@@ -388,12 +237,7 @@ function M.build(ctx)
       }
       cursorY = cursorY + 20
     end
-
-    cursorY = cursorY + appendDualFieldRow(children, x, cursorY, w,
-      pageText(i18n, "tail_torque_assist", "Tail Torque Assist"),
-      pageText(i18n, "tta_gain", "Gain"), "governor_tta_gain", specTtaGain,
-      pageText(i18n, "tta_limit", "Limit"), "governor_tta_limit", specTtaLimit
-    )
+    cursorY = cursorY + Rows.append(children, x, cursorY, w, columns, rows[i])
   end
 end
 
@@ -438,6 +282,7 @@ function M.onClose()
   end
   ui.loading = false
   Controls = nil
+  Rows = nil
   Common = nil
   Reader = nil
   ui.governorRecord = nil

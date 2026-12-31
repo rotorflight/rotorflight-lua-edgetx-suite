@@ -105,16 +105,16 @@ local function exists(widget, entry)
   return true
 end
 
-local function loadList()
-  local path = _G.rfsuite.paths.core .. "/widgets/dashboard/menu_list.lua"
+local function loadGenerated(name)
+  local path = _G.rfsuite.paths.core .. "/widgets/dashboard/" .. name
   local chunk = loadScript(path, (_G.rfsuite and _G.rfsuite.loadMode) or "t")
   if chunk == nil then
-    if Log and type(Log.emit) == "function" then Log.emit(TAG, "the menu list did not load", "warn") end
+    if Log and type(Log.emit) == "function" then Log.emit(TAG, name .. " did not load", "warn") end
     return nil
   end
   local ok, list = pcall(chunk)
   if not ok or type(list) ~= "table" then
-    if Log and type(Log.emit) == "function" then Log.emit(TAG, "the menu list did not run", "warn") end
+    if Log and type(Log.emit) == "function" then Log.emit(TAG, name .. " did not run", "warn") end
     return nil
   end
   return list
@@ -124,7 +124,7 @@ end
 function M.of(widget, session)
   local tree = session.tree
   if tree ~= nil then return tree end
-  tree = { list = loadList(), lists = {} }
+  tree = { list = loadGenerated("menu_list.lua"), lists = {} }
   session.tree = tree
   trace("tree loaded " .. tostring(tree.list ~= nil))
   return tree
@@ -141,31 +141,43 @@ local function resolveTitle(widget, title)
   return title
 end
 
+local function rowOf(widget, entry, inherited)
+  local needsFc = inherited == true or entry.enabledWhen == "fblConnected"
+    or (entry.minApiVersion ~= nil and reaches(entry.minApiVersion) ~= true)
+  return {
+    id = entry.id,
+    title = resolveTitle(widget, entry.title or ""),
+    menuId = entry.menuId,
+    kind = entry.kind or "page",
+    needsFc = needsFc,
+    -- The gate itself, read again whenever the row is judged (M.why): the version may
+    -- arrive, or change, while the list stands.
+    minApiVersion = entry.minApiVersion,
+    -- What is below inherits only the entry's own condition: a version gate is about this entry.
+    below = inherited == true or entry.enabledWhen == "fblConnected",
+    -- The name a row's picture goes by: the motif of the manifest's own, else the menu it opens.
+    icon = entry.icon or entry.menuId,
+    tree = true,
+  }
+end
+
 local function rowsOf(widget, pages, inherited)
   local rows = {}
   for i = 1, #pages do
     local entry = pages[i]
-    if exists(widget, entry) then
-      local needsFc = inherited == true or entry.enabledWhen == "fblConnected"
-        or (entry.minApiVersion ~= nil and reaches(entry.minApiVersion) ~= true)
-      rows[#rows + 1] = {
-        id = entry.id,
-        title = resolveTitle(widget, entry.title or ""),
-        menuId = entry.menuId,
-        kind = entry.kind or "page",
-        needsFc = needsFc,
-        -- The gate itself, read again whenever the row is judged (menu_roll_sources.lua): the version may
-        -- arrive, or change, while the list stands.
-        minApiVersion = entry.minApiVersion,
-        -- What is below inherits only the entry's own condition: a version gate is about this entry.
-        below = inherited == true or entry.enabledWhen == "fblConnected",
-        -- The name a row's picture goes by: the motif of the manifest's own, else the menu it opens.
-        icon = entry.icon or entry.menuId,
-        tree = true,
-      }
-    end
+    if exists(widget, entry) then rows[#rows + 1] = rowOf(widget, entry, inherited) end
   end
   return rows
+end
+
+--- Why a row of the suite's menu cannot be opened now: "armed", "fc" -- no flight controller has
+--- answered, or the version it reported is too old or not known yet -- or nil where it can.
+function M.why(widget, row)
+  if widget.state and widget.state.armed == true then return "armed" end
+  if row.needsFc == true and not M.connected() then return "fc" end
+  -- A version gate holds whether or not a board has answered: unknown is not passed.
+  if not M.versionPassed(row) then return "fc" end
+  return nil
 end
 
 --- The top of the suite's menu: the sections' entries in their order.
@@ -186,6 +198,48 @@ function M.children(widget, tree, row)
     lists[row.menuId] = rows
   end
   return rows
+end
+
+-- The pages the pilot may put in the quick menu (menu_targets.lua), by id. Read on the first question of a
+-- visit and held on its session, as the tree is; a visit whose menu holds no page never reads it.
+-- nil where the file did not load: that is not kept, so the next question reads it again.
+local function targetsOf(session)
+  local byId = session.targets
+  if byId ~= nil then return byId end
+  local list = loadGenerated("menu_targets.lua")
+  trace("quick menu pages loaded " .. tostring(list ~= nil))
+  if list == nil then return nil end
+  byId = {}
+  for i = 1, #list.pages do byId[list.pages[i].id] = list.pages[i] end
+  session.targets = byId
+  return byId
+end
+
+--- Whether `id` is a page the pilot may put in the quick menu, whatever the state of things now; nil while the
+--- list cannot be read. The pilot's menu then lacks the page, and does not turn into the default one, where
+--- another entry would stand in its place (quick_menu_order.lua, `ids`).
+function M.isTarget(session, id)
+  local targets = targetsOf(session)
+  if targets == nil then return nil end
+  return targets[id] ~= nil
+end
+
+--- The row of the page `id`, or nil where it is not one of them or not there on this radio and board: a
+--- feature switched off, or firmware too old while connected. `group` is the menu it stands in, where its
+--- name alone could mean another page too. Whether it can be opened now is M.why.
+function M.target(widget, session, id)
+  local targets = targetsOf(session)
+  local entry = targets ~= nil and targets[id] or nil
+  if entry == nil then return nil end
+  if not exists(widget, entry) then
+    if Log and type(Log.emitf) == "function" then
+      Log.emitf(TAG, "trace", "page %s left out: its feature is off, or the firmware is too old for it", tostring(id))
+    end
+    return nil
+  end
+  local row = rowOf(widget, entry, false)
+  if entry.group ~= nil then row.group = resolveTitle(widget, entry.group) end
+  return row
 end
 
 return M

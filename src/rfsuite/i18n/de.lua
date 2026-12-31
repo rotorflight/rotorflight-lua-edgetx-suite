@@ -1073,7 +1073,7 @@ return {
       configuration = { name = "Konfiguration" },
       radio_config = { name = "Sender-Setup" },
       model = { name = "Modell" },
-      telemetry = { name = "Telemetry" },
+      telemetry = { name = "Telemetrie" },
       accelerometer = { name = "Accelerometer" },
       alignment = { name = "Ausrichtung" },
       ports = { name = "Ports" },
@@ -1489,7 +1489,8 @@ return {
         help_maximum = "Oberster Punkt des Wegs; begrenzt den positiven Ausschlag, damit der Servoarm nicht anschlägt.",
         help_scale_negative = "Skalierung auf der negativen Seite; meist 500 für 1520-us-Servos und 250 für 760-us-Servos.",
         help_scale_positive = "Skalierung auf der positiven Seite; meist 500 für 1520-us-Servos und 250 für 760-us-Servos.",
-        help_rate = "PWM-Frequenz; 50 Hz für analoge Servos, meist 100 bis 560 Hz für digitale. Datenblatt des Servos prüfen.",
+        help_rate = "PWM-Frequenz; 50 Hz für analoge Servos, meist 100 bis 560 Hz für digitale. Datenblatt des Servos prüfen. Eine Änderung startet den Flugcontroller beim Speichern neu; die Servos können sich dabei bewegen.",
+        rate_restart_confirm = "Die Frequenz gilt erst nach einem Neustart: Speichern startet den Flugcontroller neu. Die Servos können sich dabei bewegen. Jetzt speichern?",
         help_speed = "Begrenzt die Servogeschwindigkeit: die Zeit in ms für 60 Grad Drehung; 0 heißt keine Grenze.",
         help_reverse = "Das Servo umkehren, wenn es sich in die falsche Richtung bewegt.",
         help_geometry = "Korrigiert die Drehgeometrie an den Enden des Wegs; nicht mit Linearservos verwenden.",
@@ -1810,8 +1811,8 @@ return {
       flight_tuning_advanced_pid_bandwidth = {
         title = "PID-Bandbreite",
         roll = "Roll",
-        pitch = "Pitch",
-        yaw = "Yaw",
+        pitch = "Nick",
+        yaw = "Gier",
         gyro_cutoff = "PID-Bandbreite",
         dterm_cutoff = "D-Term Grenzfrequenz",
         bterm_cutoff = "B-Term Grenzfrequenz",
@@ -1819,9 +1820,9 @@ return {
         saved_title = "Gespeichert",
         saved_message = "PID-Bandbreiteneinstellungen gespeichert",
         help_title = "PID-Bandbreiten-Hilfe",
-        help_p1 = "PID-Bandbreite: Bestimmt die Gesamtbandbreite des PID-Reglers in Hz für Roll, Pitch und Yaw.",
-        help_p2 = "D-Term Grenzfrequenz: Bestimmt die Grenzfrequenz des D-Terms in Hz für Roll, Pitch und Yaw.",
-        help_p3 = "B-Term Grenzfrequenz: Bestimmt die Grenzfrequenz des Boosts in Hz für Roll, Pitch und Yaw."
+        help_p1 = "PID-Bandbreite: Bestimmt die Gesamtbandbreite des PID-Reglers in Hz für Roll, Nick und Gier.",
+        help_p2 = "D-Term Grenzfrequenz: Bestimmt die Grenzfrequenz des D-Terms in Hz für Roll, Nick und Gier.",
+        help_p3 = "B-Term Grenzfrequenz: Bestimmt die Grenzfrequenz des Boosts in Hz für Roll, Nick und Gier."
       },
       flight_tuning_advanced_filters = {
         title = "Filter",
@@ -1865,9 +1866,7 @@ return {
       },
       flight_tuning_advanced_pid_controller = {
         title = "PID-Regler",
-        roll = "Roll",
-        pitch = "Pitch",
-        yaw = "Yaw",
+        yaw = "Gier",
         time = "Zeit",
         limit = "Grenze",
         ground_error_decay = "Fehlerrückgang am Boden",
@@ -1892,7 +1891,7 @@ return {
         help_p4 = "Fehlerrotation: Überträgt den angesammelten Fehler bei Pirouetten zwischen Roll und Nick.",
         help_p5 = "I-Term-Entspannung: Wählt die Achsen, auf denen schnelle Bewegungen den Aufbau des I-Terms begrenzen.",
         help_stick_gain = "Knüppel-Fehlerrückgang: je weiter der Zyklik-Knüppel ausgelenkt ist, desto schneller baut sich der zyklische I-Term ab, am Boden und im Flug; 0 = aus.",
-        help_master_gain = "Master-Gain: Zyklisch skaliert P, I, D und Offset von Roll und Pitch gemeinsam, Yaw P, I und D des Hecks; die Verhältnisse bleiben, Feedforward, Boost und Precomp werden nicht skaliert.",
+        help_master_gain = "Master-Gain: Zyklisch skaliert P, I, D und Offset von Roll und Nick gemeinsam, Gier P, I und D des Hecks; die Verhältnisse bleiben, Feedforward, Boost und Precomp werden nicht skaliert.",
         tbl_off = "Aus",
         tbl_on = "Ein",
         tbl_rp = "RP",
@@ -2274,7 +2273,7 @@ return {
         help_message = "Linkqualität, RSSI, Downlink und beide SNR: gesagt auf jeder Stufe; die Signalalarme als Reserve über der Grenze bzw. SNR zwischen den Schwellen; nur Kritisch vibriert.\nLautstärke anheben: nur Master-Lautstärke; die oberste Stufe mit der Alarm-Stufe.\nTelemetrie verloren: scharf, der Flugregler schweigt.\nTelemetrie-Aussetzer: scharf, Frames fehlen zu oft; Aussetzer: Lücken, Zeitfenster (s): die Zeit.\nSendeleistung: scharf, in % des Maximums, nur dynamisch; Eigenes Maximum setzt es.\nHaltezeit (s): so lange muss eine Stufe anstehen. Wiederholung: wie oft, alle 10 s. Haptisch: bei Kritisch."
       },
       settings_audio_events_rescue = {
-        help_message = "Sagt Beginn und Ende einer Rettung an, je einmal und ohne Vibration. Braucht den Sensor Rettungsstatus (92) oder Systemstatus (120), Setup > Telemetry.\nRettung aktiv: wird angesagt, sobald eine Rettung beginnt.\nRettung beendet: wird angesagt, wenn die Rettung vorbei ist."
+        help_message = "Sagt Beginn und Ende einer Rettung an, je einmal und ohne Vibration. Braucht den Sensor Rettungsstatus (92) oder Systemstatus (120), Setup > Telemetrie.\nRettung aktiv: wird angesagt, sobald eine Rettung beginnt.\nRettung beendet: wird angesagt, wenn die Rettung vorbei ist."
       },
       setup_power_smartfuel = {
         mode_off = "AUS (LOKAL)",
@@ -2300,7 +2299,7 @@ return {
         title = "PIDs",
         help_title = "PIDs",
         roll = "Roll",
-        pitch = "Pitch",
+        pitch = "Nick",
         yaw = "Gier",
         p = "P",
         i = "I",
@@ -2308,7 +2307,7 @@ return {
         f = "FF",
         o = "O",
         b = "B",
-        help_intro = "Stimmen Sie Roll, Pitch und Gier durch Fliegen, Beobachten und Anpassen unter realen Bedingungen ab.",
+        help_intro = "Stimmen Sie Roll, Nick und Gier durch Fliegen, Beobachten und Anpassen unter realen Bedingungen ab.",
         help_p1 = "P: Bestimmt, wie genau das Modell Knüppelbefehlen folgt und Störungen ausgleicht, wobei zu viel Gain im Verhältnis zu D Überschwingen verursacht.",
         help_p2 = "I: Hält die Drehrate gegen anhaltende Störungen, wobei zu viel Gain Nachdrehen nach Loslassen des Knüppels oder Schwingungen verursacht.",
         help_p3 = "D: Dämpft Winkelbeschleunigung durch Knüppelbefehle und Störungen gegen Überschwingen, verstärkt aber Gyro-Rauschen, das Servos überhitzen kann.",
@@ -2320,7 +2319,7 @@ return {
       setup_power_battery = {
         section_profiles = "Profile",
         battery_slot = "Akku",
-        selected = "Ausgewählt",
+        selected = "Gewählter",
         capacity = "Kapazität",
         section_battery = "Batterie",
         max_cell_voltage = "Max Zellspannung",
@@ -2909,7 +2908,7 @@ return {
       },
       setup_radio_config = {
         title = "Fernsteuerung",
-        stick = "Knueppel",
+        stick = "Knüppel",
         throttle = "Gas",
         deadband = "Totzone",
         center = "Mitte",
@@ -2923,7 +2922,7 @@ return {
         saved_title = "Gespeichert",
         saved_message = "Fernsteuerungskonfiguration gespeichert",
         help_title = "Fernsteuerung-Hilfe",
-        help_p1 = "Diese Knueppel- und Gaseinstellungen werden im Flugcontroller gespeichert; Speichern startet ihn neu.\nMitte: Kanalwert bei zentrierten Roll-, Nick- und Gierknueppeln (0%).\nAusschlag: Maximaler Weg von der Mitte bis 100% Knueppelausschlag.\nZyklisch: Ignoriert Roll- und Nickeingaben innerhalb der Totzone um die Mitte.\nGier: Ignoriert Giereingaben innerhalb der Totzone um die Mitte.\nMin: Kanalwert fuer 0% Gas; Gas muss zum Scharfschalten mindestens 10 us darunter liegen.\nMax: Kanalwert fuer 100% Gas."
+        help_p1 = "Diese Knüppel- und Gaseinstellungen werden im Flugcontroller gespeichert; Speichern startet ihn neu.\nMitte: Kanalwert bei zentrierten Roll-, Nick- und Gierknüppeln (0%).\nAusschlag: Maximaler Weg von der Mitte bis 100% Knüppelausschlag.\nZyklisch: Ignoriert Roll- und Nickeingaben innerhalb der Totzone um die Mitte.\nGier: Ignoriert Giereingaben innerhalb der Totzone um die Mitte.\nMin: Kanalwert fuer 0% Gas; Gas muss zum Scharfschalten mindestens 10 us darunter liegen.\nMax: Kanalwert fuer 100% Gas."
       },
       setup_telemetry = {
         set_defaults_title = "Telemetrie-Sensoren",
@@ -3355,8 +3354,14 @@ return {
       setup_blackbox = {
         title = "Blackbox-Konfiguration",
         help_title = "Blackbox Hilfe",
-        help_p1 = "Blackbox-Logging konfigurieren und Medienstatus überwachen.",
-        help_p2 = "Die Nachlaufzeit nach dem Entschärfen (Disarm) gibt an, wie lange die Aufzeichnung fortgesetzt wird. Für Onboard-Flash-Speicher können Optionen für Erstlöschung und Ringlöschung eingestellt werden.",
+        help_device = "Logging-Gerät: Speicher-Chip des Boards, SD-Karte oder externer Logger an einem Port, der auf Blackbox steht. Eine Änderung hier, der Rate oder eines Debug-Werts startet den Flugcontroller beim Speichern neu.",
+        help_logging_mode = "Logging-Modus: Normal zeichnet auf, wenn scharf und der BLACKBOX-Schalter an ist; Scharf, wenn scharf; Schalter, wenn der BLACKBOX-Schalter an ist.",
+        help_logging_rate = "Logging-Rate: Ein externes Gerät braucht eventuell eine niedrigere.",
+        help_disarm_grace_period = "Nachlaufzeit nach Disarm: Zeichnet kurz weiter auf, nützlich für Absturzdaten; 0 ist aus.",
+        help_initial_erase = "Erstlöschung: Freier Platz vor der Aufzeichnung, notfalls durch Löschen alter Logs; 0 ist aus.",
+        help_rolling_erase = "Ringlöschung: Überschreibt alte Logs, wenn der Speicher voll ist.",
+        help_debug_mode = "Debug-Modus: Welche zusätzlichen Daten aufgezeichnet werden.",
+        help_debug_selection = "Debug-Auswahl: Welche Achse, bei einigen Debug-Modi.",
         loading = "Lade Blackbox-Konfiguration...",
         saving = "Speichere Blackbox-Konfiguration...",
         unsaved_changes = "Ungespeicherte Änderungen",
@@ -3826,7 +3831,7 @@ return {
         loading_message = "Lese Link-Konfiguration...",
         confirm_title = "Bestätigen",
         confirm_rf_to_elrs = "Paketrate und Telemetrie-Verhältnis des ELRS-Moduls an Rotorflight angleichen?",
-        confirm_elrs_to_rf = "Telemetrie-Konfiguration von Rotorflight an das ELRS-Modul angleichen und speichern?",
+        confirm_elrs_to_rf = "Telemetrie-Konfiguration von Rotorflight an das ELRS-Modul angleichen und speichern? Danach startet der Flugcontroller neu.",
         confirm_cancelled = "Es wurde nichts geschrieben",
         confirm_no_dialog = "Dieses Radio kann die Rückfrage nicht anzeigen.",
         tx_power = "Sendeleistung",
@@ -4066,10 +4071,13 @@ return {
         help_tele = "TELE: standardmäßig Schnellmenü. Das Flugbuch erfordert ein nicht scharfgeschaltetes Modell.",
       },
       settings_dashboard_quick_menu = {
-        help_place = "Der Eintrag an dieser Stelle; der Strich lässt sie frei, ein doppelt gewählter Eintrag zählt an der ersten Stelle.",
-        place = "Position %d",
+        help_area = "Woher der Eintrag an dieser Stelle kommt; der Strich lässt die Stelle frei.",
+        help_entry = "Was diese Stelle öffnet oder tut; ein doppelt gewählter Eintrag zählt an der ersten Stelle.",
+        place_area = "Position %d: Bereich",
+        place_entry = "Eintrag",
+        area_actions = "Schnellaktionen",
         none = "-",
-        help_message = "Welche Einträge das Schnellmenü zeigt und in welcher Reihenfolge. Ein Eintrag bleibt verborgen, wo er nicht passt; Akkuprofil ist immer der letzte.",
+        help_message = "Was das Schnellmenü zeigt und in welcher Reihenfolge: je Stelle Bereich und Eintrag. Seiten öffnen sich nur, solange das Modell nicht scharf ist. Akkuprofil ist immer der letzte Eintrag.",
       },
       settings_dashboard_standby = {
         help_field = "Was dieses Feld zeigt. Angeboten werden nur Felder, die in diese Zeile passen.",

@@ -641,7 +641,7 @@ local function driveLeftSave()
   if type(shared) ~= "table" then return end
   -- A successful outcome that clears itself is driven too: left standing, it would be drawn by the
   -- tool's first build at its next open, before the tool's own wakeup could clear it.
-  if shared.run == nil and shared.waiting == nil and shared.owedClear == nil
+  if shared.run == nil and shared.waiting == nil and shared.owedClear == nil and shared.owedRestart == nil
       and not (type(shared.outcome) == "table" and shared.outcome.clearAt) then
     return
   end
@@ -3721,6 +3721,10 @@ end
 -- and never loads the catalogue. A `boxes` function is wrapped, so the choices are applied on
 -- each build, where the engine calls it, and never per frame.
 local Fields = nil
+-- For a phase's `boxes` function another that answers the same boxes unsized, which is cheaper where only their readings are
+-- asked for (finishThemeLoad). Kept by the function itself and not beside it in the module: a phase that puts its own
+-- `boxes` there has none, and is asked in full.
+_G.rfsuite.unsizedBoxes = _G.rfsuite.unsizedBoxes or setmetatable({}, { __mode = "k" })
 local function applyFieldChoices(theme, phase, config)
   if type(theme) ~= "table" or type(config) ~= "table" or type(phase) ~= "string" then return end
   local boxes = theme.boxes
@@ -3736,9 +3740,12 @@ local function applyFieldChoices(theme, phase, config)
   if type(boxes) == "table" then
     theme.boxes = Fields.apply(boxes, phase, config)
   else
-    theme.boxes = function(zone, state)
-      return Fields.apply(boxes(zone, state), phase, config)
+    local function chosen(list)
+      return function(zone, state) return Fields.apply(list(zone, state), phase, config) end
     end
+    theme.boxes = chosen(boxes)
+    local unsized = _G.rfsuite.unsizedBoxes
+    if unsized[boxes] then unsized[theme.boxes] = chosen(unsized[boxes]) end
   end
 end
 
@@ -5673,7 +5680,10 @@ function Runtime.new(zone, options)
           end
         end
       end
-      collect(self.theme.boxes)
+      -- Unsized where the theme offers that: what they read is all that is asked here, in the call that starts a flight and
+      -- beside the telemetry read. The build works the sizes out.
+      local boxes = self.theme.boxes
+      collect(boxes ~= nil and _G.rfsuite.unsizedBoxes[boxes] or boxes)
       -- Header boxes stand in the same tree and their closures read the same snapshot.
       collect(self.theme.header_boxes)
       -- Declared before the pairs are completed below, so a declared half gets its other half.
@@ -6569,6 +6579,8 @@ function Runtime.new(zone, options)
   -- per-call instruction limit. This generalises the one-tick deferral #152 introduced
   -- for theme loads into a structural rule for every build.
   function widget.refresh(self, event, touchState)
+    -- Noted here, since many a pass ends ahead of the share further down.
+    if touchState ~= nil and _G.rfsuite.returnTool ~= nil then _G.rfsuite.returnTool(self, touchState, true) end
     if self._lostLinkOver then utils.dropLostPage(self) end
     traceInstructionUsage(self)
     -- The sensor searches count their per-pass caps against this call, however many clock ticks
@@ -6924,7 +6936,12 @@ function Runtime.new(zone, options)
     end
 
     self._passWork = "state"
+    local readAt = self._lastTelemetryReadAt
     local ready = performBackgroundWork(self, false)
+    -- A closed tool on its way out of memory (widgets/dashboard/tool_host.lua). Behind the state half, which
+    -- has read the arming: with that, behind a telemetry read or with a job queued there is no share. A build decided
+    -- further down runs on a pass of its own, as ever.
+    if _G.rfsuite.returnTool ~= nil then _G.rfsuite.returnTool(self, nil, self._lastTelemetryReadAt ~= readAt) end
     local tuningMode = inflightMode(self, event ~= nil)
 
     local dashboardPrefs = (self.preferences and self.preferences.dashboard) or EMPTY_DASHBOARD

@@ -372,8 +372,8 @@ do
       check(allKb, "tool debug: every step line is a debug line carrying 'lua N kB'")
       check(count("rfsuite.widget.tool", "tool asked for") == 1, "tool debug: the request is a step")
       check(count("rfsuite.widget.tool", "tool loaded") == 1, "tool debug: the load is a step")
-      check(count("rfsuite.widget.tool", "tool garbage left to the radio's collector") == 1,
-        "tool debug: the close says the collection is the radio's")
+      check(count("rfsuite.widget.tool", "tool garbage left to the passes that follow") == 1,
+        "tool debug: the close says who gives the garbage back")
       local dropped = find("rfsuite.widget.tool", "tool modules dropped: ")
       check(#dropped == 1, "tool debug: one dropped-modules line", #dropped)
       local n = dropped[1] and tonumber(string.match(dropped[1].msg, "tool modules dropped: (%d+)")) or nil
@@ -467,8 +467,8 @@ do
   failingCase(true)
 
   -- A tool opened again after a close: the close ran no full collection, so what the visit left is
-  -- collected before the next load while the collector has not yet returned it (a marker left with
-  -- it has not been finalised), or when free memory is low -- and not otherwise, even when modules
+  -- collected before the next load while it is not yet found dead and there is no room to open on top
+  -- of it, or when free memory is low -- and not otherwise, even when modules
   -- the visit loaded stay and the heap has grown. The record is the Lua state's, not the widget's.
   -- The collector is stopped for each case so that only the calls under test move the heap.
   local function reopenCase(mode)
@@ -513,7 +513,9 @@ do
     local lowFirst = mode == "with free memory low and no close before"
     -- The simulator's figure: a constant 1000 bytes, which is no measurement and must not count as low.
     local simFigure = mode == "with the simulator's memory figure"
-    _G.getAvailableMemory = function() return simFigure and 1000 or (lowFirst and 300 or 4096) * 1024 end
+    -- Enough to open a tool on top of the last one's garbage, or not (tool_host.lua, ENOUGH_FREE_KB).
+    local enough = mode == "at once with memory enough"
+    _G.getAvailableMemory = function() return simFigure and 1000 or (lowFirst and 300 or enough and 4096 or 1000) * 1024 end
     realCollect("collect")
     realCollect("stop")
 
@@ -530,13 +532,13 @@ do
       check(table.concat(events, ",") == "collect,home,collect",
         name .. ": the first open collects once, before the load, and its close once", table.concat(events, ","))
       check(#find("rfsuite.widget.tool", "garbage collected at the close (free memory low)") == 1
-        and #find("rfsuite.widget.tool", "left to the radio") == 0, name .. ": and the close says so")
+        and #find("rfsuite.widget.tool", "left to the passes") == 0, name .. ": and the close says so")
       check(#find("rfsuite.widget.tool", "garbage collected before the load (free memory low)") == 1,
         name .. ": the line says why")
     else
       check(#events == 1 and events[1] == "home", name .. ": the first open and its close collect nothing",
         table.concat(events, ","))
-      check(#find("rfsuite.widget.tool", "garbage") == 1 and #find("rfsuite.widget.tool", "left to the radio") == 1,
+      check(#find("rfsuite.widget.tool", "garbage") == 1 and #find("rfsuite.widget.tool", "left to the passes that follow") == 1,
         name .. ": the first open says nothing about garbage, the close says it is left", #find("rfsuite.widget.tool", "garbage"))
       if mode == "after its garbage went" or mode == "with modules kept"
         or mode == "with the simulator's memory figure" then
@@ -557,7 +559,8 @@ do
         (collected and "one full collection, before the load" or "no full collection"), table.concat(events, ","))
       local why = (mode == "with free memory low") and "garbage collected before the load (free memory low)"
         or collected and "garbage collected before the load (the last close's, not yet returned)"
-        or "garbage of the last close already returned by the radio"
+        or enough and "garbage of the last close not yet returned, memory enough to open on top of it"
+        or "garbage of the last close already returned"
       check(#find("rfsuite.widget.tool", why) == 1, name .. ": the line says " .. why)
     end
 
@@ -568,6 +571,7 @@ do
     _G.loadScript = realLoadScript
   end
   reopenCase("at once")
+  reopenCase("at once with memory enough")
   reopenCase("after its garbage went")
   reopenCase("with modules kept")
   reopenCase("with free memory low")
@@ -595,7 +599,7 @@ do
         return { init = function() end, run = function() return 2 end, releasePages = function() end }
       end
     end
-    _G.getAvailableMemory = function() return 4096 * 1024 end
+    _G.getAvailableMemory = function() return 1000 * 1024 end
     realCollect("collect")
     realCollect("stop")
     _G.collectgarbage = function(opt, ...)
@@ -657,7 +661,7 @@ do
 
   -- A close with little free memory collects itself: what left the module cache is gone before the
   -- dashboard is built again. The tool's own tables are still held by the close then, so an open right
-  -- after it collects once more, with enough memory free by then as well.
+  -- after it collects once more, unless there is room enough by then to open on top of them.
   do
     local name = "tool closed with free memory low"
     world()
@@ -693,7 +697,7 @@ do
     freeKb = 300
     ToolHost.step(widget, 0, nil)   -- run: the pilot closes it
     check(collects == 1 and seen[1] == nil, name .. ": one collection, and the dropped module is gone", collects)
-    freeKb = 4096
+    freeKb = 1000
     ToolHost.request(widget, nil, true)
     ToolHost.step(widget, 0, nil)
     check(collects == 2, name .. ": an open right after it collects the rest", collects)

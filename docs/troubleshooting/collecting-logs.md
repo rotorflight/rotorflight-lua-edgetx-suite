@@ -139,7 +139,7 @@ Every line starts with the part of the suite that wrote it, its tag, then its le
 | `rfsuite.widget.job` | Each screen build: how many passes, how many objects at the top of the screen (counted as the state line counts them, so an object inside another is not), Lua memory before and after. |
 | `rfsuite.widget.standby`, `.splash` | The standby screen, and what the connect screen is waiting for. |
 | `rfsuite.widget.view`, `.menu`, `.roll` | Full-screen views opening and closing, each press, a write the menu queued, the rolling menu. |
-| `rfsuite.widget.tool` | The steps of opening and closing the tool inside the dashboard. |
+| `rfsuite.widget.tool` | The steps of opening and closing the tool inside the dashboard, and how a closed tool's memory came back: after how long, in how many steps, and the dearest pass. |
 | `rfsuite.widget.object` | An object type that loaded, or did not, for the boxes of a theme. |
 | `rfsuite.reload` | The dashboard reloading its settings, and why it waited. |
 | `rfsuite.events`, `rfsuite.tasks.…` | The connect sequence and the arm and disarm tasks, each with its time and memory. |

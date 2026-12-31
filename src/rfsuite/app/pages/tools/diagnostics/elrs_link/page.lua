@@ -277,7 +277,7 @@ local function syncQuestion(i18n, mode)
       "Set the ELRS module's packet rate and telemetry ratio to match Rotorflight?")
   else
     lines[#lines + 1] = pageText(i18n, "confirm_elrs_to_rf",
-      "Set Rotorflight's telemetry configuration to match the ELRS module, and save it?")
+      "Set Rotorflight's telemetry configuration to match the ELRS module, and save it? The flight controller restarts then.")
   end
   lines[#lines + 1] = ""
   lines[#lines + 1] = pageText(i18n, "rotorflight", "Rotorflight")

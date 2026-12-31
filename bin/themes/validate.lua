@@ -294,8 +294,10 @@ end
 local VIEWS = { menu = true, battery_pick = true, battery_profile = true,
   detail_battery = true, detail_link = true, detail_status = true, detail_telemetry = true }
 local SIMPLE = { closeView = true, done = true, exitFullscreen = true, openTool = true, openTuning = true, none = true }
--- The tool pages `openTool:<menuId>` may open on (TOOL_LANDINGS in widgets/dashboard/views.lua).
+-- The tool pages `openTool:<menuId>` may open on: TOOL_LANDINGS in widgets/dashboard/views.lua, and the
+-- pages the pilot may put in the quick menu.
 local TOOL_PAGES = { tools_flight_log_page = true }
+for _, page in ipairs(_G.rfsuite.require("widgets/dashboard/menu_targets.lua").pages) do TOOL_PAGES[page.menuId] = true end
 -- The keys `views.key` answers from `ctx.keys` (widgets/dashboard/views.lua).
 local KEY_NAMES = { exit = true, pageDown = true, pageUp = true, mdl = true, sys = true, tele = true }
 

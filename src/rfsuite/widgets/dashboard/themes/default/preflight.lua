@@ -32,6 +32,9 @@ Theme.boxes = function(_, state)
 	-- boxes hands lvgl a number instead of a reference the firmware calls once per box on every
 	-- foreground pass.
 	local valueFont = autoFont(nil, state)
+	-- "100%" is 81 px wide in the large font. The box has the room from a zone 600 wide on; in a narrower one
+	-- four characters take the small font.
+	local linkChars = state and (state.zoneW or 0) >= 620 and 4 or 3
 	return {
 		{ col = 1, row = 1, colspan = 12, rowspan = 4, type = "image", subtype = "model", bgcolor = BLACK, textcolor = WHITE, titlecolor = COLOR_THEME_DISABLED },
 		{ col = 1, row = 5, colspan = 6, rowspan = 2, type = "time", subtype = "flight", font = valueFont, title = "@i18n(widgets.dashboard.time)@", titlepos = "bottom", titlecolor = COLOR_THEME_DISABLED, textcolor = WHITE, bgcolor = BLACK },
@@ -39,7 +42,7 @@ Theme.boxes = function(_, state)
 		{ col = 1, row = 7, colspan = 3, rowspan = 2, type = "text", subtype = "telemetry", font = valueFont, source = "pid_profile", title = "@i18n(widgets.dashboard.profile)@", titlepos = "bottom", transform = "floor", titlecolor = COLOR_THEME_DISABLED, textcolor = WHITE, bgcolor = BLACK },
 		{ col = 4, row = 7, colspan = 3, rowspan = 2, type = "text", subtype = "telemetry", font = valueFont, source = "rate_profile", title = "@i18n(widgets.dashboard.rates)@", titlepos = "bottom", transform = "floor", titlecolor = COLOR_THEME_DISABLED, textcolor = WHITE, bgcolor = BLACK },
 		{ col = 7, row = 7, colspan = 3, rowspan = 2, type = "time", subtype = "count", font = valueFont, title = "@i18n(widgets.dashboard.flights)@", titlepos = "bottom", titlecolor = COLOR_THEME_DISABLED, textcolor = WHITE, bgcolor = BLACK },
-		{ col = 10, row = 7, colspan = 3, rowspan = 2, type = "text", subtype = "telemetry", font = valueFont, source = "link", unit = "%", title = "@i18n(widgets.dashboard.link)@", titlepos = "bottom", transform = "floor", autosize_chars = 3, titlecolor = COLOR_THEME_DISABLED, textcolor = WHITE, bgcolor = BLACK, thresholds = linkThresholds(state) },
+		{ col = 10, row = 7, colspan = 3, rowspan = 2, type = "text", subtype = "telemetry", font = valueFont, source = "link", unit = "%", title = "@i18n(widgets.dashboard.link)@", titlepos = "bottom", transform = "floor", autosize_chars = linkChars, titlecolor = COLOR_THEME_DISABLED, textcolor = WHITE, bgcolor = BLACK, thresholds = linkThresholds(state) },
 		{
 			col = 13,
 			row = 1,

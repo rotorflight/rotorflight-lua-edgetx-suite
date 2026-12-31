@@ -1,0 +1,10 @@
+{
+  "id": "quick-menu-opens-pages",
+  "name": "Quick menu pages opened in the tool",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_quick_menu_opens_pages.lua",
+    "lua5.3 bin/dashboard/verify_quick_menu_opens_pages.lua --self-test"
+  ],
+  "step": "Open every page of the quick menu in the real tool",
+  "rationale": "The quick menu judges a page by its own list, the tool by its menu. A page one offers and the other refuses would close again at once. This opens each page from the real menu in the real tool, and the Tune Advisor connected, not connected, armed and with firmware too old for it."
+}

@@ -39,9 +39,18 @@ function M.new(w)
     local cards={};for i,card in ipairs(w.cards or {}) do cards[i]=card end
     w.cards=cards;w:rebuild()
   end
+  -- What the task has stored on the flight controller counts from its next start on: owed to the wizard's own restart.
+  function c:owe()
+    if not task.restartOwed() then return end
+    w.rebootPending,w.savedRebootPending=true,true
+    task.restartTaken()
+    w.message=w.step>10 and L.pendingRestart or L.pendingReboot
+    if w.logInfo then w:log("info","restart owed by the ELRS link") end
+  end
   function c:stop()
     self.epoch=self.epoch+1
     task.reset()
+    self:owe()
     -- The reset forgets the module's fields: whatever binds the card again walks the module first.
     self.asked,self.signature,self.started,self.rfRecord=nil,nil,nil,nil
     -- An unfinished Set on both ends with the task: nothing would carry it on.
@@ -171,7 +180,9 @@ function M.new(w)
   function c:moduleValues()
     local link=w:session().elrsLinkConfig
     if not self:applies() or not link or not link.packetRate or not link.telemetryRatio then return nil end
-    return link.packetRateLabel or tostring(link.packetRate),link.telemetryRatioLabel or string.format(L.linkRatioValue,link.telemetryRatio)
+    -- The module writes "500Hz"; beside it stands the flight controller's "500 Hz".
+    local rate=string.gsub(link.packetRateLabel or tostring(link.packetRate),"(%d)Hz","%1 Hz")
+    return rate,link.telemetryRatioLabel or string.format(L.linkRatioValue,link.telemetryRatio)
   end
   function c:result()
     if not self:applies() then return L.linkNeedsCrsf end
@@ -312,6 +323,7 @@ function M.new(w)
     if self.rewalk and not self:busy() then self:taskDone() end
     if not self.asked then self.asked=true;self:probe();return end
     if self:busy() then task.wakeup() end
+    if not self:busy() then self:owe() end
     self:runPlan()
     self:updateSummary()
     local rate,ratio=task.getRateField(),task.getRatioField()
@@ -326,7 +338,7 @@ function M.new(w)
     self.draft,self.plan=nil,nil
     w.linkNotice=nil;self.appliesSeen=nil
     self:updateSummary()
-    task.setOwner("helicopter-elrs",function() return self:current() and self:applies() and w:usable() end)
+    task.setOwner("helicopter-elrs",function() return self:current() and self:applies() and w:usable() end,true)
     self:bind()
     self:rows();self:refresh()
   end

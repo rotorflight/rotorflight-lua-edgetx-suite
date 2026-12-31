@@ -885,19 +885,20 @@ local function buildBatteryForm(children, x, y, w, h, i18n)
   local edit = ui.edit
   local cursorY = y
 
-  appendLabel(children, x + 6, cursorY, w - 12,
+  appendLabel(children, x, cursorY, w - 6,
     ui.editMode == "create" and pageText(i18n, "new_battery", "New battery")
       or pageText(i18n, "edit_battery", "Edit battery"), Palette.text)
   cursorY = cursorY + 22
 
   if ui.editError ~= nil then
-    appendLabel(children, x + 6, cursorY, w - 12, ui.editError, Palette.warning)
+    appendLabel(children, x, cursorY, w - 6, ui.editError, Palette.warning)
     cursorY = cursorY + 22
   end
 
   cursorY = cursorY + Controls.appendTextField(children, x, cursorY, w,
     pageText(i18n, "battery_id", "Id"), {
       length = 24,
+      besideHelp = true,
       get = function() return edit.id end,
       set = function(value) edit.id = FlightLog.sanitizeId(value) end
     })
@@ -905,6 +906,7 @@ local function buildBatteryForm(children, x, y, w, h, i18n)
   cursorY = cursorY + Controls.appendTextField(children, x, cursorY, w,
     pageText(i18n, "battery_name", "Name"), {
       length = 24,
+      besideHelp = true,
       get = function() return edit.name end,
       set = function(value) edit.name = FlightLog.sanitizeName(value) end
     })
@@ -955,7 +957,7 @@ local function buildBatteryForm(children, x, y, w, h, i18n)
     })
 
   -- All models is derived: on exactly when no row is on, and stored as an empty list.
-  appendLabel(children, x + 6, cursorY, w - 12, pageText(i18n, "battery_models", "Models"), Palette.text)
+  appendLabel(children, x, cursorY, w - 6, pageText(i18n, "battery_models", "Models"), Palette.text)
   cursorY = cursorY + 22
   cursorY = cursorY + Controls.appendRadioSwitch(children, x, cursorY, w,
     pageText(i18n, "models_all", "All models"),

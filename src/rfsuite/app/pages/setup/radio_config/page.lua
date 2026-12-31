@@ -9,9 +9,8 @@ local function loadModule(path)
   return mod
 end
 
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
-
 local Controls = nil
+local Rows = nil
 local Common = nil
 local ApiVersion = nil
 local Reader = nil
@@ -81,107 +80,21 @@ local function getBaseTitle()
   return pageText(nil, "title", "Radio Config")
 end
 
-local function appendDoubleFieldRow(children, x, y, w, rowLabelText, field1, field2)
-  local visit, token = ui.runtime, ui.runtime.readToken
-  local function canEdit()
-    return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token)
-  end
-  local rowH = (Controls and Controls.ROW_H) or 40
-  local labelY = (Controls and Controls.labelY and Controls.labelY(y, rowH)) or (y + math.floor((rowH - 21) / 2))
-  local cellTop = (Controls and Controls.controlY and Controls.controlY(y, rowH)) or (y + math.floor((rowH - 32) / 2))
-  local dividerY = y + rowH
+local function display(val)
+  return tostring(val) .. "us"
+end
 
-  local mainW    = math.floor(w * 0.18)
-  local labelW1  = math.floor(w * 0.14)
-  local editW1   = math.floor(w * 0.24)
-  local gap      = 8
-  local labelGap = 4
-
-  -- Left row label
-  if rowLabelText and rowLabelText ~= "" then
-    children[#children + 1] = {
-      type  = "label",
-      x = x, y = labelY,
-      w = mainW,
-      text  = rowLabelText,
-      color = Palette.text,
-      font  = SMLSIZE
-    }
-  end
-
-  -- Column 1
-  local xLabel1 = x + mainW
-  local xEdit1  = xLabel1 + labelW1
-
-  if field1 then
-    children[#children + 1] = {
-      type  = "label",
-      x = xLabel1, y = labelY,
-      w = labelW1 - labelGap,
-      text  = field1.label,
-      color = Palette.text,
-      font  = SMLSIZE,
-      align = RIGHT
-    }
-
-    children[#children + 1] = {
-      type = "numberEdit",
-      x = xEdit1,
-      y = cellTop,
-      w = editW1,
-      min = field1.min,
-      max = field1.max,
-      active = function() return field1.active ~= false end,
-      get = field1.get,
-      set = function(val) if canEdit() then field1.set(val) end end,
-      display = function(val)
-        return tostring(val) .. "us"
+-- One number of the page, kept in ui.config[key]. `changed` runs behind a change.
+local function field(label, key, default, min, max, changed)
+  return { label = label, min = min, max = max, display = display,
+    get = function() return ui.config[key] or default end,
+    set = Reader.setter(ui, RECORD, function(val)
+      if ui.config[key] ~= val then
+        ui.config[key] = val
+        ui.dirty = true
+        if changed then changed() end
       end
-    }
-  end
-
-  -- Column 2
-  if field2 then
-    local labelW2 = math.floor(w * 0.14)
-    local editW2  = math.floor(w * 0.24)
-    local xLabel2 = xEdit1 + editW1 + gap
-    local xEdit2  = xLabel2 + labelW2
-
-    children[#children + 1] = {
-      type  = "label",
-      x = xLabel2, y = labelY,
-      w = labelW2 - labelGap,
-      text  = field2.label,
-      color = Palette.text,
-      font  = SMLSIZE,
-      align = RIGHT
-    }
-
-    children[#children + 1] = {
-      type = "numberEdit",
-      x = xEdit2,
-      y = cellTop,
-      w = editW2,
-      min = field2.min,
-      max = field2.max,
-      active = function() return field2.active ~= false end,
-      get = field2.get,
-      set = function(val) if canEdit() then field2.set(val) end end,
-      display = function(val)
-        return tostring(val) .. "us"
-      end
-    }
-  end
-
-  -- Divider
-  children[#children + 1] = {
-    type   = "rectangle",
-    x = x, y = dividerY,
-    w = w, h = 1,
-    color  = Palette.border, filled = true
-  }
-
-  return rowH + 1
+    end) }
 end
 
 function M.wakeup(ctx)
@@ -206,6 +119,7 @@ function M.getViewState(requestRebuild, i18n)
 end
 
 function M.build(ctx)
+  if not Rows then Rows = loadModule("ui/field_rows.lua")(Controls) end
   local children = ctx.children
   local x = ctx.x
   local y = ctx.y
@@ -226,150 +140,37 @@ function M.build(ctx)
     cursorY = cursorY + (Controls.STATIC_SECTION_H or 38)
   end
 
-  -- Stick row
-  cursorY = cursorY + appendDoubleFieldRow(children, x, cursorY, w,
-    pageText(i18n, "stick", "Stick"),
-    {
-      label = pageText(i18n, "center", "Center"),
-      min = 1400,
-      max = 1600,
-      get = function() return ui.config.rc_center or 1500 end,
-      set = function(val)
-        if ui.config.rc_center ~= val then
-          ui.config.rc_center = val
-          ui.dirty = true
-        end
-      end
-    },
-    {
-      label = pageText(i18n, "deflection", "Deflection"),
-      min = 200,
-      max = 700,
-      get = function() return ui.config.rc_deflection or 510 end,
-      set = function(val)
-        if ui.config.rc_deflection ~= val then
-          ui.config.rc_deflection = val
-          ui.dirty = true
-        end
-      end
-    }
-  )
-
-  -- Deadband row
-  cursorY = cursorY + appendDoubleFieldRow(children, x, cursorY, w,
-    pageText(i18n, "deadband", "Deadband"),
-    {
-      label = pageText(i18n, "cyclic", "Cyclic"),
-      min = 0,
-      max = 100,
-      get = function() return ui.config.rc_deadband or 4 end,
-      set = function(val)
-        if ui.config.rc_deadband ~= val then
-          ui.config.rc_deadband = val
-          ui.dirty = true
-        end
-      end
-    },
-    {
-      label = pageText(i18n, "yaw_deadband", "Yaw"),
-      min = 0,
-      max = 100,
-      get = function() return ui.config.rc_yaw_deadband or 4 end,
-      set = function(val)
-        if ui.config.rc_yaw_deadband ~= val then
-          ui.config.rc_yaw_deadband = val
-          ui.dirty = true
-        end
-      end
-    }
-  )
+  local rows = {
+    { name = pageText(i18n, "stick", "Stick"),
+      left = field(pageText(i18n, "center", "Center"), "rc_center", 1500, 1400, 1600),
+      right = field(pageText(i18n, "deflection", "Deflection"), "rc_deflection", 510, 200, 700) },
+    { name = pageText(i18n, "deadband", "Deadband"),
+      left = field(pageText(i18n, "cyclic", "Cyclic"), "rc_deadband", 4, 0, 100),
+      right = field(pageText(i18n, "yaw_deadband", "Yaw"), "rc_yaw_deadband", 4, 0, 100) }
+  }
 
   -- Throttle row(s) - dynamically drawn based on API version
   local session = getSession()
   local rawApiVersion = session and session.apiVersion
   local isAtLeast = rawApiVersion and ApiVersion and ApiVersion.isAtLeast and ApiVersion.isAtLeast(rawApiVersion, { 12, 0, 9 })
+  local throttle, minLabel = pageText(i18n, "throttle", "Throttle"), pageText(i18n, "min_throttle", "Min")
+  local maximum = field(pageText(i18n, "max_throttle", "Max"), "rc_max_throttle", 1900, 1510, 2150)
 
   if isAtLeast then
     -- API >= 12.0.9 has no rc_arm_throttle: only Min & Max
-    cursorY = cursorY + appendDoubleFieldRow(children, x, cursorY, w,
-      pageText(i18n, "throttle", "Throttle"),
-      {
-        label = pageText(i18n, "min_throttle", "Min"),
-        min = 860,
-        max = 1500,
-        get = function() return ui.config.rc_min_throttle or 1100 end,
-        set = function(val)
-          if ui.config.rc_min_throttle ~= val then
-            ui.config.rc_min_throttle = val
-            ui.dirty = true
-          end
-        end
-      },
-      {
-        label = pageText(i18n, "max_throttle", "Max"),
-        min = 1510,
-        max = 2150,
-        get = function() return ui.config.rc_max_throttle or 1900 end,
-        set = function(val)
-          if ui.config.rc_max_throttle ~= val then
-            ui.config.rc_max_throttle = val
-            ui.dirty = true
-          end
-        end
-      }
-    )
+    rows[3] = { name = throttle, left = field(minLabel, "rc_min_throttle", 1100, 860, 1500), right = maximum }
   else
     -- API < 12.0.9 has Arming, Min, and Max
-    cursorY = cursorY + appendDoubleFieldRow(children, x, cursorY, w,
-      pageText(i18n, "throttle", "Throttle"),
-      {
-        label = pageText(i18n, "arming", "Arming"),
-        min = 850,
-        max = 1500,
-        get = function() return ui.config.rc_arm_throttle or 1000 end,
-        set = function(val)
-          if ui.config.rc_arm_throttle ~= val then
-            ui.config.rc_arm_throttle = val
-            ui.dirty = true
-            validateThrottle()
-            if type(ui.runtime.requestRebuild) == "function" then
-              ui.runtime.requestRebuild()
-            end
-          end
-        end
-      },
-      {
-        label = pageText(i18n, "min_throttle", "Min"),
-        min = (ui.config.rc_arm_throttle or 1000) + 10,
-        max = 1500,
-        get = function() return ui.config.rc_min_throttle or 1100 end,
-        set = function(val)
-          if ui.config.rc_min_throttle ~= val then
-            ui.config.rc_min_throttle = val
-            ui.dirty = true
-          end
-        end
-      }
-    )
-
+    rows[3] = { name = throttle,
+      left = field(pageText(i18n, "arming", "Arming"), "rc_arm_throttle", 1000, 850, 1500, function()
+        validateThrottle()
+        if type(ui.runtime.requestRebuild) == "function" then ui.runtime.requestRebuild() end
+      end),
+      right = field(minLabel, "rc_min_throttle", 1100, (ui.config.rc_arm_throttle or 1000) + 10, 1500) }
     -- Max Throttle goes on its own row in Column 1
-    cursorY = cursorY + appendDoubleFieldRow(children, x, cursorY, w,
-      "",
-      {
-        label = pageText(i18n, "max_throttle", "Max"),
-        min = 1510,
-        max = 2150,
-        get = function() return ui.config.rc_max_throttle or 1900 end,
-        set = function(val)
-          if ui.config.rc_max_throttle ~= val then
-            ui.config.rc_max_throttle = val
-            ui.dirty = true
-          end
-        end
-      },
-      nil
-    )
+    rows[4] = { name = "", left = maximum }
   end
+  Rows.appendAll(children, x, cursorY, w, rows)
 end
 
 function M.canSave()
@@ -406,6 +207,7 @@ function M.onClose()
     })
   end
   Controls = nil
+  Rows = nil
   Common = nil
   ApiVersion = nil
   Reader = nil

@@ -26,10 +26,21 @@ local Log = requireModule("lib/log.lua")
 
 local Look = requireModule("widgets/dashboard/menu_look.lua")
 
+-- The suite's own menu (menu_tree.lua), loaded with the first page of the suite in the quick menu.
+local Tree = nil
+local function pages(widget)
+  if Tree == nil then Tree = requireModule("widgets/dashboard/menu_tree.lua") end
+  if Tree == nil or not (Views and type(Views.session) == "function") then return nil end
+  return Tree, Views.session(widget)
+end
+
 -- An entry without `visibleWhen` is always there. A named condition is resolved in views.lua,
 -- where a name that is not known is false and hides its entry, which is what an unresolvable
 -- condition does in `app/menu_registry.lua` as well.
+--
+-- A page of the suite carries its row in the suite's menu (`page`) and goes by that row's own rule.
 local function isEntryVisible(entry, widget)
+  if entry.page ~= nil then return Tree.why(widget, entry.page) == nil end
   local conditionKey = entry.visibleWhen
   if conditionKey == nil then return true end
   if not (Views and type(Views.condition) == "function") then return false end
@@ -92,7 +103,12 @@ local function quickIds(widget)
   if Order == nil then return M.LISTS.quick end
   local prefs = widget.preferences
   local dashboard = type(prefs) == "table" and prefs.dashboard or nil
-  return Order.ids(type(dashboard) == "table" and dashboard[Order.KEY] or nil)
+  return Order.ids(type(dashboard) == "table" and dashboard[Order.KEY] or nil, function(id)
+    local tree, session = pages(widget)
+    -- The file did not load this time: not known, which is not the same as no page.
+    if tree == nil then return nil end
+    return tree.isTarget(session, id)
+  end)
 end
 
 -- ---------------------------------------------------------------------------
@@ -594,6 +610,25 @@ function BUILD.battery_profile(widget, t)
   }
 end
 
+-- A page of the suite the pilot has put in the menu, under its id in menu_targets.lua; nil where it is no
+-- such page, or not there on this radio and board. It opens as FLIGHT LOG does, in the tool inside the
+-- widget, and the back key there closes it. `detail` is the menu the page stands in, where its name alone
+-- could mean another page.
+local function pageEntry(widget, id)
+  local tree, session = pages(widget)
+  local row = tree ~= nil and tree.target(widget, session, id) or nil
+  if row == nil then return nil end
+  return {
+    id = id,
+    kind = "action",
+    title = row.title,
+    detail = row.group,
+    icon = row.icon,
+    page = row,
+    after = "openTool:" .. row.menuId
+  }
+end
+
 --- What the menu offers, as a list rather than as drawing code.
 --
 -- One entry per button, in the order they are drawn, carrying the manifest's own vocabulary:
@@ -620,7 +655,8 @@ function M.entries(widget)
   local ids = quickIds(widget)
   for i = 1, #ids do
     local build = BUILD[ids[i]]
-    if build ~= nil then list[#list + 1] = build(widget, t) end
+    -- A page that is not there leaves no gap: `nil` adds nothing.
+    if build ~= nil then list[#list + 1] = build(widget, t) else list[#list + 1] = pageEntry(widget, ids[i]) end
   end
   return list
 end
@@ -628,7 +664,7 @@ end
 --- The entry `id` of this widget's list, or nil. Only that entry is built.
 function M.entry(widget, id)
   local build = BUILD[id]
-  if build == nil then return nil end
+  if build == nil then return type(id) == "string" and pageEntry(widget, id) or nil end
   return build(widget, translator(widget))
 end
 
@@ -684,11 +720,9 @@ end
 function M.coreList(widget, list)
   local out = {}
   if type(list) ~= "table" then return out end
-  local t = translator(widget)
   for i = 1, #list do
     local item = list[i]
-    local build = type(item) == "table" and BUILD[item.id] or nil
-    if build ~= nil then out[#out+1] = build(widget, t) end
+    if type(item) == "table" then out[#out+1] = M.entry(widget, item.id) end
   end
   return out
 end
@@ -757,7 +791,7 @@ end
 -- moment; places with nothing in them stay empty. Under the raster, always on the row after its
 -- last, is the BATTERY PROFILE row, the width of the zone. This is the one layout: a theme that
 -- restyles the menu hands in its look (`style` at M.build) and the numbers stay here.
-M.PLACES = 6
+M.PLACES = Order and Order.PLACES or 6
 M.TWO_COLUMNS_FROM = 300
 
 -- The mark after a row's value that says the row opens a page. ASCII, for the reason given
@@ -872,11 +906,19 @@ local function cardStyle(widget, t)
       }
       if type(sub) == "string" and sub ~= "" then
         local top = y + math.floor((h - fontH - smallH)/2) + btnTextOffY
+        local subY = top + fontH + (isLarge and 8 or 2)
+        if isLarge then
+          -- By the height the firmware lays the lines out in: a name with a descender reaches below `fontH`
+          -- there, into the line under it.
+          local lineH = Look.lineHeight(titleFont, fontH)
+          top = y + math.max(0, math.floor((h - lineH - Look.lineHeight(SMLSIZE, smallH)) / 2))
+          subY = top + lineH
+        end
         children[#children+1] = {
           type = "label", x=x, y=top, w=w, text=name, color=colors.text, align=CENTER, font=titleFont
         }
         children[#children+1] = {
-          type = "label", x=x, y=top + fontH + (isLarge and 8 or 2), w=w, text=sub, color=colors.muted, align=CENTER, font=SMLSIZE
+          type = "label", x=x, y=subY, w=w, text=sub, color=colors.muted, align=CENTER, font=SMLSIZE
         }
       else
         children[#children+1] = {
@@ -963,7 +1005,7 @@ function M.build(children, widget, entries)
       if place > M.PLACES then break end
       local bx = frame.x + ((place - 1) % cols) * (cellW + gapX)
       local by = contentY + math.floor((place - 1) / cols) * (rowH + gapY)
-      local sub = nil
+      local sub = entry.detail
       local percent = M.fillPercent(entry)
       if percent ~= nil then sub = style.fillText(percent) end
       style.button(children, bx, by, cellW, rowH, entry.title or "", sub, function() run(entry) end)
