@@ -246,10 +246,14 @@ end
 
 --- The room a tile in place of the rows has: x, y, w, h. Where the zone is low it also takes the
 --- logo's place, since the footer has to stay.
-function M.noticeArea(width, height)
+--- `corner` is the size of what EdgeTX draws over the top left corner (lib/app_mode.lua): a tile that starts beside it
+--- instead of below it leaves it free.
+function M.noticeArea(width, height, corner)
   local geometry = M.geometry(width, height)
   local top = height < 300 and geometry.gap or geometry.top
-  return geometry.margin, top, width - geometry.margin * 2,
+  local left = geometry.margin
+  if (corner or 0) > top then left = math.max(left, corner + 4) end
+  return left, top, width - left - geometry.margin,
     math.max(0, height - top - geometry.footer - geometry.gap)
 end
 
@@ -789,6 +793,9 @@ function M.build(zone, statusLine, i18n, items, values, cache, info, scheme)
   local footerY = h - footerH
   local contentMargin = w < 360 and 6 or compact and 10 or 16
   local contentWidth = w - contentMargin * 2
+  -- Beside EdgeTX's menu button, where the widget stands in App mode (`cache.corner`, its width).
+  local corner = cache.corner or 0
+  local logoX = corner > 0 and math.max(contentMargin, corner + 4) or contentMargin
   local infoX = contentMargin + 8
   local infoWidth = w - infoX - contentMargin
   local stripH, markerY, infoY, statusY, statusH = 23, 5, 3, 27, footerH - 32
@@ -806,7 +813,7 @@ function M.build(zone, statusLine, i18n, items, values, cache, info, scheme)
   else
     children = {
     { type = "rectangle", x = 0, y = 0, w = w, h = h, color = colors.page, filled = true },
-    { type = "image", x = contentMargin, y = headerY, w = logoW, h = logoH,
+    { type = "image", x = logoX, y = headerY, w = logoW, h = logoH,
       file = Schemes.logo(scheme) },
     { type = "rectangle", x = contentMargin, y = headerDividerY, w = contentWidth, h = 1,
       color = accentColor, filled = true },

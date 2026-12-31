@@ -284,6 +284,8 @@ do
     { "lrg", 800, 458 }, { "lrg", 800, 412 }, { "lrg", 700, 412 },
     { "std", 480, 320 }, { "std", 480, 270 }, { "std", 390, 270 },
     { "std", 480, 272 }, { "std", 480, 222 }, { "std", 390, 222 },
+    -- App mode: the whole screen, with EdgeTX's menu button of that size in the corner.
+    { "lrg", 800, 480, 62 }, { "std", 480, 320, 45 }, { "std", 480, 272, 45 },
   }
   local Standby = assert(loadfile(root .. "/src/rfsuite/widgets/dashboard/standby.lua"))()
   local colors = Schemes.colors("dark")
@@ -295,10 +297,11 @@ do
       local set, w, h = Widths[zone[1]], zone[2], zone[3]
       for _, onlySmall in ipairs({ false, true }) do
         useFonts(set, onlySmall)
-        local tileX, tileY, tileW, tileH = Standby.noticeArea(w, h)
+        local tileX, tileY, tileW, tileH = Standby.noticeArea(w, h, zone[4])
         local nodes = {}
         local rows = Notice.append(nodes, tileX, tileY, tileW, tileH, title, lines, colors)
-        local label = string.format("%s %dx%d%s", locale, w, h, onlySmall and ", small font alone" or "")
+        local label = string.format("%s %dx%d%s%s", locale, w, h, zone[4] and " in App mode" or "", onlySmall and ", small font alone" or "")
+        check(zone[4] == nil or tileX >= zone[4] or tileY >= zone[4], label .. ": the tile is beside or below the button", tileX)
         -- The low zones need the tiny font, and the smallest with sliders and trims may not take the
         -- German at all: there the rows stand, which the leg above shows.
         local promised = not onlySmall and not (locale == "de" and w < 480 and h < 240)

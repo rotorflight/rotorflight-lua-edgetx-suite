@@ -1,0 +1,8 @@
+{
+  "id": "app-mode-corner",
+  "name": "The dashboard beside EdgeTX's menu button in App mode",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_app_mode_corner.lua"
+  ],
+  "step": "Check that the standby logo and the headers of Deck, Grid and Urban start beside EdgeTX's menu button in App mode"
+}

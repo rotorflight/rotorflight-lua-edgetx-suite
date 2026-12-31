@@ -1,0 +1,2 @@
+- **A model made from the Rotorflight template has the dashboard in EdgeTX's App mode, so a long press opens it in full screen at once (`templates/5.Rotorflight`)**
+- **In App mode the standby screen and the header of Deck, Grid and Urban leave the corner free in which EdgeTX draws its menu button (`lib/app_mode.lua`)**

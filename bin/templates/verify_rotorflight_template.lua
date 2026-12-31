@@ -373,5 +373,17 @@ do
   check(hasText(radio, "next_steps"), "an accepted Create shows the closing screen")
 end
 
+-- 12. The model file's one screen: the dashboard in the layout EdgeTX names "App mode", by the id it registers for it
+-- (radio/src/gui/colorlcd/layouts/layout1x1AppMode.cpp, since 2.11.0). An id it does not know is no screen at all.
+do
+  local file = assert(io.open("src/templates/5.Rotorflight/Rotorflight.yml", "rb"))
+  local text = string.gsub(file:read("a"), "\r", "")
+  file:close()
+  local screens = string.match(text, "\nscreenData:%s*\n(.-)\n%a") or ""
+  local _, count = string.gsub(screens, "LayoutId:", "")
+  check(count == 1 and string.find(screens, "LayoutId: Layout1x1AM\n", 1, true) ~= nil, "the dashboard's screen is in App mode")
+  check(string.find(screens, "widgetName: RFSuite", 1, true) ~= nil, "the dashboard is on it")
+end
+
 print(string.format("%d checks, %d failures", checks, failures))
 if failures > 0 then os.exit(1) end
