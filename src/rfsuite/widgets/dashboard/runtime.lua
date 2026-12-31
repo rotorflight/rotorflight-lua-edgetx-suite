@@ -4606,8 +4606,8 @@ local sensorCache = {}
 local telemetryTarget = nil
 local telemetryChanged = false
 -- The fields that have come since the link is up, kept on the state (utils.forgetReadings). A read without a link notes
--- them elsewhere: it answers with zeros.
-local telemetryHeard, UNLINKED = nil, {}
+-- none: it answers with zeros.
+local telemetryHeard = nil
 
 -- What the flight record has already read this pass.
 --
@@ -4649,7 +4649,7 @@ end
 local function setField(field, value)
   if value == nil then return end
   -- The value itself is the mark, ahead of the store: a pass can be stopped in between, and what stands then is not it.
-  telemetryHeard[field] = value
+  if telemetryHeard then telemetryHeard[field] = value end
   -- What is stored, not what a theme reads for a value not read (stateCompatMeta): a 0 that is sent is a reading.
   if value ~= rawget(telemetryTarget, field) then
     telemetryTarget[field] = value
@@ -4714,7 +4714,7 @@ readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
   -- Asked for again after a load that failed: without it there is no cell count, and so no low-voltage alert.
   PackCells = PackCells or requireModule("lib/pack_cells.lua")
-  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or UNLINKED
+  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or nil
   telemetryChanged = false
   for name in pairs(sensorCache) do sensorCache[name] = nil end
 
@@ -4841,7 +4841,7 @@ readTelemetry = function(state, audioState)
   else
     local handed, heard = smart and smart.consumption, telemetryHeard
     -- Not noted as sent by this connection: behind a short gap the hand-over can still be the last helicopter's.
-    if handed then telemetryHeard = UNLINKED end
+    if handed then telemetryHeard = nil end
     setField("consumedMah", handed or getSensor("smartconsumption"))
     telemetryHeard = heard
     local fuel = (smart and smart.fuel) or getSensor("smartfuel") or getSensor("fuel")

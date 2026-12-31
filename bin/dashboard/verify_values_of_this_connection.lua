@@ -1163,6 +1163,27 @@ do
     expect(stops > 10, "control: " .. name .. " is stopped at its instructions", stops)
     expect(left == nil, "outside: " .. name .. " stopped and run again ends the 0", left and "stopped at " .. left)
   end
+  -- What a read notes as sent goes to the state while the link is up. Without one nothing is noted, there or anywhere else.
+  world("system/default")
+  run(2)
+  local noted = upvalue(w.widget.refresh, "telemetryHeard")
+  expect(noted ~= nil and noted == w.widget.state.heard and noted.voltage ~= nil, "control: with the link up a read notes what has come")
+  away(20)
+  -- Looked at within the read, as each sensor is asked: behind it the place could have been emptied again.
+  local Sensors, asked, taken = _G.rfsuite.require("lib/sensors.lua"), 0, 0
+  local getValue = Sensors.getValue
+  Sensors.getValue = function(name, ...)
+    if string.find(debug.traceback("", 2), "readTelemetry", 1, true) then
+      asked = asked + 1
+      if upvalue(w.widget.refresh, "telemetryHeard") ~= nil then taken = taken + 1 end
+    end
+    return getValue(name, ...)
+  end
+  run(5)
+  expect(asked > 20, "control: the readings are asked for without a link as well", asked)
+  expect(taken == 0 and next(w.widget.state.heard) == nil, "outside: without a link a read notes nothing", taken .. " of " .. asked)
+  Sensors.getValue = getValue
+  back()
 end
 -- outside: the suite's own pages say the same over a theme for version 1 as over one for version 2, on the ground and armed.
 do

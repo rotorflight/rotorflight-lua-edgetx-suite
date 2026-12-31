@@ -1,0 +1,1 @@
+- **After a link loss of under two seconds the used capacity is read anew and no longer kept (`widgets/dashboard`)**
