@@ -123,7 +123,7 @@ end
 -- The names in a folder of the host, sorted, so that two hosts enumerate in one order. A Windows
 -- shell has no `ls`, and `dir` takes no forward slash.
 local function listDir(path)
-  local windows = package.config:sub(1, 1) == "\\"
+  local windows = string.sub(package.config, 1, 1) == "\\"
   local pipe = io.popen(windows and string.format('dir /b "%s" 2>%s', string.gsub(path, "/", "\\"), NULL_DEVICE)
     or string.format('ls -1 "%s" 2>%s', path, NULL_DEVICE))
   if not pipe then return {} end
