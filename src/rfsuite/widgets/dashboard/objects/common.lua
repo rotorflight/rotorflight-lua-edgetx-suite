@@ -937,6 +937,14 @@ function Utils.staticTextColor(box, state, fallback)
   return Utils.resolveTextColor(box, state, fallback)
 end
 
+-- Font functions that go by the size of the zone and by nothing else, by the function itself: a theme of the suite's enters its
+-- own there. Any other font given as a function is asked in every frame, as docs/developer/dashboard-themes.md says.
+_G.rfsuite.zoneFonts = _G.rfsuite.zoneFonts or setmetatable({}, { __mode = "k" })
+
+local function fontMoves(font)
+  return type(font) == "function" and not _G.rfsuite.zoneFonts[font]
+end
+
 --- The font, resolved once, or nil if either the font or its low-resolution variant is dynamic.
 --
 -- resolveFont reads the zone size as well, through isLowResolution(state), and that is not a
@@ -947,7 +955,7 @@ end
 function Utils.staticFont(box, state, defaultFont, fontProp, lowResFontProp)
   local mainKey = fontProp or "font"
   local lowKey = lowResFontProp or "font_lowres"
-  if type(box) == "table" and (type(box[mainKey]) == "function" or type(box[lowKey]) == "function") then
+  if type(box) == "table" and (fontMoves(box[mainKey]) or fontMoves(box[lowKey])) then
     return nil
   end
   return Utils.resolveFont(box, state, defaultFont, fontProp, lowResFontProp)
