@@ -58,7 +58,7 @@ end
 for _, id in ipairs(PAGES) do
   local reboots = 0
   for _, gap in ipairs({ 1, 12 }) do
-    newWorld(false, function(replies) replies[142][1], replies[36] = 2, { 0, 0, 0, 4 } end) -- with a governor, for its own page
+    newWorld(false, function(replies) replies[142][1], replies[36] = 3, { 0, 0, 0, 4 } end) -- ELECTRIC, for every row of the governor's own page
     reopenPage(id, true)
     run(60)
     local first, firstTo = move(1)
@@ -104,7 +104,7 @@ for _, id in ipairs({ "flight_tuning_pids_page", "flight_tuning_rates_page", "fl
   "flight_tuning_advanced_pid_bandwidth_page", "flight_tuning_advanced_pid_controller_page",
   "flight_tuning_advanced_rates_advanced_advanced_page", "flight_tuning_advanced_rates_advanced_cyclic_behaviour_page",
   "flight_tuning_advanced_rates_advanced_table_page", "flight_tuning_advanced_rescue_page", "flight_tuning_advanced_tail_rotor_page" }) do
-  newWorld(false, function(replies) replies[142][1], replies[36] = 2, { 0, 0, 0, 4 } end)
+  newWorld(false, function(replies) replies[142][1], replies[36] = 3, { 0, 0, 0, 4 } end)
   reopenPage(id, true)
   run(60)
   assert(move(1), id .. ": no control to change")

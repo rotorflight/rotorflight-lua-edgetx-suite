@@ -46,8 +46,8 @@ controller's slots (*Active ranges*), and whether there are unsaved changes.
 - The flight controller takes a range as it is written, and would arm there and then where the switch stands in a range of
   ARM. So Save blocks arming while it writes: it asks the flight controller whether it is disarmed, sets the block, writes
   each range only behind an answer that the block stands, stores them and takes the block back. Where the switch stands in a
-  range of ARM then, it has to leave that range once before the model can arm: the `*` at the range goes out. Where no position
-  of the switch is outside the range, change the range first. Disconnect the motor all the same before changing ARM ranges.
+  range of ARM then, ARM has to be off once before the model can arm. With one range, or several joined by *OR*, that is where
+  none of them shows its `*` any more. Where ARM stays on at each position of the switch, change the ranges first. Disconnect the motor all the same before changing ARM ranges.
 - The block is taken back also behind a save that failed, and behind a lost link: that is tried for 20 seconds. Where it was
   not possible, the notice says that the model may stay blocked against arming. A restart of the flight controller ends that:
   disconnect the battery and any USB cable, then connect it again. The same holds

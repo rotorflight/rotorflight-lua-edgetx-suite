@@ -1164,6 +1164,10 @@ local function syncActivePageModule()
   end
 
   if state.activePageMenuId and PageRegistry and PageRegistry.release then
+    -- The outgoing page's controls go before what they read does. The build that replaces them comes in
+    -- this same call, but hosted it can be stopped before its own clear, and EdgeTX then asks the old
+    -- controls for their state: one that raises disables the widget.
+    if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
     -- Guarded for the reason the close path already guards the same call: what runs here is the
     -- page's own release code, and a raise in it would take the menu transition down with it --
     -- leaving the tool gone on the way to a page that had nothing wrong with it.
@@ -1177,7 +1181,7 @@ local function syncActivePageModule()
 
   -- A page that asked for its code to leave once the pilot has left its area (visitMenu in
   -- app/pages/init.lua) has its chunks let go here, on the transition out of that area. Nothing
-  -- is collected now: the old scene is still on screen until the next build replaces it.
+  -- is collected now, with the next page's build still to come in this call.
   if PageRegistry and type(PageRegistry.endVisits) == "function" then
     local okEnd, ended, chunks = pcall(PageRegistry.endVisits, currentMenuId)
     if not okEnd then
@@ -4606,13 +4610,15 @@ function M.run(event, touchState)
       if not state.closeTicks then
         logToFile("Closing sequence started (Tick 0).")
         logStep("closing tick 0", true)
-        state.closeTicks = 0
         -- A page built and not drawn yet is not drawn any more.
         state.pendingLayout = nil
         state.pendingLayoutMenuId = nil
         -- Tick 0: ONLY build the UI overlay. Do NOT do any cleanup or GC yet.
         -- This ensures the Lua VM yields immediately and EdgeTX can draw the screen.
         M.drawClosing(state.i18n and state.i18n.t and state.i18n.t("app.closing_rfsuite") or "Closing RFSuite...")
+        -- Only once the page's controls are gone: the next tick releases the page, and a pass stopped
+        -- before the clear would leave them on the screen over it. It is made again instead.
+        state.closeTicks = 0
         return 0 -- Yield to OS immediately
       end
 

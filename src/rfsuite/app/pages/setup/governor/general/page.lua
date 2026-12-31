@@ -16,7 +16,8 @@ local Common = nil
 local Reader = nil
 local t = nil
 local FEATURE_GOVERNOR = 1 << 26
-local FIELDS = { "gov_throttle_type", "governor_idle_throttle", "governor_auto_throttle", "gov_handover_throttle", "gov_throttle_hold_timeout" }
+local FIELDS = { "gov_throttle_type", "governor_idle_throttle", "governor_auto_throttle", "gov_handover_throttle", "gov_throttle_hold_timeout",
+  "gov_autorotation_timeout" }
 local RECORD = {
   key = "governor_config",
   pageId = "setup_governor_general",
@@ -284,6 +285,32 @@ function M.build(ctx)
     }
   )
 
+  -- 7. Autorotation timeout (stored in whole seconds, unlike the timeout above; 0 = no autorotation state)
+  local autorotationLabel = pageText(i18n, "autorotation_timeout", "Autorotation timeout")
+  local offText = pageText(i18n, "timeout_off", "Off")
+  cursorY = cursorY + Controls.appendNumberField(
+    children, x, cursorY, w,
+    autorotationLabel,
+    {
+      helpText = pageText(i18n, "help_autorotation_timeout",
+        "The maximum duration autorotation mode may remain engaged. When it expires, bailout is no longer available, and starting the motor will result in a normal spoolup. With 0 (Off) there is no autorotation mode."),
+      helpTitle = autorotationLabel,
+      onHelp = onRowHelp,
+      min = 0,
+      max = 250,
+      step = 1,
+      get = function() return ui.config.gov_autorotation_timeout end,
+      set = function(v)
+        if not canEdit() then return end
+        ui.dirty = true
+        ui.config.gov_autorotation_timeout = tonumber(v) or 0
+      end,
+      display = function(v)
+        return v == 0 and offText or string.format("%ds", v)
+      end
+    }
+  )
+
   if ui.dirty then
     children[#children + 1] = {
       type = "label",
@@ -345,6 +372,7 @@ function M.onClose()
     ui.runtime, ui.dirty = nil, false
   end
   ui.loading = false
+  ui.modeChanged = false
   Controls = nil
   Common = nil
   Reader = nil

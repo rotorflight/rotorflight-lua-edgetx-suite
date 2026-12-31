@@ -1,0 +1,8 @@
+{
+  "id": "tool-drop-screen",
+  "name": "Screen behind a dropped tool",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_tool_drop_screen.lua"
+  ],
+  "step": "Check that no control of a released page stays on the screen"
+}

@@ -1,0 +1,7 @@
+{
+  "id": "settings-origin",
+  "name": "The settings in the session are the connected flight controller's own, also while they are read again",
+  "commands": [
+    "lua5.3 bin/msp/verify_settings_origin.lua"
+  ]
+}

@@ -232,18 +232,32 @@ end
 -- where no count's range holds the voltage: a 14S, or a 12S at 4.35 V, which would be a cell of 52.2 V, and an
 -- alert for one cell never comes. There the count is estimated. Without a pack voltage it says nothing, and in
 -- flight it does not replace a higher count while the voltage reads that of one cell or none for a moment.
-function M.resolve(sensed, voltage, held, source, armed)
+--
+-- `unsure`: true where the arm sensor says disarmed and is not believed yet, false where its reading was taken, nil without
+-- one. Nothing is given up on an unsure pass, but where the craft is not known to be armed a pack that is off on it is
+-- remembered until a reading is taken: taken off if the craft is disarmed then, a gap in flight if not.
+function M.resolve(sensed, voltage, held, source, armed, unsure)
   local session = _G.rfsuite and _G.rfsuite.session or nil
   local config = session and (session.batteryConfig or session.battery_config) or nil
   sensed = type(sensed) == "number" and sensed > 0 and math.floor(sensed + 0.5) or nil
   local measured = type(voltage) == "number"
   local there = not measured or packThere(voltage, config)
-  if not there and not armed and session then
+  local off = not there
+  if unsure then
+    if off and not armed and session then session.packOffUnsure = true end
+    armed = true
+  elseif unsure == false and session and session.packOffUnsure then
+    off = true
+  end
+  if off and not armed and session then
     -- The pack is off, and the next one may have another count. Also where the sensor still gives the last one's.
+    -- First, as a pass can be stopped behind it: an answer still out is that pack's (tasks/events/pack_cells_read.lua).
+    session.packOffSeen = (session.packOffSeen or 0) + 1
     session.cellsSensedAt = nil
     session.boardCells = nil
     session.boardCellsWanted = nil
   end
+  if session and unsure == false then session.packOffUnsure = nil end -- last, as the pass can be stopped before
   if sensed and sensed ~= 1 and (not measured or possible(sensed, voltage, config)) then
     if session then
       session.boardCellsWanted = nil

@@ -96,9 +96,7 @@ for _, enabled in ipairs({ false, true }) do
     task.reset()
     eq(task.isComplete(), false, "reset clears completion")
     eq(task.hasFailed(), false, "reset leaves the task not failed")
-    eq(session.governorMode, nil, "reset clears stored mode")
-    eq(session.governorFeature, nil, "reset clears feature flag")
-    eq(session.governor_config, nil, "reset clears governor configuration")
+    eq(session.governorMode, 2, "reset leaves what was read: the next read decides")
   end)
 end
 
@@ -153,7 +151,7 @@ scenario("reconnect drops the trailing feature read", function(eq)
   h.task.reset()
   message.errorHandler(message, "cleared")
   eq(h.session.governorFeature, nil, "a cleared feature read sets nothing")
-  eq(h.session.governorMode, nil, "reset cleared the stored mode")
+  eq(h.session.governorMode, 3, "the stored mode stands")
 end)
 
 for _, spec in ipairs({
@@ -217,6 +215,10 @@ local function newPage(path, mode, feature, profileRead)
       computeGridMetrics = function() return { labelW = 100, gap = 8, cellW = 60 } end,
       appendStaticSectionHeader = function(children, _, _, _, title)
         children[#children + 1] = { type = "section", text = title }
+      end,
+      appendRadioSwitch = function(children)
+        children[#children + 1] = { type = "toggle" }
+        return 41
       end
     },
     ["lib/profile.lua"] = { getActivePidProfile = function() return 1 end, getLive = function() return 1 end,
