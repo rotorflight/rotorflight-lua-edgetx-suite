@@ -490,10 +490,31 @@ do
       at, before, spoken, longest = lose(mode, seconds, 3, false)
       state = w.widget.state
       expect(state.fuelTelemetrySeen == true and math.abs(state.fuel - before) < 1, "level: the same one has its own again, " .. at, tostring(state.fuel) .. ", not " .. before)
-      expect(string.find(" " .. spoken .. " ", " " .. math.floor(before + 0.5) .. " ", 1, true), "level: and it is spoken, " .. at, spoken)
+      local _, times = string.gsub(" " .. string.gsub(spoken, " ", "  ") .. " ", " " .. math.floor(before + 0.5) .. " ", "")
+      expect(times == 1, "level: and it is spoken once, " .. at, spoken)
     end
   end
   io.open = open
+  -- Where SmartFuel says that it has none, a new session leaves that standing until it wakes again.
+  world("system/rfstatus")
+  run(8)
+  local session = _G.rfsuite.session
+  local kept, met = true, false
+  away(3)
+  back()
+  for _ = 1, 100 do
+    local before = w.widget.lastFblConnected
+    session.smartfuel = { fuel = 45, consumption = 9, unavailable = true }
+    pass()
+    if before == false and w.widget.lastFblConnected then
+      met = true
+      local smart = session.smartfuel
+      kept = type(smart) == "table" and smart.unavailable == true and smart.fuel == nil and smart.consumption == nil
+      break
+    end
+  end
+  expect(met, "control: the new session begins")
+  expect(kept, "level: a new session takes the figures out of SmartFuel's hand-over, and not its word that it has none")
 end
 
 -- phase
