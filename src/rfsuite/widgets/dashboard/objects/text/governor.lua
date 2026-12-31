@@ -145,7 +145,7 @@ local function armFlagsToIsArmed(value)
 end
 
 local function resolveArmedState(state)
-  -- The flags can still be another model's while the arm state is not known.
+  -- The flags say nothing while the arm state is not known.
   if not Armed.isKnown(state) then return false end
   local fromArmFlags = armFlagsToIsArmed(state and state.armFlags)
   if fromArmFlags ~= nil then

@@ -154,6 +154,11 @@ local function releaseStandby(self, reason)
     self._treeKey = nil
     self._wideButtons = nil
     if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
+    if self._zeroPage then
+      self.state.unreadIsZero = nil
+      self.state.derived = self._zeroPage.next
+      self._zeroPage = nil
+    end
     self._treeKind = nil
   end
   local module = self._standbyModule
@@ -240,6 +245,12 @@ local utils = { Governor = requireModule("lib/governor.lua") }
 function utils.clear(self)
   self._wideButtons = nil
   lvgl.clear()
+  -- A page that read 0 to its end has gone (utils.themeReadsZero). The mark last, so that a stop in between is made up for.
+  if self._zeroPage then
+    self.state.unreadIsZero = nil
+    self.state.derived = self._zeroPage.next
+    self._zeroPage = nil
+  end
 end
 
 --- Puts the tree `nodes` on the screen in place of the one that stands. `from`: a tree of the full screen, whose buttons from
@@ -3441,14 +3452,14 @@ end
 -- first governor state, once it was read, is taken as the starting point and noted only once it moves; the speed
 -- controller's first verdict is noted, because it says which controller answered and how. A
 -- verdict the controller repeats is noted once, and a pass that resolved none (no link, nothing
--- declared) leaves the last one standing.
-local function noteReadingEvents(state)
+-- declared) leaves the last one standing. `stale`: the snapshot is not this read's, so it says nothing of the speed controller.
+local function noteReadingEvents(state, stale)
   local governor = utils.Governor.reading(state)
   if governor ~= nil and governor ~= state.eventGovernor then
     if state.eventGovernor ~= nil then noteEvent(state, "governor", 1, governor) end
     state.eventGovernor = governor
   end
-  local derived = state.derived
+  local derived = not stale and state.derived
   local esc = derived and derived.esc_status_live
   if type(esc) == "string" and esc ~= "" and esc ~= state.eventEsc then
     state.eventEsc = esc
@@ -3998,14 +4009,7 @@ local function fullscreenThemeKey(self)
   local now = nowSeconds()
   if key == nil or (now - (self._lastUIRefresh or 0)) >= 0.5 then
     self._lastUIRefresh = now
-    local themeKey = nil
-    local theme = self.theme
-    if type(theme.renderKey) == "function" then
-      themeKey = theme.renderKey(self.zone, self.state)
-    elseif self.dashboardEngine
-      and (type(theme.layout) == "table" or type(theme.boxes) == "table" or type(theme.boxes) == "function") then
-      themeKey = self.dashboardEngine.renderKey(self.state, self.boxSources)
-    end
+    local themeKey = utils.asNext(self, utils.themeKey)
     -- Its own prefix, so the fullscreen tree and the zone tree can never share a key across the
     -- transition: they are two trees at two sizes.
     key = "fs_theme|" .. tostring(themeKey)
@@ -4111,7 +4115,7 @@ local function zoneViewRefresh(self, event, touchState)
   local ownRefresh = self._zoneOwnRefresh
   if event == nil and self._lastUIRefresh ~= self._zoneViewTick then
     self._zoneViewTick = self._lastUIRefresh
-    zoneViewTick(self)
+    utils.asNext(self, zoneViewTick)
   end
   return ownRefresh(self, event, touchState)
 end
@@ -4459,6 +4463,9 @@ do
 local sensorCache = {}
 local telemetryTarget = nil
 local telemetryChanged = false
+-- The fields that have come since the link is up, kept on the state (utils.forgetReadings). A read without a link notes
+-- them elsewhere: it answers with zeros.
+local telemetryHeard, UNLINKED = nil, {}
 
 -- What the flight record has already read this pass.
 --
@@ -4498,7 +4505,11 @@ local function getSensor(name)
 end
 
 local function setField(field, value)
-  if value ~= nil and value ~= telemetryTarget[field] then
+  if value == nil then return end
+  -- The value itself is the mark, ahead of the store: a pass can be stopped in between, and what stands then is not it.
+  telemetryHeard[field] = value
+  -- What is stored, not what a theme reads for a value not read (stateCompatMeta): a 0 that is sent is a reading.
+  if value ~= rawget(telemetryTarget, field) then
     telemetryTarget[field] = value
     telemetryChanged = true
   end
@@ -4561,7 +4572,7 @@ readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
   -- Asked for again after a load that failed: without it there is no cell count, and so no low-voltage alert.
   PackCells = PackCells or requireModule("lib/pack_cells.lua")
-  telemetryTarget = state
+  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or UNLINKED
   telemetryChanged = false
   for name in pairs(sensorCache) do sensorCache[name] = nil end
 
@@ -4589,7 +4600,7 @@ readTelemetry = function(state, audioState)
   local armState = getSensor("armflags")
   local armTaken = armState
   if armFlagsRefused(armState) then armTaken = nil end
-  setField("armFlags", roundInt(armTaken or state.armFlags, state.armFlags or 0))
+  setField("armFlags", roundInt(armTaken, nil))
   local armDisableFlagsValue = getSensor("armdisableflags")
   if type(armDisableFlagsValue) == "number" then
     setField("armDisableFlags", math.max(0, math.floor(armDisableFlagsValue + 0.5)))
@@ -4604,7 +4615,7 @@ readTelemetry = function(state, audioState)
     state.eventGovernor = state.eventGovernor or state.governorFirst
     if DashboardAudio then DashboardAudio.governorRead(audioState, state.governorFirst) end
   end
-  setField("governor", roundInt(governorValue or state.governor, state.governor or 0))
+  setField("governor", roundInt(governorValue, nil))
   -- Whether it was read at all: 0 is a state of the governor, throttle off, only then. Behind the value, as a pass can be
   -- stopped in between and the value before it may be another model's.
   if type(governorValue) == "number" then state.governorSeen = true end
@@ -4638,10 +4649,10 @@ readTelemetry = function(state, audioState)
     state.governorMode = governorMode
     telemetryChanged = true
   end
-  setField("mcuTemp", roundInt(getSensor("temp_mcu") or state.mcuTemp, state.mcuTemp or 0))
-  setField("escTemp", roundInt(getSensor("temp_esc") or state.escTemp, state.escTemp or 0))
-  setField("bec_voltage", getSensor("bec_voltage") or state.bec_voltage)
-  setField("throttlePercent", roundInt(getSensor("throttle_percent") or state.throttlePercent, state.throttlePercent or 0))
+  setField("mcuTemp", roundInt(getSensor("temp_mcu"), nil))
+  setField("escTemp", roundInt(getSensor("temp_esc"), nil))
+  setField("bec_voltage", getSensor("bec_voltage"))
+  setField("throttlePercent", roundInt(getSensor("throttle_percent"), nil))
   local currentValue = getSensor("current")
   local voltageValue = getSensor("voltage")
   local wattsValue = getSensor("watts")
@@ -4649,10 +4660,10 @@ readTelemetry = function(state, audioState)
     wattsValue = voltageValue * currentValue
   end
 
-  setField("current", currentValue or state.current)
+  setField("current", currentValue)
   -- For the unplug pattern in lib/audio.lua, which takes the current as evidence.
   state.currentStopped, state.currentReadAt = Sensors.readingStopped("current", currentValue, state.currentStopped, state.currentReadAt)
-  setField("watts", wattsValue or state.watts)
+  setField("watts", wattsValue)
 
   -- ESC load: the current as a share of the limit the speed controller is set to allow. Derived
   -- here beside the watts above rather than read from anywhere: one division on a pass that has
@@ -4672,7 +4683,7 @@ readTelemetry = function(state, audioState)
   elseif currentValue ~= nil or not _G.rfsuite.streamGone then
     state.escLoad = nil
   end
-  setField("altitude", getSensor("altitude") or state.altitude)
+  setField("altitude", getSensor("altitude"))
   -- SmartFuel computes these two in this same Lua state and hands them over there
   -- (tasks/events/telemetry_bg/smart.lua), so neither has to travel out to a telemetry sensor
   -- and back in again. The sensor search stays behind the hand-over rather than instead of it:
@@ -4686,7 +4697,7 @@ readTelemetry = function(state, audioState)
     state.fuel, state.consumedMah = nil, nil
     state.fuelTelemetrySeen = false
   else
-    setField("consumedMah", (smart and smart.consumption) or getSensor("smartconsumption") or state.consumedMah)
+    setField("consumedMah", (smart and smart.consumption) or getSensor("smartconsumption"))
     local fuel = (smart and smart.fuel) or getSensor("smartfuel") or getSensor("fuel")
     if type(fuel) == "number" then
       local f = fuel
@@ -4783,10 +4794,10 @@ readTelemetry = function(state, audioState)
   state.cellsUnclear = PackCells ~= nil and PackCells.unclearNow(state, audioState)
   state.cellsCounted = PackCells and PackCells.countNow(state, audioState, cellsSensed) or nil
 
-  local rss1 = readFirstNumber(RSS1_SOURCES, state.rss1)
+  local rss1 = readFirstNumber(RSS1_SOURCES, nil)
   -- Read past lib/sensors.lua, which takes no 0 from a stream that has ended for an answer.
   if rss1 ~= 0 or not Sensors.streamEnded() then setField("rss1", rss1) end
-  local rss2 = readFirstNumber(RSS2_SOURCES, state.rss2)
+  local rss2 = readFirstNumber(RSS2_SOURCES, nil)
   if rss2 ~= 0 or not Sensors.streamEnded() then setField("rss2", rss2) end
   -- The transmitter's power, which only lib/audio.lua's TX power alert uses: read only while that
   -- alert is on (`txPowerWanted`, set by lib/audio.lua), so a radio that never switches it on pays
@@ -4891,6 +4902,89 @@ function utils.takeDisarm(state, flags, due)
 end
 end -- of the block scoping the telemetry read's helpers
 
+-- The readings that have no mark beside them saying whether they were read, each with what version 1 of the theme contract
+-- says it is until then (stateCompatMeta). Not read is nil, which the suite draws as a dash.
+utils.READINGS = {
+  rpm = 0.0, current = 0.0, watts = 0.0, throttlePercent = 0, voltage = 0.0, bec_voltage = 0.0,
+  escTemp = 0, mcuTemp = 0, altitude = 0.0, lq = 0.0, rss1 = 0.0, rss2 = 0.0, consumedMah = 0.0,
+}
+
+--- Forgets what the connection before has sent, at the start and with each new session: only what this one sends is shown.
+--- What has come since the link is up stays: a figure that is the last one `state.heard` holds for it. The four numbers with a mark beside them are 0 until the mark
+--- says that they were read, as the flight phase and the announcements reckon with them. Not at a link lost in flight:
+--- that flight goes on, with its figures.
+function utils.forgetReadings(state)
+  local heard = state.heard
+  if heard.voltage ~= rawget(state, "voltage") then
+    -- The last pack's voltage stays for one use alone: the count the voltage bounds are guessed by until this one is read.
+    state.voltageBefore = rawget(state, "voltage") or state.voltageBefore
+  end
+  for field in pairs(utils.READINGS) do
+    if heard[field] ~= rawget(state, field) then state[field] = nil end
+  end
+  if rawget(state, "lq") == nil then state.lqSource = nil end
+  if rawget(state, "current") == nil then state.escLoad = nil end
+  state.profile, state.rateProfile, state.batteryProfile = nil, nil, nil
+  state.lastFlightEndingVoltage, state.lastFlightEndingCells = nil, nil
+  state.armFlags = 0
+  state.armDisableSeen, state.armDisableFlags = false, 0
+  state.governorSeen, state.governorFirst, state.governor = false, nil, 0
+end
+
+--- Says what a theme meets where a reading of `utils.READINGS` was not read. nil, but a theme that is not the suite's and
+--- not written for version 2 of the contract goes on reading 0 (stateCompatMeta), as version 1 has promised: its functions
+--- would raise on a nil. Where another theme takes over, its page stands until the next one is drawn, and reads 0 to its end:
+--- `_zeroPage` says that such a page gives way (utils.asNext, utils.clear).
+function utils.themeReadsZero(self, path, declares)
+  local state = self.state
+  if string.sub(path, 1, 7) ~= "system/" and (tonumber(declares and declares.contract) or 1) < 2 then
+    if self._shmOn and not state.unreadIsZero then
+      Log.emitf("rfsuite.widget.theme", "debug", "%s is written for version 1: a value not read is 0 for it", tostring(path))
+    end
+    state.unreadIsZero, self._zeroPage = true, nil
+  elseif state.unreadIsZero then
+    -- Not a second one on the way: the page that stands is the one its sources are for.
+    self._zeroPage = { next = {}, sources = self._zeroPage and self._zeroPage.sources or self._snapshotSources or self.boxSources }
+  end
+end
+
+--- Runs `fn(self, ...)`, which calls code of the next theme: the second half of its load, its key, the conditions, keys and sources of
+--- its views, and each step of a job. While the page that gives way still stands, `fn` reads nil already and finds the readings made
+--- for the next theme (`next`, from finishThemeLoad and each read behind it); behind it that page has its 0 and its own again.
+--- Twice, as `fn` can be stopped anywhere, and so can what follows it.
+function utils.asNext(self, fn, ...)
+  local page = self._zeroPage
+  if not page then return fn(self, ...) end
+  local state = self.state
+  local derived = state.derived
+  local function back() if self._zeroPage then state.unreadIsZero, state.derived = true, derived end end
+  local ok, answer, second = pcall(function(...)
+    state.unreadIsZero, state.derived = nil, page.next
+    local first, also = fn(self, ...)
+    page.next = state.derived
+    back()
+    return first, also
+  end, ...)
+  back()
+  if not ok then error(answer, 0) end
+  return answer, second
+end
+
+--- The readings for the next theme, kept as fresh as those of the page that stands.
+function utils.snapshot(self)
+  DerivedSnapshot.build(self.state, self._snapshotSources or self.boxSources)
+end
+
+--- The key of the theme's scene, nil where it has none.
+function utils.themeKey(self)
+  local theme = self.theme
+  if type(theme.renderKey) == "function" then return theme.renderKey(self.zone, self.state) end
+  if self.dashboardEngine and (type(theme.layout) == "table" or type(theme.boxes) == "table" or type(theme.boxes) == "function") then
+    return self.dashboardEngine.renderKey(self.state, self.boxSources)
+  end
+  return nil
+end
+
 local function computeFlightMode(state)
   local isArmed = state.armed == true
   local wasArmed = state.prevArmed == true
@@ -4986,7 +5080,12 @@ end
 local stateCompatMeta = {
   __index = function(state, key)
     local entry = compatNames[key]
-    if entry == nil then return nil end
+    if entry == nil then
+      if not rawget(state, "unreadIsZero") then return nil end
+      -- nil in version 1 as well while SmartFuel says that it has none.
+      local smart = key == "consumedMah" and _G.rfsuite.session.smartfuel
+      return not (smart and smart.unavailable) and utils.READINGS[key] or nil
+    end
     local flight = rawget(state, "flight")
     local record = flight and flight[entry[1]]
     return record and record[entry[2]]
@@ -5057,44 +5156,23 @@ function Runtime.new(zone, options)
       wasArmed = false,
       fblConnected = false,
       connectionReady = false,
-      -- Fields that take raw readings are seeded with the float 0.0: EdgeTX's Lua floors a float
-      -- compared with an integer, so an integer 0 here would make setField drop readings below 1.
-      rpm = 0.0,
-      profile = nil,
-      rateProfile = nil,
-      batteryProfile = nil,
-      armFlags = 0,
-      armDisableFlags = 0,
       -- The event history (noteEvent above): a table from here on, never nil, empty until the first
       -- transition.
       eventLog = {},
       -- The flight log's battery prompt. A table from here on, never nil: see
       -- newBatteryPickState above.
       batteryPick = newBatteryPickState(),
-      governor = 0,
-      governorSeen = false,
       -- The effective governor mode, computed from the session in readTelemetry; nil until
       -- the connect chain has read the stored mode or found the governor feature off.
       governorMode = nil,
-      throttlePercent = 0,
-      mcuTemp = 0,
-      escTemp = 0,
-      bec_voltage = 0.0,
-      current = 0.0,
-      watts = 0.0,
-      altitude = 0.0,
-      consumedMah = 0.0,
       -- The per-flight extremes are not here any more: they are the record's, under
       -- rfsuite.session.flight, and `state.flight` below points at it. The four scalars that
       -- follow are read from the record once per pass and kept under the names they have
       -- always had, because lib/audio.lua and the time objects read them here.
       flight = nil,
       flights = 0,
-      lq = 0.0,
-      rss1 = 0.0,
-      rss2 = 0.0,
+      heard = {},
       fuel = 0.0,
-      voltage = 0.0,
       batteryCellCount = 0,
       flightSeconds = 0,
       lastFlightSeconds = 0,
@@ -5146,6 +5224,7 @@ function Runtime.new(zone, options)
     mspAttached = false,
     mspLastTick = 0
   }
+  utils.forgetReadings(widget.state)
   _G.rfsuite.dashboardStandbyOwnerSeq = (_G.rfsuite.dashboardStandbyOwnerSeq or 0) + 1
   widget._standbyElrsOwner = "standby:" .. tostring(_G.rfsuite.dashboardStandbyOwnerSeq)
   widget._standbyModuleOwner = "standby-module:" .. tostring(_G.rfsuite.dashboardStandbyOwnerSeq)
@@ -5159,8 +5238,8 @@ function Runtime.new(zone, options)
     widget.state.i18n = widget.i18n
   end
 
-  -- The old flat names of the record answer through this, and nothing else does: __index is
-  -- reached only for a key the state table does not hold.
+  -- The old flat names of the record answer through this, and the 0 a theme for version 1 of the contract reads for a value
+  -- that was not read (stateCompatMeta): __index is reached only for a key the state table does not hold.
 
   -- The count the bounds are derived for, and whether it is a guess from the pack voltage rather
   -- than the cell count sensor's or the flight controller's count.
@@ -5175,7 +5254,7 @@ function Runtime.new(zone, options)
       return math.floor(sessionCells + 0.5), false
     end
 
-    local voltage = tonumber(state and state.voltage)
+    local voltage = tonumber(state and (state.voltage or state.voltageBefore))
     if type(voltage) == "number" and voltage > 0 then
       local packCells = requireModule("lib/pack_cells.lua")
       local implied = packCells and packCells.guess(voltage, batteryConfig) or 0
@@ -5486,6 +5565,8 @@ function Runtime.new(zone, options)
     if DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
       DerivedSnapshot.build(self.state, self.boxSources)
     end
+    -- A telemetry read in this call has left the snapshot to this one, and a word of the speed controller can be gone by the next.
+    if self.lastFblConnected == true then noteReadingEvents(self.state) end
     utils.readTxBattery(self, nowSeconds())
   end
 
@@ -5592,6 +5673,19 @@ function Runtime.new(zone, options)
     -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
+    -- A theme of the pilot's own may read the flight record under the names it carried before it
+    -- moved to the session table. The mapping goes on HERE -- with the theme, in the same call,
+    -- ahead of the build below that is the first thing to read it -- rather than on a later pass,
+    -- where that first build would see nothing. A radio running the shipped themes never reaches
+    -- this: the mapping answers every read of a key the state table does not hold, which is not
+    -- free, and no shipped theme asks for one.
+    if not self.flightCompat and parseThemePath(selectedTheme) ~= "system" then
+      buildCompatNames()
+      setmetatable(self.state, stateCompatMeta)
+      self.flightCompat = true
+    end
+    -- By the theme that was chosen, also where Default stands in for its module: its own views go on asking the state.
+    utils.themeReadsZero(self, selectedTheme, declares)
     self.theme, self.themeStateKey = module, stateKey
     if module ~= nil then self._startLoad = nil end
     -- A theme that says it shows a link lost in flight itself, with a module of its own that can: boxes cannot, and
@@ -5616,18 +5710,6 @@ function Runtime.new(zone, options)
     elseif self._shmOn then
       Log.emitf("rfsuite.widget.theme", "debug", "theme %s, phase module %s, lua %d kB",
         tostring(selectedTheme), tostring(self.themeStateKey), utils.luaKb(self))
-    end
-
-    -- A theme of the pilot's own may read the flight record under the names it carried before it
-    -- moved to the session table. The mapping goes on HERE -- with the theme, in the same call,
-    -- ahead of the build below that is the first thing to read it -- rather than on a later pass,
-    -- where that first build would see nothing. A radio running the shipped themes never reaches
-    -- this: the mapping answers every read of a key the state table does not hold, which is not
-    -- free, and no shipped theme asks for one.
-    if not self.flightCompat and parseThemePath(selectedTheme) ~= "system" then
-      self.flightCompat = true
-      buildCompatNames()
-      setmetatable(self.state, stateCompatMeta)
     end
 
     if not starting then self.built, self.renderKey = false, nil end
@@ -5660,7 +5742,7 @@ function Runtime.new(zone, options)
     if staged and switching then
       self._themeSourcesPending = nextConfig
     else
-      finishThemeLoad(self, nextConfig)
+      utils.asNext(self, finishThemeLoad, nextConfig)
     end
     if switching and utils.themeStopped and self._themeLoadTries < 3 then
       -- Default stands in for a theme whose file was stopped, and the next tick asks for that again instead of the second half,
@@ -5759,6 +5841,17 @@ function Runtime.new(zone, options)
     self.state.zoneH = self.zone and self.zone.h or 0
     local wasFblConnected = self.lastFblConnected == true
     local ready, statusLine = updateConnectionState(self)
+    -- With the link itself, and not with the flight controller: one that was never identified has sent figures as well.
+    -- Nor may the sensors go on answering for it; for one that was, they are reset further down. A flight, which has no
+    -- identification between two losses either, keeps those that were found; what they answer says nothing about who sent
+    -- it then, so a new session behind that trusts none of it.
+    if self.state.rfConnected ~= true and next(self.state.heard) ~= nil then
+      if not wasFblConnected then
+        self._sensorsKept = self.state.armed == true or nil
+        if not self._sensorsKept and Sensors and type(Sensors.reset) == "function" then Sensors.reset("link_lost") end
+      end
+      self.state.heard = {}
+    end
     local isFblConnected = self.state.fblConnected == true
     
     -- Preserve postflight statistics when disconnected:
@@ -5834,12 +5927,16 @@ function Runtime.new(zone, options)
         readTelemetry(self.state, self.audioState)
         -- The snapshot the reactive closures read, rebuilt on the same cadence as the
         -- telemetry read that feeds it -- probing is legal here and nowhere in the sweep.
-        if DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
-          DerivedSnapshot.build(self.state, self._snapshotSources or self.boxSources)
+        -- Not where the second half of a theme's load runs in this very call (below) and makes the new theme's first snapshot.
+        -- Nor one for the new theme before that half has run.
+        local halfHere = self._themeSourcesPending and not closeTicks and not readAsideBefore
+        if not halfHere and DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
+          DerivedSnapshot.build(self.state, self._zeroPage and self._zeroPage.sources or self._snapshotSources or self.boxSources)
+          if self._zeroPage and not self._themeSourcesPending then utils.asNext(self, utils.snapshot) end
         end
         -- Only once this connection's edge below has been taken, so its first entry is the
         -- connection itself and not a reading taken on the pass that found it.
-        if self.lastFblConnected == true then noteReadingEvents(self.state) end
+        if self.lastFblConnected == true then noteReadingEvents(self.state, halfHere) end
       end
     end
     -- The MSP runtime reads the armed state on every logic tick, this widget up to half a second
@@ -5924,9 +6021,14 @@ function Runtime.new(zone, options)
       -- a new flight controller is a new answer to that question.
       self.state.armedSeen = false
       self.state.armedTaken = false
-      self.state.armDisableSeen, self.state.armDisableFlags = false, 0
+      if self._sensorsKept then self.state.heard = {} end
+      utils.forgetReadings(self.state)
+      -- The battery level as well, whoever sent it: a read behind the lost link can have taken the last one's from SmartFuel's
+      -- hand-over, which stands until that task wakes again. The next figures there are this connection's.
+      self.state.fuelTelemetrySeen, self.state.fuel = false, 0.0
+      if session and session.smartfuel then session.smartfuel.fuel, session.smartfuel.consumption = nil, nil end
       -- The history's as well: a link lost in flight keeps the last model's governor state until the id behind it is read.
-      self.state.governorSeen, self.state.governorFirst, self.state.eventGovernor = false, nil, nil
+      self.state.eventGovernor = nil
       self.state.batteryCellCount = 0
       self.state.batteryCellSource = nil
       -- What the link sources derived for the last session. The diversity latch above all:
@@ -5956,9 +6058,6 @@ function Runtime.new(zone, options)
       -- between: this branch has just torn the scene down, and the splash stands until the
       -- connect chain has run.
       self.state.lastDisarmAt = nil
-      self.state.profile = nil
-      self.state.rateProfile = nil
-      self.state.batteryProfile = nil
       -- The worst the speed controller has reported since it was last asked, kept by the
       -- `esc_status` box source in widgets/dashboard/objects/common.lua. A new flight controller
       -- is a new answer to that question, and nothing else clears it -- a fault the controller
@@ -6000,15 +6099,16 @@ function Runtime.new(zone, options)
       self._renderKeyCached = nil
       self._job = nil
       -- The read has left this call to the answer that found the flight controller. The pack voltage is still taken here,
-      -- because the reset below forgets the sensors: until they are found again, a second or two, the last connection's
-      -- voltage would stand, and a cell count guessed from it would pass for this pack's.
-      if not readThisPass and Sensors and type(Sensors.getValue) == "function" then
+      -- because the reset below forgets the sensors: until they are found again, a second or two, there would be none, and the
+      -- cell count would be guessed from the last pack's.
+      if not readThisPass and not self._sensorsKept and Sensors and type(Sensors.getValue) == "function" then
         local voltage = Sensors.getValue("voltage")
         if type(voltage) == "number" then self.state.voltage = voltage end
       end
       if Sensors and type(Sensors.reset) == "function" then
         Sensors.reset()
       end
+      self._sensorsKept = nil
       if self.audioState and DashboardAudio and type(DashboardAudio.resetConnectionState) == "function" then
         DashboardAudio.resetConnectionState(self.audioState)
       end
@@ -6047,6 +6147,7 @@ function Runtime.new(zone, options)
       if Sensors and type(Sensors.reset) == "function" then
         Sensors.reset("link_lost")
       end
+      self._sensorsKept = nil
       -- The link is gone, so nothing can report what the board is doing with what the overlay
       -- last wrote. Both variables go back to 0 here rather than being left for the next tuning pass.
       pauseInflight(self)
@@ -6244,7 +6345,7 @@ function Runtime.new(zone, options)
         local config = self._themeSourcesPending
         self._themeSourcesTries = (self._themeSourcesTries or 0) + 1
         if self._themeSourcesTries >= 3 then self._themeSourcesPending = nil end
-        ok, err = pcall(finishThemeLoad, self, config)
+        ok, err = pcall(utils.asNext, self, finishThemeLoad, config)
         if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil end
       end
       if not ok then
@@ -6532,7 +6633,7 @@ function Runtime.new(zone, options)
             alone and ", no turn of the MSP queue beside it" or "")
         end
       end
-      local stepOk, stepDone = pcall(job.step, self)
+      local stepOk, stepDone = pcall(utils.asNext, self, job.step)
       -- The scene has just been built, by whatever theme: the notice goes over it in the same pass.
       if stepOk and stepDone and jobKind == "scene" and self._cellsTile ~= nil then
         local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
@@ -6938,9 +7039,10 @@ function Runtime.new(zone, options)
         if modeOf == nil or modeOf[1] ~= self.theme then takeFullscreenMode(self) end
         local pick = self.state.batteryPick
         if pick.openRequest ~= nil then takeBatteryPickOpen(self, Views, pick) end
-        viewId, viewKey = Views.resolve(self)
+        -- With the theme's own conditions and keys in it, and below its sources (utils.asNext).
+        viewId, viewKey = utils.asNext(self, Views.resolve)
         if self._viewBase ~= nil then viewId, viewKey = resolveThemeMode(self, viewId, viewKey) end
-        viewSources = viewSnapshotSources(self, Views, viewId)
+        viewSources = utils.asNext(self, viewSnapshotSources, Views, viewId)
       end
       self._viewId = viewId
       nextRenderKey = viewKey
@@ -6957,13 +7059,7 @@ function Runtime.new(zone, options)
       -- key was computed: a theme without a key of its own computes nil, and stays on 2 Hz.
       if (now - self._lastUIRefresh) >= 0.5 or not self._renderKeyCached then
         self._lastUIRefresh = now
-        local newKey = nil
-        if type(self.theme.renderKey) == "function" then
-          newKey = self.theme.renderKey(self.zone, self.state)
-        elseif self.dashboardEngine and (type(self.theme.layout) == "table" or type(self.theme.boxes) == "table" or type(self.theme.boxes) == "function") then
-          newKey = self.dashboardEngine.renderKey(self.state, self.boxSources)
-        end
-        self._cachedRenderKey = newKey
+        self._cachedRenderKey = utils.asNext(self, utils.themeKey)
         self._renderKeyCached = true
       end
       nextRenderKey = self._cachedRenderKey

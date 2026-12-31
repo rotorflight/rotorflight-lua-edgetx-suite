@@ -11,7 +11,6 @@ local FAST_STATE_SOURCES = {
   link = "lq",
   voltage = "voltage",
   rpm = "rpm",
-  fuel = "fuel",
   esc_temp = "escTemp",
   mcu_temp = "mcuTemp"
 }
@@ -54,6 +53,7 @@ local function mapSourceFast(source, state, utils)
   end
 
   if source == "governor" then return Governor.reading(state) end
+  if source == "fuel" then return utils.batteryLevel(state) end
   local stateKey = FAST_STATE_SOURCES[source]
   if stateKey and type(state) == "table" then
     local direct = state[stateKey]

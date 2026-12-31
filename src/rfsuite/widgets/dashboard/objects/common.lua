@@ -493,6 +493,14 @@ local function resolveEscStatus(state, sensors)
   })
 end
 
+--- The battery level for a box, nil until this connection has one. `state.fuel` alone does not say so: it starts at 0, on every
+--- connection, and stays there where SmartFuel has nothing to work it out from. A page that reads 0 for what was not read has the
+--- field as it stands.
+function Utils.batteryLevel(state)
+  if state and (state.fuelTelemetrySeen ~= false or state.unreadIsZero) then return state.fuel end
+  return nil
+end
+
 function Utils.mapTelemetrySource(source, state)
   if type(source) ~= "string" then return nil end
 
@@ -521,7 +529,7 @@ function Utils.mapTelemetrySource(source, state)
   if source == "voltage" then return state and state.voltage end
   if source == "bec_voltage" then return state and state.bec_voltage end
   if source == "rpm" then return state and state.rpm end
-  if source == "fuel" then return state and state.fuel end
+  if source == "fuel" then return Utils.batteryLevel(state) end
   if source == "governor" then return getGovernorModule().reading(state) end
   if source == "esc_temp" then return state and state.escTemp end
   if source == "mcu_temp" then return state and state.mcuTemp end
@@ -529,7 +537,7 @@ function Utils.mapTelemetrySource(source, state)
   if source == "current" then return state and state.current end
   if source == "watts" then return state and state.watts end
   if source == "altitude" then return state and state.altitude end
-  if source == "smartfuel" then return state and state.fuel end
+  if source == "smartfuel" then return Utils.batteryLevel(state) end
   if source == "smartconsumption" then return state and state.consumedMah end
   -- Derived rather than measured: the current as a percentage of the speed controller's own
   -- current limit. Nil where no limit is on file for the model, which a box draws as `--`.
