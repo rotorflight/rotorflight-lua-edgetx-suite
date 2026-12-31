@@ -1,0 +1,1 @@
+- **A page of the tool opened from the dashboard no longer stays a failure screen when the radio cuts its loading short (`app/pages`)** (#1546)

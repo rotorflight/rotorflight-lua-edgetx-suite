@@ -1,0 +1,7 @@
+{
+  "id": "page-file-stopped",
+  "name": "A page's own file after a stop at the instruction limit",
+  "commands": [
+    "lua5.3 bin/core/verify_page_file_stopped.lua"
+  ]
+}
