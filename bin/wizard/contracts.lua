@@ -1785,9 +1785,18 @@ return function(h)
     eq(session.crsfTelemetryConfig.linkRate,500,"S02 FC rate is published only after EEPROM acknowledgement")
     eq(session.crsfTelemetryConfig.linkRatio,4,"S02 FC ratio is published only after EEPROM acknowledgement")
     check(not task.isRunning(),"S02 acknowledged FC save completes the task")
-    -- An FC whose RAM already holds the module values ends the sync without a write and without an
-    -- EEPROM save, also when a save of those values failed before (Set on both saves them itself).
+    -- Writes above were cut behind their answer, and nothing has restarted the FC since: its values are saved
+    -- once more, for the restart they still owe, although both sides read the same.
     task.reset();w.statusAt=getTime();q.messages={}
+    local pipeline,shared=load("tasks/msp/save_pipeline.lua"),_G.rfsuite.tasks.savePipeline
+    check(pipeline.unstored(74,true),"S02 the cut FC writes leave a restart owed (control)")
+    start(true)
+    eq(q.messages[1] and q.messages[1].command,h.api("uid").command,"S02 a restart still owed: the matching sync verifies UID first")
+    h.pump();save=q.messages[1]
+    eq(save and save.command,h.api("eeprom_write").writeCommand,"S02 a restart still owed: it is the EEPROM save, without rewriting telemetry")
+    -- With none owed an FC whose RAM already holds the module values ends the sync without a write and
+    -- without an EEPROM save (Set on both saves them itself).
+    task.reset();h.pump();shared.restartOwed=nil;w.statusAt=getTime();q.messages={}
     start(true)
     eq(task.getStatus(),"status_rf_matches_elrs","S02 an FC already holding the module values ends the sync as matching")
     eq(#q.messages,0,"S02 an FC already holding the module values gets no write and no EEPROM save from the task")

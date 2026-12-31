@@ -53,7 +53,7 @@ both**: choosing in the lists writes nothing; Set on both asks once, writes the 
 after the other, each read back), and only then lets the flight controller take the module's
 values and save them. If the module does not take a value, it stops there and the flight
 controller is not changed; if the flight controller does not save, the card says so and the module
-keeps its new values (Set on both tries again, and commits the flight controller even when it already holds them). The flight controller
+keeps its new values (Set on both tries again, and commits the flight controller even when it already holds them; **FC takes module values** does so only where an earlier save still owes its restart). The flight controller
 takes its side over only as it starts, so what was saved there leaves a restart owed, which goes out with the others at
 Connect the servos or with **Save & reboot**. Set on both requires a current, complete FC telemetry read and a free shared save before it starts changing the module. The shared save checks the identity and stops its remaining FC writes if the card is left or arming intervenes. Every change asks first because the link may drop briefly; the
 receiver Advanced switch is not required. Unsaved wizard changes must be saved first. The card has no
