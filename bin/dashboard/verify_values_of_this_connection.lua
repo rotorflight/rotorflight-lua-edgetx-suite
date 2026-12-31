@@ -35,10 +35,8 @@ end
 local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 local function list(folder, pattern)
-  local names, pipe = {}, assert(io.popen("ls -1 " .. folder))
-  for name in pipe:lines() do if string.find(name, pattern) then names[#names + 1] = name end end
-  pipe:close()
-  table.sort(names)
+  local names = {}
+  for _, name in ipairs(Stubs.listDir(folder)) do if string.find(name, pattern) then names[#names + 1] = name end end
   return names
 end
 local apiFiles = list(API_DIR, "%.lua$")
