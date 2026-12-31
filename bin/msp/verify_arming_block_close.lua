@@ -123,6 +123,36 @@ for _, count in ipairs({ 5, 12, 20 }) do
   check(ended and not blocked and sent[#sent] == BLOCK, count .. " ranges on a slow link: not blocked", table.concat(sent, " "))
   check(took and took <= 160, count .. " ranges on a slow link: closed", took)
 end
+for _, case in ipairs({ { "the first range", RANGE, 1, true }, { "the commit", EEPROM, 1 } }) do
+  -- Cut short while one message is out and its answer does not come: what the save comes to says that it may have been taken.
+  -- The range is given up by the queue before the closing tool would come to it, so there the cut is made at once.
+  open()
+  local reply, seen = FC.dynamicReply, 0
+  local lost, verdict, sentAny = false, nil, nil
+  FC.dynamicReply = function(cmd, data)
+    local out = reply(cmd, data)
+    if cmd == case[2] then seen = seen + 1; lost = lost or seen == case[3] end
+    return out
+  end
+  local answer = Stubs.pushFrame
+  Stubs.pushFrame = function(command, f) if command == 0x7B and lost then return end return answer(command, f) end
+  local shared = _G.rfsuite.tasks.savePipeline
+  save()
+  run(200, function() return lost end)
+  if case[4] then
+    check(shared.run.sentAny ~= true and shared.run.waitsFor.command == RANGE, case[1] .. " is out and not noted yet (control)", shared.run.sentAny)
+    _G.rfsuite.require("tasks/msp/save_pipeline.lua").cutShort()
+  end
+  home.requestClose()
+  run(600, function()
+    if not verdict and shared.run and shared.run.verdict then verdict, sentAny = shared.run.verdict, shared.run.sentAny end
+    return false
+  end)
+  check(ended and verdict and verdict.status == "failed", case[1] .. " not answered: cut short and closed", verdict and verdict.status)
+  check(sentAny == true, case[1] .. " not answered: it says that values may have arrived", sentAny)
+  check((verdict and verdict.extra and verdict.extra.commitSent) == (case[2] == EEPROM and true or nil),
+    case[1] .. " not answered: whether the commit was sent", verdict and verdict.extra and verdict.extra.commitSent)
+end
 do
   -- The flight controller falls silent: the tool does not stay for it.
   open()

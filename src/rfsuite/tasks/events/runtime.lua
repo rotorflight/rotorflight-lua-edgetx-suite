@@ -33,6 +33,8 @@ local TuneCapture = nil
 -- The battery configuration re-ask (tasks/events/battery_config_reask.lua), loaded only once a
 -- connect has finished without that configuration. See driveBatteryReask.
 local BatteryReask = nil
+-- Where the settings in the session were read from (lib/read_origin.lua).
+local Origin = nil
 -- The read of the cell count the flight controller detected (tasks/events/pack_cells_read.lua), loaded
 -- only while a count is a guess. See drivePackCellsRead.
 local PackCellsRead = nil
@@ -152,6 +154,7 @@ local function ensureDeps()
   if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
   if not Log then Log = loadModule("lib/log.lua") end
   if not Env then Env = loadModule("lib/env.lua") end
+  if not Origin then Origin = loadModule("lib/read_origin.lua") end
 end
 
 local function nowSeconds()
@@ -188,6 +191,7 @@ end
 local function dropBoardCells(session)
   if PackCellsRead then PackCellsRead.stop() end
   PackCellsRead, session.boardCells, session.boardCellsWanted, session.cellsSensedAt = nil, nil, nil, nil
+  session.packOffUnsure = nil -- of the pack before as well (lib/pack_cells.lua)
   state.cellsLoadAfter = 0
 end
 
@@ -197,6 +201,7 @@ end
 -- still open has no honest end to it and goes with them.
 local function endSession(session, strict)
   session.flightcount = 0
+  if Origin then Origin.endSession(session, Log) end
   -- A flight controller that answered the Tune Advisor with "no such command" is asked again on
   -- the next connection: it may have been flashed in between.
   -- And a flight it saved is no longer taken to be held by the board's next reading: a fresh pack
@@ -483,9 +488,11 @@ end
 
 -- Whether the session holds a battery configuration read from the flight controller: the readers
 -- take `batteryConfig` first, and a table without a cell count is not a reply.
+-- One that was kept because its read brought no answer is missing as well (lib/read_origin.lua).
 local function batteryConfigMissing(session)
   local config = session.batteryConfig or session.battery_config
-  return type(config) ~= "table" or config.batteryCellCount == nil
+  if type(config) ~= "table" or config.batteryCellCount == nil then return true end
+  return Origin ~= nil and config == session.battery_config and Origin.isUnconfirmed(session, "battery_config")
 end
 
 -- Asks for the battery configuration again while it is missing after a finished connect. Called
@@ -716,6 +723,7 @@ function Events.reset(strict)
   _G.rfsuite.session.rfConnected = false
   _G.rfsuite.session.fblConnected = false
   _G.rfsuite.session.modelName = nil
+  _G.rfsuite.session.readFrom = nil
 end
 
 local otherBoardRunners = {"onconnect", "onarm", "ondisarm", "telemetry_bg"}

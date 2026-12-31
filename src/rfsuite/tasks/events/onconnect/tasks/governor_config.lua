@@ -32,6 +32,8 @@ function M.hasFailed()
 end
 
 function M.reset()
+  -- A pass stopped before it was loaded: what stands in the session is let go all the same.
+  if not shared then shared = loadModule("tasks/events/common/governor_config.lua") end
   if shared and type(shared.reset) == "function" then
     shared.reset()
   end

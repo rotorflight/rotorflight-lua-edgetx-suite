@@ -415,7 +415,7 @@ local function describeCheck(i18n, result)
   -- one sent the pilot looking for something he had already filled in. They are the most dangerous
   -- verdict on this page -- the parameter that moves is not the one on the screen -- so each says
   -- what it is.
-  local sameGvar, sameChannel = false, false
+  local sameGvar, sameChannel, output = false, false, false
   for i = 1, #result do
     local code = result[i]
     if string.find(code, "mix", 1, true) then
@@ -430,6 +430,8 @@ local function describeCheck(i18n, result)
       sameGvar = true
     elseif code == "same_channel" then
       sameChannel = true
+    elseif code == "bank_output" or code == "value_output" then
+      output = true
     else
       unset = true
     end
@@ -444,6 +446,19 @@ local function describeCheck(i18n, result)
     parts[#parts + 1] = t(i18n, "check_same_channel", "Bank and value point at the same channel")
   end
   if mix then parts[#parts + 1] = t(i18n, "check_mix", "Mixer line missing or wrong") end
+  if output then
+    local what = {
+      direction = t(i18n, "output_direction", "reversed (set Inverted off)"),
+      travel = t(i18n, "output_travel", "travel (set Min -100 %, Max 100 %)"),
+      centre = t(i18n, "output_centre", "centre moved (set Subtrim 0, PPM Center 1500)"),
+      curve = t(i18n, "output_curve", "curve (remove it)")
+    }
+    for _, entry in ipairs(result.outputs or {}) do
+      local names = {}
+      for i = 1, #entry.kinds do names[i] = what[entry.kinds[i]] end
+      parts[#parts + 1] = string.format(t(i18n, "output_line", "Outputs page of the radio, CH%d: "), entry.channel) .. table.concat(names, ", ")
+    end
+  end
   if gvar then parts[#parts + 1] = t(i18n, "check_gvar", "Variable range or precision") end
   if trim then parts[#parts + 1] = t(i18n, "check_trim", "Trim still active in a flight mode") end
   if claim then parts[#parts + 1] = t(i18n, "check_claim", "Walk and adjust need two different trims") end

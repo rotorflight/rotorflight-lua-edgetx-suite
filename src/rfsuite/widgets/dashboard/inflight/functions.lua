@@ -591,6 +591,18 @@ function M.windowBounds(window)
   return low, high
 end
 
+--- Whether a stepped slot has a step window over the channel's centre, where the value channel rests
+-- between two presses. The firmware tests the level and repeats a held step
+-- (fc/rc_adjustments.c), so such a slot steps by itself for as long as it is enabled. No margin: the
+-- centre arrives as 1500 whole microseconds, and a window's edges are 5 us apart.
+function M.stepsAtRest(record)
+  if (tonumber(record.adjStep) or 0) <= 0 then return false end
+  local low, high = M.windowBounds(record.adjRange1)
+  if low ~= nil and low <= CENTRE_US and high > CENTRE_US then return true end
+  low, high = M.windowBounds(record.adjRange2)
+  return low ~= nil and low <= CENTRE_US and high > CENTRE_US
+end
+
 --- The channel value, in microseconds, that a global variable value puts on the wire.
 function M.gvarToUs(value)
   return CENTRE_US + value * US_PER_GVAR_UNIT

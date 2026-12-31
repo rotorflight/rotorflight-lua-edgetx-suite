@@ -1512,7 +1512,111 @@ do
   pass(40)
   check(string.find(labels(), "two different trims", 1, true) ~= nil, "switched on, the verdict names the fault")
   Page.onClose()
+  Page.getHeaderActions()
   Backup.remove(world.file)
+
+  -- An output that is not neutral is named with its channel and what to set, and is nothing the
+  -- set-up button could repair.
+  prefs.inflight.trim_mode, prefs.inflight.nav_trim, prefs.inflight.adj_trim, prefs.inflight.trims = nil, nil, nil, nil
+  fresh()
+  setUp()
+  open()
+  check(string.find(labels(), "Setup OK", 1, true) ~= nil, "control: the set-up model reads Setup OK")
+  Page.onClose()
+  model.getOutput = function(ch)
+    return { min = -1000, max = ch == 10 and 900 or 1000, offset = 0, ppmCenter = 0, revert = ch == 11 and 1 or 0 }
+  end
+  open()
+  check(string.find(labels(), "Outputs page of the radio, CH11: travel (set Min -100 %, Max 100 %)", 1, true) ~= nil
+    and string.find(labels(), "Outputs page of the radio, CH12: reversed (set Inverted off)", 1, true) ~= nil,
+    "the page names both outputs and what to set")
+  check(string.find(labels(), "Variables not set", 1, true) == nil
+    and string.find(labels(), "Set up this radio model first", 1, true) == nil, "and sends the pilot neither to the variables nor to the button")
+  model.getOutput = nil
+  Page.onClose()
+  Backup.remove(world.file)
+end
+
+-- --------------------------------------------------------------------------- the outputs of the two channels
+-- EdgeTX applies direction, travel, subtrim, centre and curve of the Outputs page behind the mixer
+-- (radio/src/mixer.cpp, applyLimits), so a line that is right still reaches the flight controller wrong.
+do
+  local Functions = assert(loadfile(sourceRoot .. "/rfsuite/widgets/dashboard/inflight/functions.lua"))()
+  local neutral = { name = "", min = -1000, max = 1000, offset = 0, ppmCenter = 0, symetrical = 0, revert = 0 }
+  local outputs = {}
+  model.getOutput = function(ch)
+    local out = copyLine(neutral)
+    for key, value in pairs(outputs[ch] or {}) do out[key] = value end
+    return out
+  end
+  world = freshWorld()
+  local radio = Setup.radio()
+  local config = settings()
+  runApply(radio, (runPlan(radio, config)))
+  local function verdict() return Setup.check({ radio = radio, settings = config }, config, nil) end
+  check(verdict() == "ok", "control: a model set up with neutral outputs passes the check")
+
+  -- What the channel carries, in microseconds, for a value the overlay writes.
+  local function wire(out, gv)
+    local v, ofs = gv * 5.12, out.offset * 0.512
+    v = v > 0 and v * (out.max * 0.512 - ofs) / 512 or v * (-out.min * 0.512 + ofs) / 512
+    v = v + ofs
+    if out.revert ~= 0 then v = -v end
+    return math.floor(1500 + v + out.ppmCenter + 0.5)
+  end
+  -- Whether every step and every bank of the suggested set still lands in its own window.
+  local function lands(change)
+    local out = copyLine(neutral)
+    for key, value in pairs(change) do out[key] = value end
+    for row = 1, Functions.ROW_COUNT do
+      local window = Functions.REFERENCE_ROW_WINDOWS[row]
+      -- The values the overlay takes from the board's own windows (prime.lua).
+      local up = wire(out, Functions.windowCode({ start = window.min, ["end"] = window.max }))
+      local down = wire(out, Functions.windowCode({ start = 3000 - window.max, ["end"] = 3000 - window.min }))
+      if up < window.min or up >= window.max or down < 3000 - window.max or down >= 3000 - window.min then return false end
+    end
+    for bank = 1, Functions.BANK_COUNT do
+      local band = Functions.REFERENCE_BANDS[bank]
+      local us = wire(out, Functions.REFERENCE_BAND_GV[bank])
+      if us < band.min or us >= band.max then return false end
+    end
+    return true
+  end
+  check(lands({}), "control: with neutral outputs every step and bank lands")
+
+  local cases = {
+    { "reversed", { revert = 1 }, "direction" },
+    { "travel of 90 percent", { min = -900, max = 900 }, "travel" },
+    { "travel of 90 percent on one side", { max = 900 }, "travel" },
+    { "travel of 125 percent", { min = -1250, max = 1250 }, "travel" },
+    { "centre 30 us off", { ppmCenter = 30 }, "centre" },
+    { "subtrim", { offset = 50 }, "centre" },
+    { "a curve", { curve = 0 }, "curve" },
+  }
+  for _, case in ipairs(cases) do
+    for _, half in ipairs({ { "bank", config.bank_ch }, { "value", config.value_ch } }) do
+      outputs = { [half[2] - 1] = case[2] }
+      local result = verdict()
+      local named = type(result) == "table" and result.outputs and result.outputs[1]
+      check(type(result) == "table" and #result == 1 and result[1] == half[1] .. "_output" and #result.outputs == 1
+        and named.channel == half[2] and #named.kinds == 1 and named.kinds[1] == case[3],
+        half[1] .. " channel, " .. case[1] .. ": the check names channel and reason")
+    end
+  end
+  check(not lands({ revert = 1 }) and not lands({ min = -900, max = 900 }) and not lands({ ppmCenter = 30 }),
+    "each of the reported cases does miss windows")
+  -- A little off is a fault too: the board's own windows can stand side by side.
+  local near = { start = 1935, ["end"] = 1945 }
+  local own = { start = 1945, ["end"] = 1955 }
+  local us = wire({ min = -1000, max = 980, offset = 0, ppmCenter = 0, revert = 0 }, Functions.windowCode(own))
+  check(us >= near.start and us < near["end"], "control: at 98 percent a value reaches the window beside its own")
+  outputs = { [config.bank_ch - 1] = { max = 980 } }
+  check(type(verdict()) == "table", "so a travel of 98 percent is named")
+  outputs = { [config.value_ch] = { revert = 1 } }
+  check(verdict() == "ok", "another channel's output is none of the check's business")
+  model.getOutput = nil
+  outputs = { [config.value_ch - 1] = { revert = 1 } }
+  check(verdict() == "ok", "a radio that cannot read outputs is judged as before")
 end
 
 os.execute("rm -rf " .. tmpDir)

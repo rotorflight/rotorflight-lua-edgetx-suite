@@ -346,7 +346,7 @@ function M.describeCheck(result, t)
   end
 
   local unset, mix, gvar, trim, claim = false, false, false, false, false
-  local same, twice, missing = false, false, false
+  local same, twice, missing, output = false, false, false, false
   for i = 1, #result do
     local code = result[i]
     -- The two "one thing doing both jobs" faults are matched FIRST and by name. `same_gvar` reads
@@ -358,6 +358,8 @@ function M.describeCheck(result, t)
       twice = true
     elseif code == "flight_list_missing" then
       missing = true
+    elseif code == "bank_output" or code == "value_output" then
+      output = true
     elseif string.find(code, "mix", 1, true) then
       mix = true
     elseif string.find(code, "gvar_", 1, true) then
@@ -375,6 +377,19 @@ function M.describeCheck(result, t)
   if unset then parts[#parts + 1] = t("widgets.dashboard.inflight_check_unset", "Variables not set") end
   if same then parts[#parts + 1] = t("widgets.dashboard.inflight_check_same", "Bank and value share a variable or a channel") end
   if mix then parts[#parts + 1] = t("widgets.dashboard.inflight_check_mix", "Mixer line missing or wrong") end
+  if output then
+    local what = {
+      direction = t("widgets.dashboard.inflight_output_direction", "reversed (set Inverted off)"),
+      travel = t("widgets.dashboard.inflight_output_travel", "travel (set Min -100 %, Max 100 %)"),
+      centre = t("widgets.dashboard.inflight_output_centre", "centre moved (set Subtrim 0, PPM Center 1500)"),
+      curve = t("widgets.dashboard.inflight_output_curve", "curve (remove it)")
+    }
+    -- One at a time, so that what to set is never cut off here; the settings page lists them all.
+    local entry = result.outputs and result.outputs[1]
+    if entry then
+      parts[#parts + 1] = string.format(t("widgets.dashboard.inflight_output", "Output CH%d: "), entry.channel) .. what[entry.kinds[1]]
+    end
+  end
   if gvar then parts[#parts + 1] = t("widgets.dashboard.inflight_check_gvar", "Variable range or precision") end
   if trim then parts[#parts + 1] = t("widgets.dashboard.inflight_check_trim", "Trim still active") end
   if claim then parts[#parts + 1] = t("widgets.dashboard.inflight_check_claim", "Walk and adjust need two trims") end
@@ -1065,6 +1080,10 @@ function M.buildGround(children, widget, m, w, h, t, p)
   local completed = not first.readRequired and first.prime and first.prime.phase == "done"
   local emptyBoard = completed and (first.setSource ~= "board" or (first.cellCount or 0) == 0)
   local boundsRow = not busy and not first.readRequired and (first.boundsCount or 0) > 0
+  -- A slot that steps by itself took its bank out of the set (prime.lua). Where it took the whole set,
+  -- the sentence for the empty board names it instead.
+  local restRow = not busy and not first.readRequired and not emptyBoard and first.setSource == "board"
+    and first.restSlot ~= nil
   local saveRow = not busy and drive ~= nil and drive.saveResult ~= nil and drive.saveResult ~= "ok"
 
   -- The secondary actions share ONE row under the primary, equal in width, as long as every caption
@@ -1115,7 +1134,7 @@ function M.buildGround(children, widget, m, w, h, t, p)
   local modelLines = textFits(M.describeCheck(firstVerdict, t), valueW, lineFont) and 1 or 2
   local slotsLines = textFits(describeSet(first, t), valueW, lineFont) and 1 or 2
   local sessionLines = (job or textFits(describeBackup(first, t, drive and drive.sessionExpired), valueW, lineFont)) and 1 or 2
-  local extraRows = (job and 1 or 0) + (boundsRow and 1 or 0) + (saveRow and 1 or 0)
+  local extraRows = (job and 1 or 0) + (boundsRow and 1 or 0) + (restRow and 1 or 0) + (saveRow and 1 or 0)
   -- From 320 px up an action keeps a comfortable height and the primary a little more; below, a
   -- line of text and its margin.
   -- Sized for the rows the actions need at worst, one line per caption: sized for the one-row
@@ -1238,6 +1257,12 @@ function M.buildGround(children, widget, m, w, h, t, p)
     end
   end
 
+  if restRow then
+    appendLabel(children, labelX, y, fullW, fitText(string.format(t("widgets.dashboard.inflight_rest_warning",
+      "Slot %d steps by itself: 1500 us in a step window"), tonumber(first.restSlot) or 0), fullW, lineFont),
+      p.error, lineFont, LEFT)
+    y = y + lineH + rowGap
+  end
   -- Reserve this row at build time; a completed ground read rebuilds the surface.
   if boundsRow then
     local lastBounds, warning
@@ -1302,7 +1327,11 @@ function M.buildGround(children, widget, m, w, h, t, p)
     changed()
   end
   if emptyBoard and available then
-    local text = first.setSource == "conflict"
+    local text = first.restSlot ~= nil and (first.setSource == "board" or first.restSlot == first.conflictSlot)
+      and fitTwoLines(string.format(t("widgets.dashboard.inflight_fc_slot_rests",
+        "Slot %d steps by itself: 1500 us lies in a step window. Change it in the Configurator."),
+        tonumber(first.restSlot) or 0), lineW, lineFont)
+      or first.setSource == "conflict"
       and fitTwoLines(string.format(t("widgets.dashboard.inflight_fc_slot_conflict",
         "Slot %d conflicts with the tuning channels. Change it in the Configurator."),
         tonumber(first.conflictSlot) or 0), lineW, lineFont)

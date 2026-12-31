@@ -81,9 +81,10 @@ A model that has reported no cell count and no pack voltage since the widget was
 dashboard on the default range once those five seconds are over.
 
 A count estimated from the pack voltage can be one cell short: a part-charged 6S pack at a
-4.3 V maximum cell voltage reads as 5 cells. So an estimate only stands until the flight
-controller's own count has been read, right after the connect: the gauges, the low-voltage alert
-and *Pack Not Full* then go by that. The dashboard sees a pack change by its voltage. While a tool from the
+4.3 V maximum cell voltage reads as 5 cells. So an estimate only stands until a usable count of the
+flight controller has been read, as a rule right after the connect: the gauges, the low-voltage alert
+and *Pack Not Full* then go by that. An answer that does not fit the voltage, such as one cell for a 12S pack, leaves the
+estimate in use and is asked for again, and *Pack Not Full* says nothing on an estimate. The dashboard sees a pack change by its voltage. While a tool from the
 radio's own menu is open the radio does not run the dashboard, so with a backup supply, *Cell count* 0 and no
 cell count sensor, a pack changed in that time keeps the last pack's count as long as that fits its voltage: a 7S
 at 3.85 V per cell behind a 6S stays 6S, and the alert comes too late. A count that comes after the dashboard

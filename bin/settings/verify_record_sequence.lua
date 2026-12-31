@@ -177,7 +177,7 @@ scenario("identity and physical link", function(eq)
 end)
 
 scenario("retained editors and reentry", function(eq)
-  local h = prepare(); local editors = h.editors(); eq(#editors, 6, "six editors built")
+  local h = prepare(); local editors = h.editors(); eq(#editors, 7, "seven editors built")
   h.page.onReload(h.ctx)
   for _, e in ipairs(editors) do e.set(e.value) end
   eq(h.ui.dirty, false, "held read rejects old editors")
@@ -245,7 +245,8 @@ end
 local function displayed(ui)
   local c = ui.config
   return table.concat({c.gov_mode, c.gov_throttle_type, c.governor_idle_throttle,
-    c.governor_auto_throttle, c.gov_handover_throttle, c.gov_throttle_hold_timeout}, ",")
+    c.governor_auto_throttle, c.gov_handover_throttle, c.gov_throttle_hold_timeout,
+    c.gov_autorotation_timeout}, ",")
 end
 -- A stop before the new request exists must leave the previous complete edit
 -- intact; once a read owns the visit no partial reset may authorize Save.
