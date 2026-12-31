@@ -1,0 +1,1 @@
+- **A notice whose message has three or more lines at 800x480 keeps a gap to the button below it (`ui/loading_overlay`)**

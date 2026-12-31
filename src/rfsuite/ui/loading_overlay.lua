@@ -36,6 +36,9 @@ local function textSize(text, font, fallbackCharW, fallbackLineH)
   return #tostring(text or "") * fallbackCharW, fallbackLineH
 end
 
+-- The least that stands free between the message and the bar or the button under it.
+local MESSAGE_GAP = 8
+
 --- The longest prefix of `text` that still counts as `lines` lines, with an ellipsis on it.
 --
 -- Bisected rather than walked: `count` measures a whole string, and calling it once per
@@ -209,7 +212,11 @@ function M.append(children, opts)
     messageLines = countMessageLines(message)
   end
 
-  local messageShift = math.max(0, messageLines * messageLineH - messageRoom)
+  -- Lines that just fill the room leave nothing between their last row and the button, which then
+  -- touches the descenders. The box grows by that gap as well, as far as the screen has the height
+  -- for it: no line is given up for it.
+  local over = messageLines * messageLineH - messageRoom
+  local messageShift = math.max(0, over, math.min(over + MESSAGE_GAP, h - 16 - baseBoxH))
   local boxH = baseBoxH + messageShift
   local boxX = x + math.floor((w - boxW) / 2)
   -- Centred in the area it is given, the same way it is centred across. A fixed lift of 64 px

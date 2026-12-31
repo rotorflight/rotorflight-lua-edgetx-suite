@@ -1,0 +1,7 @@
+{
+  "id": "notice-text-gap",
+  "name": "Notice text gap",
+  "commands": [
+    "lua5.3 bin/ui/verify_notice_text_gap.lua"
+  ]
+}
