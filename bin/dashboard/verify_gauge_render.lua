@@ -176,6 +176,25 @@ do
   check(labelsInside, "its value label stays inside the tile too")
 end
 
+-- 4a. An arc without a value is drawn in one grey, whatever it is graded by: a percentage not read is no empty pack.
+do
+  local function arcColor(source, unit, value, thresholds)
+    local state = { derived = { [source] = value }, fuelLevels = { low = 30, critical = 15 } }
+    local nodes = render({ type = "gauge", subtype = "arc", source = source, unit = unit, min = 0, max = 100, thresholds = thresholds }, state)
+    local color = nil
+    for _, node in ipairs(nodes) do if node.type == "arc" and type(node.color) == "function" then color = node.color() end end
+    return color
+  end
+  local none = arcColor("rpm", "rpm", nil)
+  local steps = { { value = 15, fillcolor = RED }, { value = 30, fillcolor = ORANGE } }
+  check(none ~= nil and none ~= arcColor("rpm", "rpm", 50) and arcColor("smartfuel", "%", 0) ~= none and arcColor("smartfuel", "%", 0) ~= arcColor("smartfuel", "%", 80),
+    "control: an empty pack has a colour of its own")
+  for _, source in ipairs({ "smartfuel", "fuel", "link" }) do
+    check(arcColor(source, "%", nil) == none, "the arc of " .. source .. " without a value is grey")
+    check(arcColor(source, "%", nil, steps) == none, "the arc of " .. source .. " without a value is grey, with thresholds")
+  end
+end
+
 -- 4b. A min or max the source keeps no record of draws no value, as a stats box does, and not
 --     the live reading.
 do

@@ -9,11 +9,13 @@
 --   other    behind the change nothing of the first one is left, in the state and on the pages of every shipped theme, in the
 --            zone, in full screen and on the telemetry page;
 --   first    a value never sent is a dash on a first connection, also where the radio has the row; one sent as 0 is a 0;
+--   level    a battery level that was never worked out is a dash on every shipped theme, and one of 0 is a 0;
 --   phase    the last one's governor state, headspeed or throttle brings up no in-flight screen as the next one is armed;
 --   kept     a link lost in flight and back moves no figure of the same flight;
 --   back     a figure this connection has sent never goes back to none, wherever in a pass the link is lost;
 --   outside  a theme that is not the suite's reads 0 for a value not read, as version 1 of the theme contract says, and one
 --            written for version 2 reads nil. A switch between them raises in no function of either page.
+--   calls    the readings for the next theme are not made before that theme has named them.
 --
 -- Exit status: 0 green, 1 failed expectations.
 local verbose = arg and arg[1] == "--verbose"
@@ -67,6 +69,14 @@ OWN[USER .. "asks/o.lua"] = [[return { sources = function(zone, state) _G.source
 OWN[USER .. "asks/p.lua"] = [[local function ask(_, state) _G.keyRead = _G.keyRead or state.rpm or state.derived and state.derived.rpm end
 return { sources = function(zone, state) ask(zone, state) return { "rpm" } end, renderKey = function(zone, state) ask(zone, state) return "asks" end,
   build = function(zone, state) if _G.raiseOnce then _G.raiseOnce = nil error("once") end ask(zone, state) return { { type = "label", text = function() return "asks " .. tostring(state.rpm) end } } end }]]
+-- The battery level as the source of a box, named and by a function.
+for id, contract in pairs({ boxone = "", boxtwo = "contract = 2, " }) do
+  OWN[USER .. id .. "/init.lua"] = "return { name = 'Own', version = 1, " .. contract .. "preflight = 'p.lua', inflight = 'p.lua', postflight = 'p.lua' }"
+  OWN[USER .. id .. "/p.lua"] = [[return { layout = { cols = 3, rows = 1 }, boxes = {
+    { col = 1, row = 1, type = "text", subtype = "telemetry", source = "fuel", unit = "%", transform = "floor" },
+    { col = 2, row = 1, type = "text", subtype = "telemetry", source = "smartfuel", unit = "%", transform = "floor" },
+    { col = 3, row = 1, type = "text", subtype = "telemetry", source = function() return "fuel" end, unit = "%", transform = "floor" } } }]]
+end
 OWN[USER .. "broken/init.lua"] = "return { name = 'Own', version = 1, preflight = 'p.lua', inflight = 'p.lua', postflight = 'q.lua' }"
 OWN[USER .. "broken/q.lua"] = "error('broken')"
 OWN[USER .. "one/p.lua"] = [[return { sources = { "rpm" }, build = function(zone, state)
@@ -133,17 +143,25 @@ local function settle()
 end
 
 -- `sends`: the only rows there are, nil for all of them. `never`: rows the radio has and never received.
-local function world(theme, sends, never)
+local function world(theme, sends, never, noLevel)
   Stubs.clearCard()
   Stubs.install(".")
   FC.install(Stubs)
   Stubs.reset()
   FC.reset()
   FC.loadReplies(API_DIR, apiFiles)
-  w = { linkUp = true, count = 0, backAt = -100, board = 0, stopped = {}, never = never or {} }
+  w = { linkUp = true, count = 0, backAt = -100, board = 0, stopped = {}, never = never or {}, noLevel = noLevel }
   for name, value in pairs(ALL) do if sends == nil or sends[name] or w.never[name] then Stubs.sensors[name] = value end end
   FC.dynamicReply = function(cmd)
     local reply = FC.replies[cmd]
+    -- Two ways to have no level beside a voltage: a board that works it out itself and whose sensor for it is not there, and one
+    -- without a pack capacity, where the suite has nothing to go by.
+    if cmd == 0x4000 and w.noLevel == "board" then return { 3, 10, 50, 40 } end
+    if cmd == 32 and w.noLevel == "capacity" and reply then
+      local bare = {}
+      for i = 1, #reply do bare[i] = (i <= 2 or i >= 14 and i <= 25) and 0 or reply[i] end
+      return bare
+    end
     if cmd ~= 160 or w.board == 0 or reply == nil then return reply end
     local other = {}
     for i = 1, #reply do other[i] = reply[i] end
@@ -341,6 +359,73 @@ do
   for _, case in ipairs({ { "no row of it", FEW, nil, "-" }, { "a row never received", FEW, never, "-" }, { "sent as 0", sent, nil, "0" } }) do
     local shown, detail = usedOn("system/rfstatus", case[2], case[3])
     expect(shown ~= nil and string.match(shown, "^%S+") == case[4], "first: the used capacity, " .. case[1], detail)
+  end
+end
+
+-- level: where a theme draws a 0 without a level, it draws one more of them than with a full pack.
+do
+  local function zeros(texts)
+    local n = 0
+    for _, text in ipairs(texts) do if string.find(text, "^%s*0%s*%%?%s*$") then n = n + 1 end end
+    return n
+  end
+  local function level(texts)
+    for i, text in ipairs(texts) do if text == "BATTERY" then return texts[i + 1] end end
+  end
+  local LEVEL = { rfstatus = true, ["@kse5"] = true, ["@rt-rc"] = true }
+  for _, name in ipairs(list(SRC .. "widgets/dashboard/themes", ".")) do
+    for _, full in ipairs({ false, true }) do
+      local shown = {}
+      for i, bare in ipairs({ false, "board" }) do
+        world("system/" .. name, FEW, nil, bare or nil)
+        w.event = full and 0 or nil
+        -- The voltage has to stand for a while before SmartFuel goes by it.
+        run(8)
+        expect(w.widget.state.fuelTelemetrySeen == (bare == false), "control: " .. name .. (bare and " without" or " with") .. " a level", w.widget.state.fuel)
+        shown[i] = { (screen()) }
+        set({ ["ARM"] = 1 })
+        moving(3)
+        Stubs.sensors["Gov"] = 4
+        _G.rfsuite.require("lib/sensors.lua").reset()
+        moving(5)
+        expect(w.widget.flightMode == "inflight", "control: " .. name .. " in flight", w.widget.flightMode)
+        shown[i][2] = screen()
+      end
+      for phase, at in ipairs({ "on the ground", "in flight" }) do
+        local where = name .. (full and " in full screen, " or " in the zone, ") .. at
+        local with, without = shown[1][phase], shown[2][phase]
+        expect(zeros(without) <= zeros(with), "level: " .. where .. ": no 0 where there is none", zeros(without) .. ", not " .. zeros(with))
+        if LEVEL[name] then
+          expect(string.find(level(with) or "", "^[1-9]"), "control: " .. where .. ": the level", level(with))
+          expect(string.find(level(without) or "", "^%-%-"), "level: " .. where .. ": a dash where there is none", level(without))
+        end
+      end
+    end
+  end
+  world("system/rfstatus")
+  run(8)
+  expect(string.find(level((screen())) or "", "^%d"), "control: the first one has a level", level((screen())))
+  fly()
+  land()
+  w.noLevel = "capacity"
+  change()
+  expect(string.find(level((screen())) or "", "^%-%-"), "level: not the first one's, and no 0", level((screen())))
+  for _ = 1, 20 do
+    _G.rfsuite.session.smartfuel = { fuel = 0 }
+    pass()
+  end
+  expect(string.find(level((screen())) or "", "^0"), "level: an empty pack is a 0", level((screen())))
+  for _, case in ipairs({ { "user/boxone", "0", "version 1 goes on reading 0" }, { "user/boxtwo", "--", "version 2 reads none" } }) do
+    world(case[1], FEW, nil, "capacity")
+    run(8)
+    local texts, right = screen(), 0
+    for _, text in ipairs(texts) do if string.sub(text, 1, #case[2]) == case[2] then right = right + 1 end end
+    expect(right == 3, "level: a box of a theme for " .. case[3], table.concat(texts, " | "))
+    world(case[1], FEW)
+    run(8)
+    texts, right = screen(), 0
+    for _, text in ipairs(texts) do if string.find(text, "^[1-9]%d*") then right = right + 1 end end
+    expect(right == 3, "control: its three boxes show a level", table.concat(texts, " | "))
   end
 end
 
@@ -683,6 +768,38 @@ do
     watch("the landing behind a page of version 1" .. at, 150)
     stands("postflight", "system/deck")
   end
+end
+-- calls: as a flight begins with another theme, a call half a second behind the last one takes the telemetry in beside the second half
+-- of that theme's load. The readings are made for the page that stands and for the next one, and not a third time.
+do
+  local most, where, met = 0, nil, 0
+  for _, gap in ipairs({ 5, 10 }) do
+    for shift = 0, 5 do
+      world("user/one", FEW)
+      choose("user/one", "system/deck", "user/one")
+      w.event = 0
+      run(4 + shift / 10)
+      set({ ["ARM"] = 1 })
+      Stubs.sensors["Gov"], w.stopped["Gov"] = 4, nil
+      _G.rfsuite.require("lib/sensors.lua").reset()
+      local Derived = _G.rfsuite.require("widgets/dashboard/derived.lua")
+      local build, n = Derived.build, 0
+      Derived.build = function(...) n = n + 1 return build(...) end
+      for i = 1, 16 do
+        set({ ["Vbat"] = 22.6 - (i % 3) * 0.1 })
+        for _ = 2, gap do Stubs.tick() end
+        n = 0
+        local pending = w.widget._themeSourcesPending ~= nil
+        pass()
+        if pending and w.widget._themeSourcesPending == nil and n > 1 then met = met + 1 end
+        if n > most then most, where = n, gap / 10 .. " s apart, " .. shift .. " passes in, call " .. i end
+      end
+      Derived.build = build
+      expect(w.widget.flightMode == "inflight" and w.widget.themePath == "system/deck", "control: the flight has its own theme", w.widget.themePath)
+    end
+  end
+  expect(met > 0, "control: the second half shares a call with the telemetry", met)
+  expect(most == 2, "calls: the readings are made twice in a call at most", most .. ", " .. tostring(where))
 end
 -- outside: the two places that take such a page off the screen, stopped at each of their instructions and then run again: the 0 has
 -- ended, and the readings are the next theme's.

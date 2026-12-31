@@ -5892,7 +5892,8 @@ function Runtime.new(zone, options)
         -- telemetry read that feeds it -- probing is legal here and nowhere in the sweep.
         if DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
           DerivedSnapshot.build(self.state, self._zeroPage and self._zeroPage.sources or self._snapshotSources or self.boxSources)
-          if self._zeroPage then utils.asNext(self, utils.snapshot) end
+          -- The next theme has named its readings behind the second half of its load alone, which makes the first of them.
+          if self._zeroPage and not self._themeSourcesPending then utils.asNext(self, utils.snapshot) end
         end
         -- Only once this connection's edge below has been taken, so its first entry is the
         -- connection itself and not a reading taken on the pass that found it.
