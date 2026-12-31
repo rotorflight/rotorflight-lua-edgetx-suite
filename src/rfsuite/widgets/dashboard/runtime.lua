@@ -3639,6 +3639,10 @@ end
 -- and never loads the catalogue. A `boxes` function is wrapped, so the choices are applied on
 -- each build, where the engine calls it, and never per frame.
 local Fields = nil
+-- For a phase's `boxes` function another that answers the same boxes unsized, which is cheaper where only their readings are
+-- asked for (finishThemeLoad). Kept by the function itself and not beside it in the module: a phase that puts its own
+-- `boxes` there has none, and is asked in full.
+_G.rfsuite.unsizedBoxes = _G.rfsuite.unsizedBoxes or setmetatable({}, { __mode = "k" })
 local function applyFieldChoices(theme, phase, config)
   if type(theme) ~= "table" or type(config) ~= "table" or type(phase) ~= "string" then return end
   local boxes = theme.boxes
@@ -3654,9 +3658,12 @@ local function applyFieldChoices(theme, phase, config)
   if type(boxes) == "table" then
     theme.boxes = Fields.apply(boxes, phase, config)
   else
-    theme.boxes = function(zone, state)
-      return Fields.apply(boxes(zone, state), phase, config)
+    local function chosen(list)
+      return function(zone, state) return Fields.apply(list(zone, state), phase, config) end
     end
+    theme.boxes = chosen(boxes)
+    local unsized = _G.rfsuite.unsizedBoxes
+    if unsized[boxes] then unsized[theme.boxes] = chosen(unsized[boxes]) end
   end
 end
 
@@ -5444,7 +5451,10 @@ function Runtime.new(zone, options)
           end
         end
       end
-      collect(self.theme.boxes)
+      -- Unsized where the theme offers that: what they read is all that is asked here, in the call that starts a flight and
+      -- beside the telemetry read. The build works the sizes out.
+      local boxes = self.theme.boxes
+      collect(boxes ~= nil and _G.rfsuite.unsizedBoxes[boxes] or boxes)
       -- Header boxes stand in the same tree and their closures read the same snapshot.
       collect(self.theme.header_boxes)
       -- Declared before the pairs are completed below, so a declared half gets its other half.

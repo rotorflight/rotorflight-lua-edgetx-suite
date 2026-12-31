@@ -84,7 +84,9 @@ end
 --- is wide at most, `maxIndex` how large its font may grow. The value is centred above the
 --- caption -- objects/common.lua's defaultValueY puts a bottom-titled value at 35 % of the tile
 --- less 4, and the caption 24 px above the foot, which is what the offset is taken from.
+--- A `grid.unsized` leaves the box as declared: what it is and reads is all that is asked then (Layout.phase).
 function Common.tile(grid, box, chars, maxIndex)
+  if grid.unsized then return box end
   local w, h = Common.span(grid, box.colspan or 1, box.rowspan or 1)
   local avail = h - 24
   local font, lineH = Common.fit(w - 12, avail - 2, chars or 5, maxIndex or 4)
@@ -108,6 +110,8 @@ end
 --- flight under it. The arc's geometry is objects/gauge.lua's renderArc, so the value can be
 --- sized to the inside of the arc.
 function Common.arc(grid, box, chars)
+  box.type, box.subtype = "gauge", "arc"
+  if grid.unsized then return box end
   local w, h = Common.span(grid, box.colspan or 1, box.rowspan or 1)
   local panelH = math.max(40, h - 8 - 22)
   local radius = math.max(18, math.floor(math.min(w - 14, panelH - 10) / 2))
@@ -115,7 +119,6 @@ function Common.arc(grid, box, chars)
   local inner = 2 * (radius - thickness) - 8
   local font, lineH = Common.fit(inner, inner, chars or 4, 4)
   local lift = (grid.zoneH >= 400) and 8 or 0
-  box.type, box.subtype = "gauge", "arc"
   box.bgcolor = box.bgcolor == nil and Common.BG or box.bgcolor
   box.titlepos = "bottom"
   box.titlecolor = Common.TITLE

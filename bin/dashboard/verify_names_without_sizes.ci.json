@@ -1,0 +1,5 @@
+{
+  "id": "names-without-sizes",
+  "name": "What a phase's boxes read is collected without sizing its tiles",
+  "commands": ["lua5.3 bin/dashboard/verify_names_without_sizes.lua"]
+}
