@@ -38,12 +38,11 @@ local ACTIONS = "actions"
 
 -- ─── State ────────────────────────────────────────────────────────────────────
 
--- `config[i]` is the id at place i, or NONE, and `area[i]` the area it is chosen from.
+-- `config[i]` is the id at place i, or NONE; the area it is chosen from follows from it (areaOf).
 local ui = {
   loaded = false,
   dirty  = false,
   config = {},
-  area   = {},
 }
 
 ui.runtime = nil
@@ -101,15 +100,13 @@ end
 
 -- The places as the stored value has them: the menu's entries in its order, then empty places.
 -- Read through the same function the widget reads it with, so the page shows what the menu draws.
--- Stopped at the instruction limit on the way, the next build takes them over again.
+-- Put in place whole: stopped at the instruction limit on the way, the page keeps the places it had.
 local function copyFromPrefs(prefs)
-  ui.loaded = false
   local dashboard = (type(prefs) == "table" and type(prefs.dashboard) == "table") and prefs.dashboard or {}
   local ids = Order.ids(dashboard[Order.KEY], isTarget)
-  for i = 1, Order.PLACES do
-    ui.config[i] = ids[i] or NONE
-    ui.area[i] = areaOf(ids[i])
-  end
+  local config = {}
+  for i = 1, Order.PLACES do config[i] = ids[i] or NONE end
+  ui.config = config
   ui.loaded = true
 end
 
@@ -152,8 +149,7 @@ end
 -- A place given another area holds an entry of that area at once, the first one no other place has, so
 -- that no place is ever half chosen.
 local function setArea(place, area)
-  if area == ui.area[place] then return end
-  ui.area[place] = area
+  if area == areaOf(ui.config[place]) then return end
   local pick = NONE
   if area ~= NONE then
     local used = {}
@@ -169,8 +165,9 @@ local function setArea(place, area)
       end
     end
   end
-  ui.config[place] = pick
+  -- The mark first: stopped in between, the page asks about an edit it has not got, and never loses one.
   ui.runtime.markDirty()
+  ui.config[place] = pick
 end
 
 -- ─── Module API ──────────────────────────────────────────────────────────────
@@ -190,6 +187,7 @@ end
 -- place only, stores nothing for the default list and the empty string for an emptied menu.
 function M.onSave(ctx)
   ensureDeps()
+  ensureLoaded(ctx.preferences)
   local ids = {}
   for i = 1, Order.PLACES do
     local id = ui.config[i]
@@ -221,7 +219,7 @@ function M.build(ctx)
   -- An entry's name is longer than the control's own width holds in the font of a large screen.
   local comboW = math.max(172, math.floor(w * 0.45))
   for i = 1, Order.PLACES do
-    local area = ui.area[i]
+    local area = areaOf(ui.config[i])
     cursorY = cursorY + Controls.appendComboSelect(
       children, x, cursorY, w,
       string.format(areaFmt, i),

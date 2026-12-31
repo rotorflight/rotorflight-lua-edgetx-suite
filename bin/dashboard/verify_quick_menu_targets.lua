@@ -391,6 +391,66 @@ local function pageCases()
   until not stopped
   check(at > 100, "taking over the stored places was stopped at each instruction", at)
   same(mixed, 0, "and the page shows the places before or behind it, no mixture")
+
+  -- Saved right behind a Reload that was stopped, with no build in between: one of the two lists, never parts of both.
+  FROM, TO = "tool," .. PIDS .. ",flight_log", GOVERNOR .. ",erase_blackbox"
+  local stopped, first
+  at, mixed = 0, 0
+  repeat
+    at = at + 1
+    prefs.dashboard.quick_menu = FROM
+    page.onReload(ctx)
+    prefs.dashboard.quick_menu = TO
+    stopped = stoppedAt(at, function() page.onReload(ctx) end)
+    page.onSave(ctx)
+    local stored = prefs.dashboard.quick_menu
+    if stored ~= FROM and stored ~= TO then mixed, first = mixed + 1, first or (at .. ": " .. tostring(stored)) end
+  until not stopped
+  check(at > 100, "a Reload before a save was stopped at each instruction", at)
+  same(mixed, 0, "a save behind a stopped Reload stores one list (first at " .. tostring(first) .. ")")
+
+  -- Saved behind a first build that was stopped: the stored list, not an empty one.
+  local lost
+  at, lost, first = 1, 0, nil
+  repeat
+    page = assert(_G.loadScript(SRC .. "app/pages/settings/dashboard/quick_menu/page.lua"))()
+    prefs.dashboard.quick_menu = FROM
+    stopped = stoppedAt(at, function() page.build(ctx) end)
+    page.onSave(ctx)
+    if prefs.dashboard.quick_menu ~= FROM then lost, first = lost + 1, first or at end
+    at = at + 7
+  until not stopped
+  check(at > 500, "the first build was stopped all along", at)
+  same(lost, 0, "a save behind a stopped first build keeps the stored list (first at " .. tostring(first) .. ")")
+
+  -- A new area for a place, stopped on the way: the place as it was, or the new area with its entry, marked and drawn again.
+  local asked = false
+  ctx.requestRebuild = function() asked = true end
+  local halves, unmarked = 0, 0
+  at, first = 0, nil
+  repeat
+    at = at + 1
+    prefs.dashboard.quick_menu = "tool," .. PIDS
+    page.onReload(ctx)
+    local before = shown()
+    local press = combos[1].set
+    asked = false
+    stopped = stoppedAt(at, function() press("flight_tuning") end)
+    local marked = page.hasUnsavedChanges() and asked
+    local after = shown()
+    if after ~= before then
+      if combos[1].value ~= "flight_tuning" or not has(combos[2].options, combos[2].value) then
+        halves, first = halves + 1, first or at
+      elseif not marked then
+        unmarked, first = unmarked + 1, first or at
+      end
+    end
+  until not stopped
+  check(at > 50, "a new area was stopped at each instruction", at)
+  same(halves, 0, "no place has an area and another one's entry (first at " .. tostring(first) .. ")")
+  same(unmarked, 0, "and no new entry stands without the mark of an edit")
+  same(combos[1].value .. " " .. combos[2].value, "flight_tuning flight_tuning_rates_page", "not stopped, the area is there")
+  ctx.requestRebuild = function() end
   _G.loadScript = realLoad
 end
 
@@ -482,7 +542,11 @@ local MUTANTS = {
   { file = "widgets/dashboard/views.lua", from = "id ~= nil and TOOL_LANDINGS[id] == nil", to = "nil" },
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "out[#out+1] = M.entry(widget, item.id)", to = "out[#out+1] = BUILD[item.id] and M.entry(widget, item.id) or nil" },
   { file = "widgets/dashboard/quick_menu_order.lua", from = "  lastValue = nil\n", to = "" },
-  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "  ui.loaded = false\n", to = "" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "  local config = {}\n", to = "  local config = ui.config\n" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "  ensureDeps()\n  ensureLoaded(ctx.preferences)\n  local ids",
+    to = "  ensureDeps()\n  local ids" },
+  { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "  ui.runtime.markDirty()\n  ui.config[place] = pick\n",
+    to = "  ui.config[place] = pick\n  ui.runtime.markDirty()\n" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if not used[ids[i]] then", to = "if true then" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "if byId[id] == nil then", to = "if true then" },
   { file = "app/pages/settings/dashboard/quick_menu/page.lua", from = "local byId, byArea = {}, { [ACTIONS] = {} }",
