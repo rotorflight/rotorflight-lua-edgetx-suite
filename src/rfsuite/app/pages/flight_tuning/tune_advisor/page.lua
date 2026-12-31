@@ -1056,9 +1056,19 @@ local function liveProfiles()
   return nil, nil
 end
 
+local function profileKey(pid, rate) return pid * 16 + rate end
+
 local function settleProfiles(pid, rate, how)
-  if pid == nil or rate == nil then pid, rate = currentProfiles() end
+  local nowPid, nowRate = currentProfiles()
+  if pid == nil or rate == nil then pid, rate = nowPid, nowRate end
   ui.activePid, ui.activeRate, ui.profilesReading = pid, rate, false
+  -- What wakeup() compares with once the flights are read: a switch while they are is seen then,
+  -- also one back to the profiles shown before this read. It is what the radio reports, not what
+  -- was read. Where the two differ, a switch may lie between the flight controller's answer and
+  -- now: no key, so the flights are read once more; only once, since they may differ for good
+  local differ = nowPid ~= pid or nowRate ~= rate
+  ui.profileKey = not (differ and not ui.readOnceMore) and profileKey(nowPid, nowRate) or nil
+  ui.readOnceMore = differ and not ui.readOnceMore
   ui.loadStep = "read"
   pageLog("debug", "active profiles PID %s, rates %s (%s)", tostring(pid), tostring(rate), how)
 end
@@ -1780,22 +1790,20 @@ function M.wakeup(ctx)
   end
   if ui.axes then
     local pid, rate = currentProfiles()
-    local key = pid * 16 + rate
+    local key = profileKey(pid, rate)
     if key ~= ui.profileKey then
-      local seen = ui.profileKey
       ui.profileKey = key
-      -- The first look after a read also counts: the profiles may have changed while it ran
-      if seen ~= nil or pid ~= ui.activePid or rate ~= ui.activeRate then
-        -- Other profiles than the ones the flights were read for: read theirs, as Reload would
-        -- (a save already running asks the flight controller before each write and stops there)
-        if not ui.applying and (pid ~= ui.activePid or rate ~= ui.activeRate) then
-          pageLog("debug", "active profiles now PID %s, rates %s: their flights are read", tostring(pid), tostring(rate))
-          ui.snapshot = nil
-          queueHistoryRead()
-          ui.probeOwed = false
-        end
-        render()
+      -- Other profiles than the ones the flights were read for: read theirs, as Reload would
+      -- (a save already running asks the flight controller before each write and stops there)
+      if not ui.applying and (pid ~= ui.activePid or rate ~= ui.activeRate) then
+        pageLog("debug", "active profiles now PID %s, rates %s: their flights are read", tostring(pid), tostring(rate))
+        ui.snapshot = nil
+        queueHistoryRead()
+        ui.probeOwed = false
+      else
+        ui.readOnceMore = nil       -- the radio agrees: the next difference is a new one
       end
+      render()
     end
   end
 end
@@ -1886,6 +1894,7 @@ end
 function M.onReload()
   if ui.applying then return false end
   ui.snapshot = nil
+  ui.readOnceMore = nil
   -- Ask again, e.g. after a firmware update, and read the flights again
   ui.unsupported, ui.newerLayout = false, false
   queueHistoryRead()
@@ -1918,7 +1927,7 @@ function M.onClose()
   ui.axesBuilt = nil
   ui.probeOwed, ui.probing, ui.unsupported, ui.unsavedSeconds, ui.flightCount = false, false, false, 0, 0
   ui.newerLayout = false
-  ui.captureState, ui.seenSaved, ui.profileKey = nil, nil, nil
+  ui.captureState, ui.seenSaved, ui.profileKey, ui.readOnceMore = nil, nil, nil, nil
   for axis = AXIS_ROLL, AXIS_YAW do ui.applied[axis] = nil end
   ui.text, ui.i18n = nil, nil
   ui.view = nil

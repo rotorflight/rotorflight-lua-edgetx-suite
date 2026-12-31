@@ -1,0 +1,1 @@
+- **The Tune Advisor shows the active profile's flights again after a profile switch and back while it reads them (`pages/flight_tuning/tune_advisor`)** (#1235)

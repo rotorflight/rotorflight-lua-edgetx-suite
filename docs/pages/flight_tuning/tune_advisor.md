@@ -184,7 +184,8 @@ not saved to the card. Check the card before the next flight; the next disarm tr
 **The profiles the flights were flown on.** The advice uses the cyclic polarity, cyclic ring and I-term relax type
 saved with the newest flight on the active profiles. If the active profiles change while the page is open (a switch
 on the transmitter, seen through the *PID#* and *RTE#* sensors), the page reads the flights of the new profiles
-again by itself, as *Reload* does, and *Save* stays off until they are read. A save already running asks the
+again by itself, as *Reload* does, and *Save* stays off until they are read. This also holds for a switch while
+flights are being read. A save already running asks the
 flight controller for the active profiles before each of its writes and stops there (see *Applying the changes*).
 
 ## The rules

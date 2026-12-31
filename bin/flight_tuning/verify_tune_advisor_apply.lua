@@ -1530,6 +1530,93 @@ do
     midRead and ui.activePid == 2 and string.find(ui.view.data or "", "1/5", 1, true) ~= nil,
     tostring(midRead) .. " / PID " .. tostring(ui.activePid) .. " / " .. tostring(ui.view.data))
   profiles.pid = 1
+
+  -- Read for PID 2, and back on PID 1, the profiles shown before, before that read ends (#1235)
+  resetFlights()
+  files[TuneHistory.path(MCU)] = nil
+  files[TuneHistory.path(MCU) .. ".bak"] = nil
+  saveFlight()
+  for _, how in ipairs({ "Reload", "a newly saved flight" }) do
+    openPage(true)
+    local before = ui.activePid
+    profiles.pid = 2
+    if how == "Reload" then
+      Page.onReload()
+    else
+      _G.rfsuite.session.tuneCapture = { saved = (ui.seenSaved or 0) + 1, savedMcu = MCU, state = "idle" }
+    end
+    for _ = 1, 40 do
+      ticks = ticks + 5
+      if wantBuild then build() end
+      Page.wakeup(ctx)
+      local m = table.remove(queue.entries, 1)
+      if m and m.command == codecs.status.command then m.processReply(m, statusReply())
+      elseif m and m.command == Api.command then m.processReply(m, Api.simulatorResponseFor(1)) end
+      if ui.activePid == 2 and not ui.axes then break end
+    end
+    midRead = before == 1 and ui.activePid == 2 and not ui.axes
+    profiles.pid = 1
+    pump()
+    check(how .. " on PID 2, back on PID 1 while the flights are read: PID 1's flight is shown",
+      midRead and ui.activePid == 1 and string.find(ui.view.data or "", "1/5", 1, true) ~= nil,
+      tostring(midRead) .. " / PID " .. tostring(ui.activePid) .. " / " .. tostring(ui.view.data))
+    _G.rfsuite.session.tuneCapture = nil
+  end
+
+  -- Switched between the flight controller's answer (`answered`) and the pass that takes it, on
+  -- which the radio reports `radio`; `start` begins the read
+  local function answerOnItsWay(start, answered, radio)
+    profiles.pid = answered
+    start()
+    for _ = 1, 40 do
+      ticks = ticks + 5
+      Page.wakeup(ctx)
+      if queue.entries[1] and queue.entries[1].command == codecs.status.command then break end
+    end
+    local asked = table.remove(queue.entries, 1)
+    local answer = statusReply()
+    profiles.pid = radio
+    asked.processReply(asked, answer)
+  end
+  local function savedFlight()
+    _G.rfsuite.session.tuneCapture = { saved = (ui.seenSaved or 0) + 1, savedMcu = MCU, state = "idle" }
+  end
+  local function shows(pid)
+    return ui.activePid == pid and (string.find(ui.view.data or "", "1/5", 1, true) ~= nil) == (pid == 1),
+      "PID " .. tostring(ui.activePid) .. " / " .. tostring(ui.view.data)
+  end
+  profiles.pid = 2
+  openPage(true)
+  answerOnItsWay(Page.onReload, 2, 1)
+  pump()
+  check("switched to PID 1 while the answer for PID 2 was on its way: PID 1's flight is shown", shows(1))
+  -- The radio lags behind the flight controller and then agrees with it; the next switch is seen too
+  profiles.pid = 1
+  openPage(true)
+  answerOnItsWay(Page.onReload, 2, 1)
+  profiles.pid = 2
+  pump()
+  local agreed = ui.activePid == 2
+  answerOnItsWay(savedFlight, 2, 1)
+  pump()
+  local ok, detail = shows(1)
+  check("the same once more, after a difference that settled by itself: PID 1's flight is shown", agreed and ok,
+    tostring(agreed) .. " / " .. detail)
+  _G.rfsuite.session.tuneCapture = nil
+
+  -- Where the radio and the flight controller name different profiles for good, the page settles
+  local function statusReads(sent)
+    local n = 0
+    for _, command in ipairs(sent) do if command == codecs.status.command then n = n + 1 end end
+    return n
+  end
+  openPage(true)
+  boardPid = 2
+  Page.onReload()
+  local reads = statusReads(pump())
+  check("the radio on PID 1 and the flight controller on PID 2: the flights are not read again and again",
+    reads >= 1 and reads <= 2 and ui.loadStep == nil, reads .. " status reads")
+  boardPid = nil
   resetFlights()
 end
 
