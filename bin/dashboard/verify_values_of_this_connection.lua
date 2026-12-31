@@ -13,7 +13,8 @@
 --            neither shown nor spoken for the next one, and a flight keeps its own over a lost link;
 --   phase    the last one's governor state, headspeed or throttle brings up no in-flight screen as the next one is armed;
 --   kept     a link lost in flight and back moves no figure of the same flight;
---   back     a figure this connection has sent never goes back to none, wherever in a pass the link is lost;
+--   back     a figure this connection has sent never goes back to none, wherever in a pass the link is lost. SmartFuel's own count
+--            may, as the new session begins, and comes back with the next hand-over;
 --   outside  a theme that is not the suite's reads 0 for a value not read, as version 1 of the theme contract says, and one
 --            written for version 2 reads nil. A switch between them raises in no function of either page.
 --   calls    a call that owes the second half of a theme's load makes the readings once, and what is told in it is told all the same.
@@ -520,6 +521,64 @@ do
   expect(kept, "level: a new session takes the figures out of SmartFuel's hand-over, and not its word that it has none")
 end
 
+-- other: the used capacity that SmartFuel works out by the voltage, on a radio without its sensor. Behind a gap too short for that task to
+-- start again its hand-over is still the last one's. The same helicopter has its own again as soon as the task hands it over.
+do
+  local sends, met, noted = {}, 0, nil
+  for name in pairs(ALL) do if name ~= "Bat%" and name ~= "Capa" and name ~= "Curr" and name ~= "BatP" then sends[name] = true end end
+  for _, seconds in ipairs({ 0.3, 1, 1.8, 3 }) do
+    for shift = 0, 8, 2 do
+      for board = 0, 1 do
+        world("system/rfstatus", sends)
+        local prefs = _G.rfsuite.session.modelPreferences
+        prefs.battery = prefs.battery or {}
+        prefs.battery.smartfuel_source = 1
+        set({ ["Vbat"] = 22.6 })
+        run(12 + shift / 10)
+        local state = w.widget.state
+        local at = string.format("%.1f s without a link, %d passes in", seconds, shift)
+        local before = rawget(state, "consumedMah")
+        expect(type(before) == "number" and before > 0, "control: the first one's used capacity, " .. at, before)
+        away(seconds)
+        w.board = board
+        if board == 1 then for name in pairs(ALL) do w.stopped[name] = not FEW[name] or nil end end
+        back()
+        local began, stale = false, nil
+        for i = 1, 150 do
+          local connected = w.widget.lastFblConnected
+          local smart = _G.rfsuite.session.smartfuel
+          local held = smart and smart.consumption
+          if began or board == 0 then
+            pass()
+          else
+            -- Nor may it be noted as this one's for a moment: a call can be stopped at any instruction.
+            stoppable(function() noted = noted or state.heard.consumedMah end, pass)
+          end
+          if connected == false and w.widget.lastFblConnected then
+            began = true
+            if board == 1 and held == before then met = met + 1 end
+          end
+          -- The settings are read anew with each connection: the same one works by the voltage again, another one does not.
+          local read = began and _G.rfsuite.session.modelPreferences
+          if read then
+            read.battery = read.battery or {}
+            read.battery.smartfuel_source = 1 - board
+          end
+          if began and board == 1 and rawget(state, "consumedMah") ~= nil then stale = stale or i .. " passes in: " .. state.consumedMah end
+        end
+        expect(began, "control: a new session, " .. at)
+        if board == 1 then
+          expect(stale == nil, "other: the used capacity out of SmartFuel's hand-over, " .. at, stale)
+        else
+          expect(rawget(state, "consumedMah") == before, "back: the same one has its used capacity again, " .. at, rawget(state, "consumedMah"))
+        end
+      end
+    end
+  end
+  expect(met > 5, "control: the hand-over of before stands as the session of another one begins", met)
+  expect(noted == nil, "other: at no instruction is it noted as sent by this one", noted)
+end
+
 -- phase
 for _, case in ipairs({
   { "the governor active", { ["Gov"] = 4, ["Thr%"] = 0, ["Curr"] = 0, ["Hspd"] = 0 } },
@@ -675,7 +734,10 @@ do
         end
         local had, count, fell = {}, 0, nil
         for _ = 1, 150 do
+          local connected = w.widget.lastFblConnected
           pass()
+          -- Whose count a hand-over from before the new session is cannot be told.
+          if shift % 2 == 1 and connected == false and w.widget.lastFblConnected and had.consumedMah then had.consumedMah, count = nil, count - 1 end
           if shift % 2 == 1 then _G.rfsuite.session.smartfuel = { consumption = 77 } end
           -- No sensor gives the power: it is voltage times current.
           for field, want in pairs({ rpm = 333, current = 7, bec_voltage = 8.4, escTemp = 33, mcuTemp = 34, throttlePercent = 9, altitude = 3.3,

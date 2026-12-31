@@ -4839,7 +4839,11 @@ readTelemetry = function(state, audioState)
     state.fuel, state.consumedMah = nil, nil
     state.fuelTelemetrySeen = false
   else
-    setField("consumedMah", (smart and smart.consumption) or getSensor("smartconsumption"))
+    local handed, heard = smart and smart.consumption, telemetryHeard
+    -- Not noted as sent by this connection: behind a short gap the hand-over can still be the last helicopter's.
+    if handed then telemetryHeard = UNLINKED end
+    setField("consumedMah", handed or getSensor("smartconsumption"))
+    telemetryHeard = heard
     local fuel = (smart and smart.fuel) or getSensor("smartfuel") or getSensor("fuel")
     if type(fuel) == "number" then
       local f = fuel
