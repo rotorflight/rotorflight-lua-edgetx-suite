@@ -8,7 +8,9 @@
 local STRIDE = tonumber(arg and arg[1]) or 611
 local VERBOSE = arg and arg[2] == "--verbose"
 -- The theme the radio starts with, and the one it is changed to. Both have a tile whose reading the pilot has chosen.
-local CASES = { { "deck", "grid" }, { "@kse5", "default" } }
+-- user/srb-rc is a pilot's own, read from the folder of the tests.
+local CASES = { { "system/deck", "system/grid" }, { "system/@kse5", "user/srb-rc" }, { "user/srb-rc", "system/default" } }
+local USER = "/SCRIPTS/RFSUITE/user/dashboard/"
 -- Refreshes looked at for a stop, from the start and from the change on; and those behind them: six seconds, since a sensor
 -- whose search was stopped is searched again a few seconds later.
 local WATCHED, CHANGE_AT, PASSES = 8, 30, 60
@@ -32,7 +34,7 @@ local function powerOn(theme)
   for _, name in ipairs({ "Vbat", "Curr", "Capa", "Bat%", "Hspd", "EscT", "TmcuT", "Thr%", "Vbec", "RQly", "1RSS", "2RSS",
     "Gov", "ARM", "ARMD", "Cel#", "TPWR", "RFMD" }) do Stubs.sensors[name] = 0 end
   local file = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
-  io.write(file, 'return {\n  dashboard = { theme_preflight = "system/' .. theme .. '", standby_intro_seen = true },\n}\n-- generation 1 \n')
+  io.write(file, 'return {\n  dashboard = { theme_preflight = "' .. theme .. '", standby_intro_seen = true },\n}\n-- generation 1 \n')
   io.close(file)
   _G.rfsuite = nil
   local clock = { at = 450 }
@@ -40,6 +42,7 @@ local function powerOn(theme)
   local load = _G.loadScript
   _G.loadScript = function(path, mode)
     if string.sub(path, 1, 9) == "/WIDGETS/" then return loadfile("src/widgets/" .. string.sub(path, 10)) end
+    if string.sub(path, 1, #USER) == USER then path = "bin/themes/fixtures/" .. string.sub(path, #USER + 1) end
     return load(path, mode)
   end
   return clock
@@ -101,13 +104,13 @@ local function run(theme, other, inCall, stopAt, fault)
       -- A table of its own, as settings read again are: the theme's path is remembered for the table it came from.
       local dashboard = {}
       for k, v in pairs(inner.preferences.dashboard) do dashboard[k] = v end
-      dashboard.theme_preflight = "system/" .. other
+      dashboard.theme_preflight = other
       inner.preferences.dashboard = dashboard
     end
     if i == inCall then
       debug.sethook(function()
         local here = debug.getinfo(2, "S").source
-        if not string.find(here, "src/", 1, true) or string.find(here, "/i18n/en.lua", 1, true) then return end
+        if not (string.find(here, "src/", 1, true) or string.find(here, "bin/themes/fixtures/", 1, true)) or string.find(here, "/i18n/en.lua", 1, true) then return end
         cost = cost + 1
         if cost == stopAt then
           at = string.gsub(here, "^@?%./", "") .. ":" .. debug.getinfo(2, "l").currentline
@@ -132,7 +135,7 @@ for _, case in ipairs(CASES) do
     local from = other and CHANGE_AT or 1
     local whole = run(case[1], other)
     local name = other and (case[1] .. " changed to " .. other) or (case[1] .. " as the radio starts")
-    local shown = "system/" .. (other or case[1])
+    local shown = other or case[1]
     check(string.find(whole, "theme " .. shown .. " true " .. shown, 1, true) and not string.find(whole, "readings \n", 1, true)
       and string.find(whole, "a screen stands true", 1, true), name .. ": the undisturbed dashboard has its theme (control)")
     local stops, bad, first = 0, 0, nil
@@ -159,14 +162,46 @@ for _, case in ipairs(CASES) do
     local fault = { raised = 0, text = text }
     local got = run(case[1], false, nil, nil, fault)
     check(fault.raised == times, string.format("%s: a second half that always ends in '%s' is run %d times, wanted %d", case[1], text, fault.raised, times))
-    check(string.find(got, "theme system/" .. case[1] .. " true", 1, true) and string.find(got, "a screen stands true", 1, true),
+    check(string.find(got, "theme " .. case[1] .. " true", 1, true) and string.find(got, "a screen stands true", 1, true),
       case[1] .. ": and leaves a dashboard with its theme")
   end
 end
 
+-- The tries belong to one theme: where the one the radio starts with has been stopped twice as another is chosen, that one is asked
+-- for again as well after its first stop.
+do
+  local clock = powerOn("user/first")
+  _G.print = function() end
+  local asked, load = { first = 0, second = 0 }, _G.loadScript
+  _G.loadScript = function(path, mode)
+    local name, file = string.match(path, "^/SCRIPTS/RFSUITE/user/dashboard/(%a+)/(%a+)%.lua$")
+    if asked[name] == nil then return load(path, mode) end
+    if file == "init" then return function() return { name = name, preflight = "screen.lua" } end end
+    return file == "screen" and function()
+      asked[name] = asked[name] + 1
+      if name == "first" or asked[name] == 1 then error("CPU limit", 0) end
+      return { boxes = { { type = "text", subtype = "telemetry", source = "voltage" } }, layout = { cols = 1, rows = 1 } }
+    end or nil
+  end
+  local main = assert(loadScript("/WIDGETS/rfsuite/main.lua"))()
+  local widget = main.create({ x = 0, y = 0, w = 800, h = 458 }, {})
+  local changed = false
+  for i = 1, 60 do
+    clock.at = 450 + i * 10
+    pcall(main.refresh, widget, nil, nil)
+    if asked.first == 2 and not changed then
+      changed = true
+      widget.preferences.dashboard = { theme_preflight = "user/second", standby_intro_seen = true }
+    end
+  end
+  check(changed and asked.first == 2, "another theme behind two stops: it is chosen then (control), " .. asked.first)
+  check(asked.second == 2 and widget._themeShown == "user/second",
+    "another theme behind two stops: it has tries of its own, run " .. asked.second .. " times, shown " .. tostring(widget._themeShown))
+end
+
 -- The choices are laid over the theme's tiles in the second half. Run twice they give the tiles they gave once.
 do
-  powerOn("default")
+  powerOn("system/default")
   _G.print = function() end
   assert(loadScript("/WIDGETS/rfsuite/main.lua"))().create({ x = 0, y = 0, w = 800, h = 458 }, {})
   local Fields = _G.rfsuite.require("widgets/dashboard/fields.lua")

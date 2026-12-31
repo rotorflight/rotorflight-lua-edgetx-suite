@@ -3672,7 +3672,12 @@ end
 -- The caller keeps the last two so that a phase change can be told from a MODULE change without
 -- reading init.lua off the card again: a phase that falls back to the module already on screen
 -- must not tear the scene down and build it again for no visible difference.
+--
+-- `utils.themeStopped` says behind it that the radio's instruction limit met the phase module, which is then not a broken one:
+-- reloadActiveTheme asks for it again on a later tick. Not here, since behind a stop the call runs on without a limit, and a
+-- file of the pilot's may not end. Not for init.lua, which full screen reads as well: one without an end would run oftener there.
 local function loadThemeModuleForState(themePath, flightMode)
+  utils.themeStopped = nil
   local initTable, base, folder = loadThemeInit(themePath)
   local stateKey = themeStateKey(initTable, flightMode)
 
@@ -3700,6 +3705,7 @@ local function loadThemeModuleForState(themePath, flightMode)
       return theme, stateKey, initTable
     end
     loadError = ok and "not a theme module" or theme
+    utils.themeStopped = not ok and isCpuLimitError(theme)
   end
   utils.themeFellBack = true
   if Log and type(Log.emitf) == "function" then
@@ -5528,6 +5534,8 @@ function Runtime.new(zone, options)
     nextConfig._customVoltage = hasCustomVoltage
 
     local previousTheme = self._themeShown
+    -- Another theme than the one asked for last has tries of its own, the model's behind the radio's among them.
+    if selectedTheme ~= self.themePath then self._themeLoadTries = 1 end
     self.themePath = selectedTheme
     -- Before the new theme loads, so the one being left is not held beside it for longer than
     -- this widget still has it on screen. Only on a change of folder: a phase change within one
@@ -5643,6 +5651,16 @@ function Runtime.new(zone, options)
       self._themeSourcesPending = nextConfig
     else
       finishThemeLoad(self, nextConfig)
+    end
+    if switching and utils.themeStopped and self._themeLoadTries < 3 then
+      -- Default stands in for a theme whose file was stopped, and the next tick asks for that again instead of the second half,
+      -- before a scene is built: the count stands, so three times in all, and a change of folder is still one. Nothing is
+      -- raised, so no tick is lost to the widget's pause. A change of phase within one theme leaves Default: it may begin a flight.
+      if self._shmOn then
+        Log.emitf("rfsuite.widget.theme", "debug", "theme %s was stopped at the instruction limit, try %d of 3",
+          tostring(selectedTheme), self._themeLoadTries)
+      end
+      return
     end
     self._themeFolder, self._themeFolderPath = folder, selectedTheme
     self._themeLoadTries = nil
@@ -7197,19 +7215,12 @@ function Runtime.new(zone, options)
   -- A user of the themes it shows, for releaseUnusedThemes, from its first load on.
   local registry = liveWidgetRegistry()
   if registry then registry[widget] = true end
-  -- The radio stops create() at the same instruction limit as a refresh and does not call it again, so what can wait does. A
-  -- shipped theme waits whole: a dashboard without a theme asks for it on its logic ticks, carried off a telemetry read once
-  -- as every reload is, in the two halves of a change of theme. `false`: no folder yet, so this is one.
-  -- A theme of the pilot's own is loaded here as before, its field choices, readings and first snapshot on a later tick. The
-  -- mark keeps that second half off the first tick, which reads the telemetry (closeTicks in performBackgroundWork).
+  -- The radio stops create() at the same instruction limit as a refresh and does not call it again, so what can wait does. The
+  -- theme waits whole, a shipped one and one of the pilot's own: a dashboard without a theme asks for it on its logic ticks,
+  -- carried off a telemetry read once as every reload is, in the two halves of a change of theme. `false`: no folder yet, so
+  -- this is one.
   widget._builtSinceTick = true
-  local startTheme = themePathFor(widget, (widget.preferences and widget.preferences.dashboard) or EMPTY_DASHBOARD,
-    widget.modelPreferences or (_G.rfsuite.session and _G.rfsuite.session.modelPreferences) or nil, widget.flightMode)
-  if parseThemePath(startTheme) == "system" then
-    widget._themeFolder, widget._startLoad = false, "first"
-  else
-    reloadActiveTheme(widget, true)
-  end
+  widget._themeFolder, widget._startLoad = false, "first"
 
   -- The heartbeat mark for widget.background, claimed by the instance built last. A dashboard
   -- built again in place -- its screen's layout changed, or the widget set again in its zone --

@@ -333,17 +333,17 @@ A load that the radio stops at its instruction limit is not taken for done. Stop
 tick, the whole load runs again after the widget's pause, three runs in all; if the third is stopped
 too, the theme before stays on the screen until the next change. Where no theme stands yet, the load is
 asked for until one does. Stopped while the readings are collected, that half runs again, and after the
-third time the scene is built without them. A fault in a theme is not tried again, and neither is a user
-theme's phase module that is stopped while it runs: the Default theme stands in its place until the next load,
-as it does for a module with a fault. A `boxes` or `sources` function of a user theme that is stopped leaves its
+third time the scene is built without them. A user theme's phase module that is stopped in its first load, or in
+the load after a change of theme, is asked for again on the widget's next ticks, three times in a row at most and without a
+pause; after that the Default theme stands in its place until the next load. It does so at once for a module that is stopped
+in a change of phase, for one with a fault, and where a stopped `init.lua` leaves the theme without a module: a fault in a theme is not tried again. A `boxes` or `sources` function of a user theme that is stopped leaves its
 readings out until then. `bin/dashboard/verify_theme_load_stopped.lua` stops
 both halves at many points.
 
-The first load, when the radio creates the widget, depends on whose theme it is. The radio stops `create()` at the same
-instruction limit as every other call and does not repeat it. A shipped theme is therefore not loaded there: the widget asks for it
-on its first logic ticks, in the two halves of a change of theme, behind the waiting screen. A user theme is loaded in `create()`,
-and its readings follow on a later tick, so what its phase module and the files it requires do while they load counts there.
-`bin/dashboard/verify_create_budget.lua` holds both `create()` and the first refreshes for the shipped themes.
+The radio stops `create()` at the same instruction limit as every other call and does not repeat it. So no theme is loaded
+there, neither a shipped one nor a user theme: the widget asks for it on its first logic ticks, in the two halves of a change
+of theme, behind the waiting screen. `bin/dashboard/verify_create_budget.lua` holds both `create()` and the first refreshes for
+the shipped themes and for a user theme.
 
 A phase change that resolves to the *same* module does not reload anything, and does not rebuild
 the scene either. What counts is the phase a module is declared for, not its file: a theme that names one
