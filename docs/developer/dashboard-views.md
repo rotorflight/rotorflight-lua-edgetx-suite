@@ -483,8 +483,10 @@ neither a view, the base layer nor the dashboard's own work runs beside it:
   the radio returns the rest alone. That holds for an arming between two shares as well: the MSP runtime
   keeps a count that moves as it finds the model armed, off screen too, and with every armed value the
   telemetry decoder takes in until then (`state.armings`), and the shares end where it differs from the one at
-  the close, also for a frame from before the close that has waited in the queue. A touch is noted at the start
-  of the pass it comes in, whatever that pass goes on to do. The shares end with the step that finds the tool
+  the close, also for a frame from before the close that has waited in the queue. The changes `lib/armed.lua` counts as
+  it answers go into that count, so a tick stopped behind the answer loses nothing. A touch is noted at the start
+  of the pass it comes in, whatever that pass goes on to do, and by the widget's entry point in the pause behind a
+  stopped pass, when the dashboard gets none. The shares end with the step that finds the tool
   dead, or 30 s behind the close where something still holds a part of it. The close keeps the tool's own
   tables, and every module it drops from the
   cache (the cache was a second way to them), in a weak table; the collector clears

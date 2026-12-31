@@ -1711,10 +1711,12 @@ end
 --- the radio was started, and the id the flight controller has given on this link, nil until then. The dashboard
 --- compares both around its turns of tick() and pump(). Third, whether the craft is known to be armed, by the reading
 --- of tick() or by an arm the event runtime has decoded behind it in this same call. Fourth, a count that has moved where
---- an armed value has been read in between, however short it stood (state.armings).
+--- an armed value has been read in between, however short it stood: state.armings, and the changes lib/armed.lua counts as it
+--- answers, for a tick() that is stopped between that answer and its own count.
 function Runtime.passNews()
   return state.queue and state.queue.answersTaken or 0, state.link.id,
-    state.lastArmed == true or (state.link.armedInPass or false) ~= false, state.armings
+    state.lastArmed == true or (state.link.armedInPass or false) ~= false,
+    state.armings + (Armed and Armed.changeCount and Armed.changeCount() or 0)
 end
 
 --- Did a flight go on over this link? True where the link came back with the craft still armed and the flight controller
