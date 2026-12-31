@@ -84,6 +84,104 @@ for _, page in ipairs({ { SERVO, function(ui) ui.config.rate = ui.config.rate + 
   check(sent == page[3], page[1] .. ": saved behind a lost commit, with the restart", sent)
 end
 
+-- What is owed there is a restart, so it ends with the restart: BUS Output stores with the same command and asks for none. Behind the
+-- restart nothing is owed any more, whether it was seen (the clock is not set then) or could not be confirmed.
+local CLOCK = 187
+local function another(id)
+  Pipeline().dismiss()
+  w.state.saveOutcome, w.state.saveOverlayVisible = nil, false
+  w.full = false
+  assert(run(100, function() return w.widget._toolHost == nil end), "the tool did not close")
+  reopenPage(id, true)
+  run(60)
+  return find(w.page.onSave, "ui")
+end
+-- The flight controller takes the EEPROM write, and its answer is lost.
+local pushFrame = Stubs.pushFrame
+local function answers(on)
+  Stubs.pushFrame = on and pushFrame or function(kind, frame)
+    if kind == 0x7B and w.log[#w.log].cmd == EEPROM then return end
+    return pushFrame(kind, frame)
+  end
+end
+local function loseRate()
+  answers(false)
+  local sent, result = saved(find(w.page.onSave, "ui"), function(ui) ui.config.rate = ui.config.rate + 100 end)
+  answers(true)
+  check(string.sub(sent, 1, 7) == "212 250" and result and result.saved ~= true, "servo rate: the answer to the commit was lost (control)", sent)
+end
+for _, seen in ipairs({ true, false }) do
+  local name = "servo rate behind a lost commit, the restart " .. (seen and "seen" or "not confirmed")
+  open(SERVO)
+  local reply, set = FC.dynamicReply, true
+  FC.dynamicReply = function(cmd, data)
+    local answer = reply(cmd, data)
+    if cmd == REBOOT then set = not seen elseif cmd == 246 then set = true elseif cmd == CLOCK then return { 0, set and 1 or 0 } end
+    return answer
+  end
+  loseRate()
+  local sent, result = saved(another(BUS), function(ui) ui.config.mid = ui.config.mid + 5 end)
+  check(sent == "212 250" and result and result.saved, name .. ": a bus servo is stored in between, without one (control)", sent)
+  sent, result = saved(another(SERVO))
+  check(sent == "212 250 68", name .. ": the next save on PWM Output restarts all the same", sent)
+  check(result and (result.rebootProven == true) == seen, name .. " (control)", result and result.rebootProven)
+  sent = saved(another(SERVO))
+  check(sent == "212 250", name .. ": and the one behind it does not", sent)
+end
+-- Stored, and the restart did not go out, as the question in front of it was not answered: still owed.
+do
+  open(SERVO)
+  loseRate()
+  another(SERVO)
+  w.mute[CLOCK] = true
+  local sent, result = saved(find(w.page.onSave, "ui"))
+  w.mute[CLOCK] = nil
+  check(sent == "212 250" and result and result.saved, "servo rate: stored behind a lost commit, and no restart sent (control)", sent)
+  sent = saved(another(SERVO))
+  check(sent == "212 250 68", "servo rate: the save behind that one restarts", sent)
+end
+-- The same where the pass is stopped between that question's answer and the restart's command, and the link goes: the question had
+-- gone out, the restart had not.
+do
+  open(SERVO)
+  loseRate()
+  local ui = another(SERVO)
+  local shared, from, stopped = _G.rfsuite.tasks.savePipeline, w.cycle, false
+  ui.dirty, w.confirm = true, nil
+  save()
+  if w.confirm then w.confirm.confirm() end
+  debug.sethook(function()
+    local now = shared.run
+    if now and now.phase == "reboot" and now.waitsFor and now.waitsFor.command == CLOCK then
+      debug.sethook()
+      stopped, w.linkDown = true, true
+      error("CPU limit", 0)
+    end
+  end, "l")
+  for _ = 1, 600 do
+    pcall(run, 1)
+    if stopped and shared.run == nil then break end
+  end
+  debug.sethook()
+  local sent = got("A", from, SENT)
+  check(stopped and sent == "212 250", "servo rate: stopped in front of the restart's command (control)", sent)
+  back("A")
+  assert(run(1500, function() return Msp().getState().link.id ~= nil and _G.rfsuite.session.mcu_id ~= nil and w.queue:isProcessed() end), "the link did not come back")
+  sent = saved(another(SERVO))
+  check(sent == "212 250 68", "servo rate: stopped in front of the restart's command, the next save restarts", sent)
+end
+-- Owed for a flight controller, and the one on the link does not say who it is: restarted once, not at each save.
+do
+  newWorld(true)
+  reopenPage(SERVO, true)
+  run(60)
+  _G.rfsuite.tasks.savePipeline.restartOwed = { another = { [212] = true } }
+  local sent = saved(find(w.page.onSave, "ui"))
+  check(sent == "212 250 68", "servo rate: owed, the flight controller without an id restarts", sent)
+  sent = saved(another(SERVO))
+  check(sent == "212 250", "servo rate: owed, the flight controller without an id restarts once", sent)
+end
+
 -- The ELRS sync. initCrsfTelemetry() takes the mode, the rate and the ratio.
 local function readyElrs(matching)
   newWorld(nil, function(replies)
@@ -97,8 +195,8 @@ local function readyElrs(matching)
   assert(run(400, function() return state.answered and w.queue:isProcessed() end), "the telemetry record was not read")
   return assert(find(w.page.build, "ElrsTask")), state
 end
-local function sync(task, force)
-  task.start(task.MODE_ELRS_TO_ROTORFLIGHT, nil, force)
+local function sync(task, force, read)
+  task.start(task.MODE_ELRS_TO_ROTORFLIGHT, read, force)
   local finalize = assert(find(task.wakeup, "finalize"))
   for i = 1, 100 do
     local name = debug.getupvalue(finalize, i)
@@ -138,6 +236,53 @@ do
   run(60)
   check(got("A", from, { [REBOOT] = true }) == "", "ELRS -> RF, not stored: no restart", got("A", from, SENT))
 end
+-- The answer to the commit is lost, or still on its way as the tool is closed out of the dashboard. The flight controller runs the
+-- module's values by then, so the next sync finds both sides the same: it stores and restarts, and the one behind it does nothing.
+for _, closed in ipairs({ false, true }) do
+  local name = "ELRS -> RF behind " .. (closed and "a tool closed on the commit" or "a lost commit")
+  local task = readyElrs(false)
+  local reply, record = FC.dynamicReply, nil
+  FC.dynamicReply = function(cmd, data)
+    local answer = reply(cmd, data)
+    if cmd == 74 then record = { table.unpack(data) } end
+    return cmd == 73 and record or answer
+  end
+  local function again()
+    Pipeline().dismiss()
+    w.state.saveOutcome, w.state.saveOverlayVisible = nil, false
+    local ticket = {}
+    assert(find(w.page.build, "requestTelemetryConfig"))(true, ticket)
+    assert(run(400, function() return ticket.done end), "the telemetry record was not read again")
+    local from = w.cycle
+    sync(task, nil, ticket)
+    settled(task)
+    run(120)
+    return got("A", from, SENT)
+  end
+  answers(false)
+  local from = w.cycle
+  local function committed() return string.sub(got("A", from, SENT), 1, 6) == "74 250" end
+  sync(task)
+  if closed then
+    assert(run(600, committed), "no commit")
+    w.full = false
+    assert(run(200, function() return w.widget._toolHost == nil and not _G.rfsuite.tasks.savePipeline.run end), "the tool did not close")
+    reopenPage(ELRS, false)
+    local state = assert(find(w.page.build, "state"))
+    assert(run(400, function() return state.answered and w.queue:isProcessed() end), "the telemetry record was not read")
+    task = assert(find(w.page.build, "ElrsTask"))
+  else
+    settled(task)
+    run(60)
+  end
+  answers(true)
+  local sent = got("A", from, SENT)
+  check(record ~= nil and committed() and not string.find(sent, "68", 1, true), name .. ": written, no restart (control)", sent)
+  sent = again()
+  check(sent == "250 68", name .. ": the next sync stores and restarts", sent)
+  sent = again()
+  check(sent == "", name .. ": the one behind it has nothing to do", sent)
+end
 -- What the pilot reads where the restart is not sent: the notice of a save whose restart was not seen.
 local function toldUnseen()
   local result = (Pipeline().getProgress() or {}).result
@@ -166,6 +311,59 @@ do
   holdOwed(function(owed) owed.armed = (owed.armed or 0) - 2 end)
   run(200)
   check(got("A", from, SENT) == "74 250" and toldUnseen(), "ELRS -> RF, armed in between: no restart behind the disarm, and told", got("A", from, SENT))
+end
+-- The same where the pass is stopped as the stored write ends, and the model is armed and disarmed before the pipeline gets on with it:
+-- the arming counts from the start of the save. Without one the restart goes out.
+for _, armed in ipairs({ true, false }) do
+  local name = "ELRS -> RF, stopped as the write ends, " .. (armed and "armed and disarmed" or "not armed") .. " before it goes on"
+  local task = readyElrs(false)
+  local from = w.cycle
+  sync(task)
+  local shared, pipeline, Armed = _G.rfsuite.tasks.savePipeline, Pipeline(), _G.rfsuite.require("lib/armed.lua")
+  assert(run(600, function() return shared.run ~= nil and shared.run.phase == "commit" and shared.run.waitsFor ~= nil end), "no commit")
+  local desc, wakeup, stopped = shared.run.desc, pipeline.wakeup, false
+  local onDone = desc.onDone
+  desc.onDone = function(...)
+    if stopped then return onDone(...) end
+    stopped = true
+    error("CPU limit", 0)
+  end
+  pipeline.wakeup = function() end
+  assert(run(200, function() return stopped end), "the write did not end")
+  local count, held = Armed.changeCount(), shared.run
+  if armed then
+    w.armed = true
+    run(15, function() return Armed.changeCount() > count end)
+    w.armed = false
+    run(15, function() return Armed.changeCount() > count + 1 end)
+  else run(10) end
+  local since = held and _G.getTime() / 100 - held.savedAt
+  check(held and shared.run == held and shared.owedRestart == nil and since < 4 and Armed.changeCount() == count + (armed and 2 or 0),
+    name .. " (control)", tostring(since) .. " s, " .. Armed.changeCount() - count .. " changes")
+  pipeline.wakeup = wakeup
+  run(300, function() return got("A", from, { [REBOOT] = true }) ~= "" end)
+  local sent = got("A", from, SENT)
+  if armed then check(sent == "74 250" and toldUnseen(), name .. ": no restart behind the disarm, and told", sent)
+  else check(sent == "74 250 68", name .. ": the restart goes out", sent) end
+end
+-- The same with the restart begun, and in front of its command: the runtime can be stopped between seeing the arm and emptying the queue.
+do
+  local task = readyElrs(false)
+  local from = w.cycle
+  sync(task)
+  local shared, Armed, Sensors = _G.rfsuite.tasks.savePipeline, _G.rfsuite.require("lib/armed.lua"), _G.rfsuite.require("lib/sensors.lua")
+  assert(run(600, function() return shared.run ~= nil and shared.run.restart == true end), "the restart did not begin")
+  local count, getValue, phase = Armed.changeCount(), Sensors.getValue, shared.run.phase
+  Sensors.getValue = function(name, ...) if name == "armflags" then return 1 end return getValue(name, ...) end
+  Armed.isArmed()
+  Sensors.getValue = getValue
+  Armed.isArmed()
+  check(phase == "preflight" and Armed.changeCount() == count + 2 and got("A", from, SENT) == "74 250",
+    "ELRS -> RF, armed and disarmed with the restart begun (control)", phase .. ", " .. got("A", from, SENT))
+  run(300)
+  local result = (Pipeline().getProgress() or {}).result
+  check(got("A", from, SENT) == "74 250" and result and result.restart == true and result.rebootProven ~= true,
+    "ELRS -> RF, armed and disarmed with the restart begun: none goes out, and told", got("A", from, SENT))
 end
 -- Late, with the tool closed in between for example.
 do

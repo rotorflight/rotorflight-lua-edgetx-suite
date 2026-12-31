@@ -574,16 +574,18 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
 
     local config = record.config
     local matched = config.linkRate == moduleRate and config.linkRatio == effectiveRatio and config.mode == 1
-    if matched and not forceRfCommit then
+    -- Values the flight controller runs already need no restart, unless one is owed for a write of them whose store was lost.
+    local restarts = not matched or pipeline.unstored(api.writeCommand, true)
+    if not restarts and not forceRfCommit then
         setStatus("status_rf_matches_elrs")
         completeTask()
         return
     end
 
     local steps, stored = {}, record
-    -- Values the flight controller runs already need none, unless they are those of a write that was never stored.
-    local restarts = not matched or pipeline.unstored(api.writeCommand)
-    if not matched then
+    if matched then
+        logMsg("syncElrsToRotorflight: values match, stored again" .. (restarts and ", a restart is still owed" or ""), "info")
+    else
         local writeBuffer = {}
         for i = 1, #record.buffer do writeBuffer[i] = record.buffer[i] end
         -- Only these link fields change; preserve every sensor and other raw byte.
@@ -613,7 +615,7 @@ local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, rat
         client = ownerClient,
         pageId = "elrs_fc_sync",
         waits = true,
-        restartBehind = restarts and not ownerRestarts,
+        restartBehind = restarts and (ownerRestarts and api.writeCommand or true),
         steps = steps,
         ticket = ticket,
         commitOnly = matched and true or nil,

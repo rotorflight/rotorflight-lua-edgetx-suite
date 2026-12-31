@@ -260,8 +260,8 @@ so when the governor settings written differ from what the page read, or, on Gen
 feature changes; on Setup > Servos > PWM Output when the rate of the servo was changed, and on Blackbox >
 Configuration when the device, the logging rate or a debug value was. PWM Output asks first, whatever the preference says,
 since the servos can move as the flight controller starts. A Save that was refused or did not finish
-leaves that comparison as it was, so the next Save restarts the flight controller too; the page
-compares with the new values only once a save is done. While the settings are being written the
+leaves that comparison as it was, so the next Save restarts the flight controller too, also where another
+page has stored its own settings in between; the page compares with the new values only once a save is done. While the settings are being written the
 page cannot be left.
 Once the flight controller has confirmed they are stored, the notice can be closed and the page
 left, and the save finishes on its own. Its outcome is shown the next time that page is opened, in

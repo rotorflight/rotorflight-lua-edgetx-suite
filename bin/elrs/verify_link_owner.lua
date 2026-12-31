@@ -116,6 +116,12 @@ equal(task.getStatus(), "status_rotorflight_updated", "no owner: acknowledged sa
 task.reset()
 equal(#cleared, 0, "no owner: reset clears no unrelated clients")
 
+-- Writes above went out and were cut in front of their store, and nothing restarts in here: a restart is still owed.
+start(true)
+equal(#queued, 1, "standalone matching parameters are stored where a cut write still owes a restart")
+task.reset()
+local shared = rfsuite.tasks.savePipeline
+shared.restartOwed = nil
 start(true)
 equal(#queued, 0, "standalone matching parameters send no write or EEPROM")
 start(true, true)
@@ -151,14 +157,18 @@ dispatch(queued[1])
 queued[2].errorHandler(queued[2], "max_retries")
 task.wakeup()
 equal(task.restartOwed(), nil, "restart: none for a write that was not stored")
-start(true, true)
-dispatch(queued[1])
+start(true)
+equal(#queued == 1 and queued[1].command, 250, "restart: the next sync stores what a lost one left, without being told to")
+for _, commands in pairs(shared.restartOwed or {}) do commands[212] = true end -- a servo rate, lost the same way
+if queued[1] then dispatch(queued[1]) end
+equal(pipeline.unstored(212, true), true, "restart: the owner takes over its own alone")
 equal((task.restartOwed() or {}).saved, true, "restart: owed by the commit that stores what a lost one left")
 task.restartTaken()
+start(true)
+equal(#queued, 0, "restart: the owner sees to it, so the sync behind that one has nothing to store")
 -- A pass stopped between the end of the run and the caller's result: the reset finds what was stored.
 start(false)
 dispatch(queued[1])
-local shared = rfsuite.tasks.savePipeline
 shared.run.result = { status = "done", saved = true, background = true }
 task.reset()
 equal((task.restartOwed() or {}).saved, true, "restart: a result not handed over yet is not lost")

@@ -57,7 +57,7 @@ signal's headroom above that floor, so a faster rate gives the same signal less 
 | --- | --- |
 | Probe | Reads both sides again without writing; refused while armed, available after disarm. Arming stops any probe, including the opening probe or one started by Reload. |
 | RF -> ELRS | Sets the module's packet rate and telemetry ratio to the flight controller's link rate and ratio. |
-| ELRS -> RF | Sets the flight controller's telemetry mode to *Custom* with the module's rate and ratio, saves it to the board and restarts the flight controller where one of them changed. |
+| ELRS -> RF | Sets the flight controller's telemetry mode to *Custom* with the module's rate and ratio, saves it to the board and restarts the flight controller where one of them changed, or where that restart is still owed for an earlier write. |
 
 For DVDA modes, the telemetry ratio and flight controller use the air rate: 1000 Hz for D250, D500, DK250 and DK500, and 200 Hz for D50Hz.
 
@@ -123,8 +123,11 @@ it with the model on the bench rather than in the air.
 *ELRS -> RF* writes the flight controller's configuration and commits it to permanent storage, the
 same as a save on any other page. The flight controller takes the mode, the rate and the ratio over
 only as it starts, so it is restarted behind the save, also when the page has been left meanwhile, and
-a notice says whether that was seen. Where the model was armed since the save, the link is gone or the
+a notice says whether that was seen. Where the model was armed since the save began, the link is gone or the
 flight controller has not said who it is, no restart is sent, and the notice asks to switch it off and on.
+Where the answer to the EEPROM write was lost, the flight controller can run the module's values already, so
+both sides read the same. *ELRS -> RF* then saves them once more and restarts the flight controller. The
+suite knows of it as long as it runs: a tool opened from the *Tools* page forgets it when it is closed.
 
 The same link task also drives the ExpressLRS cards in the receiver step of the Helicopter
 Setup wizard, which keeps the restart as owed and sends it with its own, at *Connect servos* or with
