@@ -68,8 +68,8 @@ local lastValue, lastIds = nil, nil
 --- The ids a stored value stands for, in order (see the head of this file). `known(id)` says whether
 --- an id that is not one of OFFERED is a page that may stand here; it is asked for ids of a page's form
 --- only, so a menu without pages costs its caller nothing. Where it answers nil, not known now, the id stays in
---- the list and the list is not kept: the next call judges the value again. The list answered is shared between
---- calls and must not be changed by the caller.
+--- the list and the list is not kept: the next call judges the value again. The list answered may be shared
+--- between calls and must not be changed by the caller.
 function M.ids(value, known)
   if type(value) ~= "string" then return M.DEFAULT end
   if value == lastValue and lastIds ~= nil then return lastIds end
