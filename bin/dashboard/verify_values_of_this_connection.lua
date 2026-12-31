@@ -56,11 +56,17 @@ OWN[USER .. "reads/p.lua"] = [[return { sources = { "rpm" }, build = function(zo
 -- And one for version 2 whose every function outside a build says what it has read.
 OWN[USER .. "asks/init.lua"] = [[return { name = 'Own', version = 1, contract = 2, fullscreen = 'theme', preflight = 'p.lua', inflight = 'p.lua',
   postflight = 'p.lua', views = { { id = 'own_view', module = 'v.lua', openWhen = function(state) _G.asked = 1 + (_G.asked or 0)
-    _G.keyRead = _G.keyRead or state.rpm or state.derived and state.derived.rpm return state.rpm ~= nil end } } }]]
+    _G.keyRead = _G.keyRead or state.rpm or state.derived and state.derived.rpm return state.rpm ~= nil end },
+  { id = 'own_open', module = 'o.lua', openWhen = function() return _G.openOwn end },
+  { id = 'own_zone', module = 'v.lua', where = 'zone', openWhen = function(state) _G.zoneAsked = 1 + (_G.zoneAsked or 0)
+    _G.keyRead = _G.keyRead or state.rpm or state.derived and state.derived.rpm return false end } } }]]
 OWN[USER .. "asks/v.lua"] = "return { build = function() end }"
+OWN[USER .. "asks/o.lua"] = [[return { sources = function(zone, state) _G.sourced = 1 + (_G.sourced or 0)
+  _G.keyRead = _G.keyRead or state.rpm or state.derived and state.derived.rpm return { "rpm" } end,
+  build = function(children) children[#children + 1] = { type = "label", text = "own view" } return children end }]]
 OWN[USER .. "asks/p.lua"] = [[local function ask(_, state) _G.keyRead = _G.keyRead or state.rpm or state.derived and state.derived.rpm end
 return { sources = function(zone, state) ask(zone, state) return { "rpm" } end, renderKey = function(zone, state) ask(zone, state) return "asks" end,
-  build = function(zone, state) ask(zone, state) return { { type = "label", text = function() return "asks " .. tostring(state.rpm) end } } end }]]
+  build = function(zone, state) if _G.raiseOnce then _G.raiseOnce = nil error("once") end ask(zone, state) return { { type = "label", text = function() return "asks " .. tostring(state.rpm) end } } end }]]
 OWN[USER .. "broken/init.lua"] = "return { name = 'Own', version = 1, preflight = 'p.lua', inflight = 'p.lua', postflight = 'q.lua' }"
 OWN[USER .. "broken/q.lua"] = "error('broken')"
 OWN[USER .. "one/p.lua"] = [[return { sources = { "rpm" }, build = function(zone, state)
@@ -621,6 +627,19 @@ do
       end
       expect(kept > 5 and raises == nil, "outside: the page that gives way keeps the readings of its own sources", kept .. " passes, " .. tostring(raises))
     end
+    -- What the next theme is asked besides: the conditions of its zone views, while the old page stands on because its first build
+    -- raised, and the sources of a view that opens at once, which are asked when that view stands.
+    start()
+    _G.keyRead, _G.sourced, _G.zoneAsked, _G.openOwn, _G.raiseOnce = nil, 0, 0, event == 0, event ~= 0
+    choose("user/asks")
+    local standing = false
+    for _ = 1, 40 do
+      pass()
+      standing = standing or w.widget._zeroPage ~= nil and _G.zoneAsked > 0
+    end
+    expect(event and _G.sourced > 0 or standing, "control: they are asked" .. at, _G.sourced .. ", " .. _G.zoneAsked)
+    expect(_G.keyRead == nil, "outside: the sources and the zone conditions of the next theme read no 0" .. at, _G.keyRead)
+    _G.openOwn, _G.raiseOnce = nil, nil
     -- A build that raises leaves the page before it on the screen until the suite says so, and that page goes on reading 0.
     if not event then
       start()
@@ -684,6 +703,28 @@ do
     end
   end
   local widget = w.widget
+  -- The hand-over itself, stopped at each instruction: the page that stands has its 0 and its readings again. Behind work that raised
+  -- as well, but for a stop on the very instructions that give them back, which takes two faults in one call.
+  local asNext, lost, stops = upvalue(widget.refresh, "utils").asNext, nil, 0
+  local function handOver(at, work)
+    local own, n, through = {}, 0, false
+    widget.state.unreadIsZero, widget.state.derived, widget._zeroPage = true, own, { next = {} }
+    stoppable(function() n = n + 1 if n == at then debug.sethook() error("CPU limit", 0) end end, function()
+      pcall(asNext, widget, work)
+      through = true
+    end)
+    return widget.state.unreadIsZero == true and widget.state.derived == own, through and n < at
+  end
+  for at = 1, 400 do
+    local kept, ended = handOver(at, function() return true end)
+    if not kept then lost = lost or at end
+    if ended then break end
+    stops = stops + 1
+  end
+  expect(stops > 20, "control: the hand-over is stopped at its instructions", stops)
+  expect(lost == nil, "outside: stopped anywhere, the page that stands has its 0 again", lost and "lost at " .. lost)
+  expect((handOver(0, function() error("raised") end)), "outside: and behind work that raised")
+  widget.state.unreadIsZero, widget._zeroPage = nil, nil
   local places = { clear = upvalue(widget.refresh, "utils").clear, releaseStandby = upvalue(widget.refresh, "releaseStandby") }
   for name, fn in pairs(places) do
     local left, stops = nil, 0
