@@ -21,7 +21,7 @@ local function generate(change)
     end
   end
   io.open = function(path, mode)
-    if string.sub(mode or "r", 1, 1) == "r" then return realOpen(path, mode) end
+    if mode == nil or mode == "r" or mode == "rb" then return realOpen(path, mode) end
     opened[path], count = "", count + 1
     return { write = function(_, text) opened[path] = opened[path] .. text end, close = function() end }
   end
