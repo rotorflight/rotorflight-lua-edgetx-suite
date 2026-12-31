@@ -156,11 +156,14 @@ local function world(theme, sends, never, noLevel)
   FC.dynamicReply = function(cmd)
     local reply = FC.replies[cmd]
     -- Two ways to have no level beside a voltage: a board that works it out itself and whose sensor for it is not there, and one
-    -- without a pack capacity, where the suite has nothing to go by.
+    -- without a pack capacity, where the suite has nothing to go by. "cells": one that is to count the cells itself.
     if cmd == 0x4000 and w.noLevel == "board" then return { 3, 10, 50, 40 } end
-    if cmd == 32 and w.noLevel == "capacity" and reply then
-      local bare = {}
-      for i = 1, #reply do bare[i] = (i <= 2 or i >= 14 and i <= 25) and 0 or reply[i] end
+    if cmd == 32 and (w.noLevel == "capacity" or w.noLevel == "cells") and reply then
+      local bare, cells = {}, w.noLevel == "cells"
+      for i = 1, #reply do
+        local none = cells and (i == 3 or i >= 28 and i <= 33) or not cells and (i <= 2 or i >= 14 and i <= 25)
+        bare[i] = none and 0 or reply[i]
+      end
       return bare
     end
     if cmd ~= 160 or w.board == 0 or reply == nil then return reply end
@@ -1159,6 +1162,31 @@ do
   expect(w.widget.flightMode == "postflight" and w.widget._themeShown == "system/default", "control: Default stands in behind the flight",
     tostring(w.widget.flightMode) .. ", " .. tostring(w.widget._themeShown))
   expect(w.widget.state.rpm == 0, "outside: a value not read is 0 with Default standing in", w.widget.state.rpm)
+end
+-- outside: the last pack's voltage gives the count of cells for the bounds until this one's is read, whatever version the theme is
+-- written for, so the dashboard does not wait for a count. The board counts the cells itself, and the radio has no sensor for it.
+do
+  local sends, there, count = {}, {}, {}
+  for name in pairs(ALL) do if name ~= "Cel#" and name ~= "BatP" then sends[name] = true end end
+  for _, theme in ipairs({ "user/two", "user/one" }) do
+    world(theme, sends, nil, "cells")
+    fly()
+    land()
+    away(30)
+    w.board = 1
+    w.stopped["Vbat"] = true
+    back()
+    for i = 1, 150 do
+      pass()
+      if w.widget.connectionReady and w.widget.state.fblConnected then there[theme] = there[theme] or i end
+    end
+    count[theme] = w.widget.state.themeConfig.v_min
+    expect(rawget(w.widget.state, "voltage") == nil and w.widget.state.batteryCellCount == 0 and w.widget.state.voltageBefore == 23.1,
+      "control: neither a voltage nor a count, " .. theme, w.widget.state.batteryCellCount)
+  end
+  expect(there["user/two"] ~= nil and there["user/one"] == there["user/two"], "outside: the dashboard waits no longer for a theme for version 1",
+    tostring(there["user/one"]) .. " passes, not " .. tostring(there["user/two"]))
+  expect(math.abs(count["user/two"] - 19.8) < 0.001 and count["user/one"] == count["user/two"], "outside: and has the bounds for the same count", count["user/one"])
 end
 -- outside: the load of such a theme cut off at the radio's instruction limit, wherever that is.
 do

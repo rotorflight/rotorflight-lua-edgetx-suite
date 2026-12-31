@@ -5397,7 +5397,8 @@ function Runtime.new(zone, options)
       return math.floor(sessionCells + 0.5), false
     end
 
-    local voltage = tonumber(state and (state.voltage or state.voltageBefore))
+    -- What is stored: a theme for version 1 of the contract reads 0 for a voltage not read, which would hide the one before.
+    local voltage = tonumber(state and (rawget(state, "voltage") or state.voltageBefore))
     if type(voltage) == "number" and voltage > 0 then
       local packCells = requireModule("lib/pack_cells.lua")
       local implied = packCells and packCells.guess(voltage, batteryConfig) or 0
