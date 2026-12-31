@@ -31,11 +31,12 @@ return function(Controls)
   local FIELD_FRAME = 20
 
   -- The widest piece EdgeTX does not break, and the lines `text` takes in `width`: it breaks a line at a space and
-  -- at these marks, which stay with the word before them here.
+  -- at these marks. A mark and the spaces behind a word are measured with it: without room for them EdgeTX would
+  -- begin the next line with them.
   local function measureWords(text, width)
     local widest, lines, line = 0, 1, ""
     for word, space in string.gmatch(text, "([^ ,.;:%-_]*[,.;:%-_]*)( *)") do
-      local wide = textSize(word, SMLSIZE)
+      local wide = textSize(word .. space, SMLSIZE)
       if wide > widest then widest = wide end
       if width and line ~= "" and textSize(line .. word, SMLSIZE) > width then
         lines, line = lines + 1, ""

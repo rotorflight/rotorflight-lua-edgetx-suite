@@ -342,6 +342,13 @@ for language, texts in pairs({ en = function(key) return textAt(LANGUAGES.en, ke
       local word, wide = widest(node.text, node.font)
       equal(wide <= node.w, true, tag .. ": \"" .. word .. "\" is not parted (" .. wide .. " of " .. node.w .. ")")
       equal(lineCount(node.text, node.font, node.w) <= 2, true, tag .. ": \"" .. node.text .. "\" takes two lines at most")
+      if lineCount(node.text, node.font, node.w) > 1 then
+        for word in string.gmatch(node.text, "[^ ]+ ") do
+          for piece in string.gmatch(word, "[^,.;:%-_]+[,.;:%-_]* ?") do
+            equal(lcd.sizeText(piece, node.font) <= node.w, true, tag .. ": the space behind \"" .. piece .. "\" stays on its line")
+          end
+        end
+      end
     end
     equal(translated >= (language == "fr" and 2 or 4), true, tag .. ": its names are in this language, " .. translated)
     -- EdgeTX keeps 14 pixels around the number, 18 on the largest screen (NumberEdit, PAD_MEDIUM, PAD_SMALL, PAD_BORDER).
