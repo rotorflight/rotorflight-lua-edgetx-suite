@@ -2802,6 +2802,7 @@ return {
         help_esc_yge_governor_p_gain = "Stellt die P-Verstärkung des Governors im Regler von 1 bis 10 ein.",
         help_esc_yge_governor_i_gain = "Stellt die I-Verstärkung des Governors im Regler von 1 bis 10 ein.",
         help_esc_yge_motor_pole_pairs = "Anzahl der Polpaare im Motor.",
+        help_esc_motor_pole_pairs = "Die halbe Polzahl: Ein Motor mit 10 Polen hat 5 Polpaare.",
         help_esc_yge_main_gear_teeth = "Anzahl der Zähne des Hauptzahnrads, von 1 bis 1800.",
         help_esc_yge_pinion_teeth = "Anzahl der Zähne des Motorritzels, von 1 bis 255.",
         help_esc_yge_stick_zero = "Gasimpulsbreite, die der Regler als Nullgas erkennt.",

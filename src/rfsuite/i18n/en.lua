@@ -2802,6 +2802,7 @@ return {
         help_esc_yge_governor_p_gain = "Sets the P gain of the ESC's governor, from 1 to 10.",
         help_esc_yge_governor_i_gain = "Sets the I gain of the ESC's governor, from 1 to 10.",
         help_esc_yge_motor_pole_pairs = "Number of pole pairs in the motor.",
+        help_esc_motor_pole_pairs = "Half the number of poles: a motor with 10 poles has 5 pole pairs.",
         help_esc_yge_main_gear_teeth = "Number of teeth on the main gear, from 1 to 1800.",
         help_esc_yge_pinion_teeth = "Number of teeth on the motor pinion, from 1 to 255.",
         help_esc_yge_stick_zero = "Throttle pulse width the ESC reads as zero.",
