@@ -494,7 +494,8 @@ local function resolveEscStatus(state, sensors)
 end
 
 --- The battery level for a box, nil until this connection has one. `state.fuel` alone does not say so: it starts at 0, on every
---- connection, and stays there where SmartFuel has nothing to work it out from. A page that reads 0 for what was not read has that 0.
+--- connection, and stays there where SmartFuel has nothing to work it out from. A page that reads 0 for what was not read has the
+--- field as it stands.
 function Utils.batteryLevel(state)
   if state and (state.fuelTelemetrySeen ~= false or state.unreadIsZero) then return state.fuel end
   return nil

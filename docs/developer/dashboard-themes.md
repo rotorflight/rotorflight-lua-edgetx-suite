@@ -671,8 +671,9 @@ off the widget state — `voltage`, `bec_voltage`, `current`, `watts`, `rpm`, `f
 `link_packet_rate`, `link_floor`, `link_diversity`, `esc_load`,
 `esc_status`, `esc_status_level`, `esc_status_live`, `esc_status_live_level` — and, for anything
 else, the sensor of that name from `lib/sensors.lua`. `governor` has no value until the governor's state was read, so a
-box shows `--` then and no threshold matches; `state.governor` itself is 0 until then. The same goes for `fuel` and
-`smartfuel`, the battery level, and `state.fuel`; there a theme for version 1 of the contract goes on reading 0.
+box shows `--` then and no threshold matches; `state.governor` itself is 0 until then. Nor have `fuel` and
+`smartfuel`, the battery level, a value before a level was read, while `state.fuel` itself starts at 0. Under a theme for
+version 1 of the contract such a box shows `state.fuel` as it stands.
 
 `model_name` is resolved by the snapshot itself (`widgets/dashboard/derived.lua`, `Derived.build`):
 one `model.getInfo()` per build serves the name, `edgetx_model_name` and `edgetx_model_bitmap`, and

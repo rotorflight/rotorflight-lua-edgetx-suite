@@ -3448,14 +3448,14 @@ end
 -- first governor state, once it was read, is taken as the starting point and noted only once it moves; the speed
 -- controller's first verdict is noted, because it says which controller answered and how. A
 -- verdict the controller repeats is noted once, and a pass that resolved none (no link, nothing
--- declared) leaves the last one standing.
-local function noteReadingEvents(state)
+-- declared) leaves the last one standing. `stale`: the snapshot is not this read's, so it says nothing of the speed controller.
+local function noteReadingEvents(state, stale)
   local governor = utils.Governor.reading(state)
   if governor ~= nil and governor ~= state.eventGovernor then
     if state.eventGovernor ~= nil then noteEvent(state, "governor", 1, governor) end
     state.eventGovernor = governor
   end
-  local derived = state.derived
+  local derived = not stale and state.derived
   local esc = derived and derived.esc_status_live
   if type(esc) == "string" and esc ~= "" and esc ~= state.eventEsc then
     state.eventEsc = esc
@@ -5542,6 +5542,8 @@ function Runtime.new(zone, options)
     if DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
       DerivedSnapshot.build(self.state, self.boxSources)
     end
+    -- A telemetry read in this call has left the snapshot to this one, and a word of the speed controller can be gone by the next.
+    if self.lastFblConnected == true then noteReadingEvents(self.state) end
     utils.readTxBattery(self, nowSeconds())
   end
 
@@ -5890,14 +5892,16 @@ function Runtime.new(zone, options)
         readTelemetry(self.state, self.audioState)
         -- The snapshot the reactive closures read, rebuilt on the same cadence as the
         -- telemetry read that feeds it -- probing is legal here and nowhere in the sweep.
-        if DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
+        -- Not where the second half of a theme's load runs in this very call (below) and makes the new theme's first snapshot.
+        -- Nor one for the new theme before that half has run.
+        local halfHere = self._themeSourcesPending and not closeTicks and not readAsideBefore
+        if not halfHere and DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
           DerivedSnapshot.build(self.state, self._zeroPage and self._zeroPage.sources or self._snapshotSources or self.boxSources)
-          -- The next theme has named its readings behind the second half of its load alone, which makes the first of them.
           if self._zeroPage and not self._themeSourcesPending then utils.asNext(self, utils.snapshot) end
         end
         -- Only once this connection's edge below has been taken, so its first entry is the
         -- connection itself and not a reading taken on the pass that found it.
-        if self.lastFblConnected == true then noteReadingEvents(self.state) end
+        if self.lastFblConnected == true then noteReadingEvents(self.state, halfHere) end
       end
     end
     -- The MSP runtime reads the armed state on every logic tick, this widget up to half a second

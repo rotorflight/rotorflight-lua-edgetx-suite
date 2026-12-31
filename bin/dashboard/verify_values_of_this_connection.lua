@@ -15,7 +15,7 @@
 --   back     a figure this connection has sent never goes back to none, wherever in a pass the link is lost;
 --   outside  a theme that is not the suite's reads 0 for a value not read, as version 1 of the theme contract says, and one
 --            written for version 2 reads nil. A switch between them raises in no function of either page.
---   calls    the readings for the next theme are not made before that theme has named them.
+--   calls    a call that owes the second half of a theme's load makes the readings once, and what is told in it is told all the same.
 --
 -- Exit status: 0 green, 1 failed expectations.
 local verbose = arg and arg[1] == "--verbose"
@@ -770,36 +770,180 @@ do
   end
 end
 -- calls: as a flight begins with another theme, a call half a second behind the last one takes the telemetry in beside the second half
--- of that theme's load. The readings are made for the page that stands and for the next one, and not a third time.
+-- of that theme's load, which makes the first readings that theme names. No others are made in that call: the page that stands has what
+-- it draws from its named sources one read older for it, while the values of the state are fresh. What the speed controller says in that
+-- call alone is in the event history all the same, and so is every governor state that was read.
 do
   local most, where, met = 0, nil, 0
-  for _, gap in ipairs({ 5, 10 }) do
-    for shift = 0, 5 do
-      world("user/one", FEW)
-      choose("user/one", "system/deck", "user/one")
-      w.event = 0
-      run(4 + shift / 10)
-      set({ ["ARM"] = 1 })
-      Stubs.sensors["Gov"], w.stopped["Gov"] = 4, nil
-      _G.rfsuite.require("lib/sensors.lua").reset()
-      local Derived = _G.rfsuite.require("widgets/dashboard/derived.lua")
-      local build, n = Derived.build, 0
-      Derived.build = function(...) n = n + 1 return build(...) end
-      for i = 1, 16 do
-        set({ ["Vbat"] = 22.6 - (i % 3) * 0.1 })
-        for _ = 2, gap do Stubs.tick() end
-        n = 0
-        local pending = w.widget._themeSourcesPending ~= nil
-        pass()
-        if pending and w.widget._themeSourcesPending == nil and n > 1 then met = met + 1 end
-        if n > most then most, where = n, gap / 10 .. " s apart, " .. shift .. " passes in, call " .. i end
+  local word, unheard, heard, twice, worlds, unnoted = nil, nil, 0, nil, 0, nil
+  local late, stale, behind = 0, nil, 0
+  for _, from in ipairs({ "user/one", "user/reads", "system/urban" }) do
+    -- 0: 0.4, 0.4 and 0.6 s by turns, so a read can put the second half off and the next one run beside it.
+    for _, gap in ipairs({ 0, 1, 2, 3, 5, 10 }) do
+      for shift = 0, 5 do
+        worlds = worlds + 1
+        world(from, { ["Gov"] = true, ["Vbat"] = true, ["RQly"] = true, ["1RSS"] = true, ["2RSS"] = true, ["ARM"] = true, ["ARMD"] = true, ["Cel#"] = true, ["Hspd"] = true })
+        choose(from, "system/deck", from)
+        run(4 + shift / 10)
+        set({ ["ARM"] = 1, ["Gov"] = 4 })
+        _G.rfsuite.require("lib/sensors.lua").reset()
+        local Derived = _G.rfsuite.require("widgets/dashboard/derived.lua")
+        local build, n = Derived.build, 0
+        Derived.build = function(state, ...)
+          n = n + 1
+          build(state, ...)
+          state.derived.esc_status_live = word
+        end
+        local reads, number = {}, 0
+        for i = 1, 40 // math.max(gap, 4) + (gap == 1 and 42 or 12) do
+          set({ ["Vbat"] = 22.6 - (i % 3) * 0.1, ["Hspd"] = 1000 + i, ["Gov"] = 4 + i % 3 })
+          for _ = 2, gap == 0 and ((i + shift) % 3 == 0 and 6 or 4) or gap do Stubs.tick() end
+          n = 0
+          local pending = w.widget._themeSourcesPending ~= nil
+          word = pending and "word " .. i or nil
+          pass()
+          if pending and w.widget._themeSourcesPending == nil then
+            local log, found = w.widget.state.eventLog or {}, false
+            for at, entry in ipairs(log) do
+              found = found or entry.kind == "esc" and entry.text == word
+              local before = log[at - 1]
+              if before and before.kind == entry.kind and before.text == entry.text and before.value == entry.value then twice = entry.kind end
+            end
+            heard = heard + 1
+            if not found then unheard = unheard or from .. ", " .. gap / 10 .. " s apart, " .. shift .. " passes in, call " .. i end
+          end
+          if w.widget.state.eventGovernor ~= w.widget.state.governor then
+            unnoted = unnoted or w.widget.state.governor .. " at " .. from .. ", " .. gap / 10 .. " s apart, " .. shift .. " passes in, call " .. i
+          end
+          if w.widget.state.rpm ~= reads[number] then number = number + 1 reads[number] = w.widget.state.rpm end
+          if pending then
+            met = met + 1
+            if n > most then most, where = n, from .. ", " .. gap / 10 .. " s apart, " .. shift .. " passes in, call " .. i end
+          end
+          if from == "user/reads" and w.widget.themePath ~= from then
+            local shown = tonumber(string.match(table.concat((screen()), " | "), "^reads (%d+) rpm$"))
+            if shown then
+              behind = behind + 1
+              if shown ~= reads[number] then late = late + 1 end
+              if shown ~= reads[number] and shown ~= reads[number - 1] then stale = stale or shown .. ", not " .. tostring(reads[number]) end
+            end
+          elseif from == "user/one" and w.widget.themePath ~= from then
+            local shown = tonumber(string.match(table.concat((screen()), " | "), " (%d+) rpm "))
+            if shown and shown ~= reads[number] then stale = stale or "the state's " .. shown .. ", not " .. tostring(reads[number]) end
+          end
+        end
+        Derived.build = build
+        expect(w.widget.flightMode == "inflight" and w.widget.themePath == "system/deck", "control: the flight has its own theme", w.widget.themePath)
       end
-      Derived.build = build
-      expect(w.widget.flightMode == "inflight" and w.widget.themePath == "system/deck", "control: the flight has its own theme", w.widget.themePath)
     end
   end
-  expect(met > 0, "control: the second half shares a call with the telemetry", met)
-  expect(most == 2, "calls: the readings are made twice in a call at most", most .. ", " .. tostring(where))
+  expect(met > 0 and behind > 0, "control: the second half stands out, and the old page still draws", met .. ", " .. behind)
+  expect(most == 1, "calls: the readings are made once in a call that owes the second half", most .. ", " .. tostring(where))
+  expect(twice == nil, "calls: and nothing is there twice", twice)
+  expect(unnoted == nil, "calls: every governor state that was read is in the history", unnoted)
+  expect(heard == worlds and unheard == nil, "calls: a word of the speed controller in that call is in the history", heard .. ", " .. tostring(unheard))
+  expect(late > 0, "control: the old page is a read behind in such a call", late)
+  expect(stale == nil, "calls: a named source of the old page is one read old at most, and a value of the state is fresh", stale)
+end
+-- calls: a second half that is stopped at the instruction limit at its very end runs again, and the history has each word once.
+do
+  world("user/one", FEW)
+  choose("user/one", "system/deck", "user/one")
+  run(4)
+  set({ ["ARM"] = 1 })
+  Stubs.sensors["Gov"], w.stopped["Gov"] = 4, nil
+  _G.rfsuite.require("lib/sensors.lua").reset()
+  local Derived = _G.rfsuite.require("widgets/dashboard/derived.lua")
+  local build, word, stops = Derived.build, "old", 0
+  Derived.build = function(state, ...)
+    build(state, ...)
+    -- The speed controller says something new from the first try of the second half on.
+    if w.widget._themeSourcesPending and state.unreadIsZero == nil then word = "new" end
+    state.derived.esc_status_live = word
+  end
+  -- readTxBattery is the last thing the second half does.
+  local utils = nil
+  for i = 1, 250 do
+    local name, value = debug.getupvalue(w.widget.refresh, i)
+    if name == nil then break end
+    if name == "utils" then utils = value end
+  end
+  local battery = utils.readTxBattery
+  utils.readTxBattery = function(...)
+    if w.widget._themeSourcesPending and stops < 2 then stops = stops + 1 error("CPU limit", 0) end
+    return battery(...)
+  end
+  for _ = 1, 20 do
+    for _ = 2, 5 do Stubs.tick() end
+    pcall(pass)
+  end
+  utils.readTxBattery, Derived.build = battery, build
+  local words = {}
+  for _, entry in ipairs(w.widget.state.eventLog or {}) do if entry.kind == "esc" then words[#words + 1] = entry.text end end
+  expect(stops == 2, "control: the second half is stopped twice", stops)
+  expect(table.concat(words, " ") == "old new", "calls: stopped and run again, the history has each word once", table.concat(words, " "))
+end
+-- calls: a voltage that falls and an arming, each in every call around a change of theme, are told. The page of the new theme takes
+-- calls of its own to build, so they come a little later than where one theme stays: by a second and a half, or two calls, at most.
+do
+  local open = io.open
+  -- Every sound file is there, or none would be told.
+  io.open = function(path, ...)
+    if type(path) == "string" and string.sub(path, 1, 8) == "/SOUNDS/" then return open("src/rfsuite/lib/audio.lua", "rb") end
+    return open(path, ...)
+  end
+  local function told(postflight, inflight, gap, at, armAgain)
+    local said, call = {}, 0
+    world("user/one", { ["Vbat"] = true, ["RQly"] = true, ["1RSS"] = true, ["2RSS"] = true, ["ARM"] = true, ["ARMD"] = true, ["Cel#"] = true })
+    choose("user/one", inflight, postflight)
+    w.event = 0
+    run(8)
+    _G.playFile = function(file) said[#said + 1] = call .. " " .. string.match(tostring(file), "[^/]*$") end
+    local met = false
+    local function calls(number, act)
+      for i = 1, number do
+        call = call + 1
+        if i == at then act() end
+        for _ = 2, gap do Stubs.tick() end
+        met = met or i >= at and w.widget._themeSourcesPending ~= nil
+        pass()
+      end
+    end
+    local function low() set({ ["Vbat"] = 18.6 }) end
+    set({ ["ARM"] = 1, ["Gov"] = 4 })
+    _G.rfsuite.require("lib/sensors.lua").reset()
+    calls(60 // gap + 14, armAgain and function() end or low)
+    if armAgain then
+      set({ ["ARM"] = 0 })
+      calls(60 // gap + 14, function() set({ ["ARM"] = 1 }) end)
+    end
+    _G.playFile = function() end
+    return said, met
+  end
+  local late, seen, lowTold, armTold = nil, 0, 0, 0
+  for _, gap in ipairs({ 2, 5, 10 }) do
+    for at = 2, 9 do
+      for _, again in ipairs({ false, true }) do
+        local plain = told("user/one", "user/one", gap, at, again)
+        local changed, met = told(again and "system/deck" or "user/one", again and "user/one" or "system/deck", gap, at, again)
+        local where = gap / 10 .. " s, call " .. at .. (again and ", armed again" or ", low")
+        if met then seen = seen + 1 end
+        if verbose then print("told " .. where .. ": " .. table.concat(changed, ", ") .. "  STAYS  " .. table.concat(plain, ", ")) end
+        for i = 1, 3 do
+          local call, file = string.match(plain[i] or "", "^(%d+) (.*)")
+          local other, same = string.match(changed[i] or "", "^(%d+) (.*)")
+          if file == "lowvbat.wav" then lowTold = lowTold + 1 end
+          if file == "armed.wav" and i == 3 then armTold = armTold + 1 end
+          if call == nil or same ~= file or (other - call) > math.max(2, 15 // gap) then
+            late = late or where .. ": " .. tostring(changed[i]) .. ", not " .. tostring(plain[i])
+          end
+        end
+      end
+    end
+  end
+  io.open = open
+  expect(seen > 5 and lowTold == 24 and armTold == 24, "control: the voltage and the arming are told, and meet the load", seen .. ", " .. lowTold .. ", " .. armTold)
+  expect(late == nil, "calls: an alert and an arming come through a change of theme", late)
 end
 -- outside: the two places that take such a page off the screen, stopped at each of their instructions and then run again: the 0 has
 -- ended, and the readings are the next theme's.
