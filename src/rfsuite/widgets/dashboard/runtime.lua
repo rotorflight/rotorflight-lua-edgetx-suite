@@ -154,6 +154,11 @@ local function releaseStandby(self, reason)
     self._treeKey = nil
     self._wideButtons = nil
     if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
+    if self._zeroPage then
+      self.state.unreadIsZero = nil
+      self.state.derived = self._zeroPage.next
+      self._zeroPage = nil
+    end
     self._treeKind = nil
   end
   local module = self._standbyModule
@@ -240,6 +245,12 @@ local utils = { Governor = requireModule("lib/governor.lua") }
 function utils.clear(self)
   self._wideButtons = nil
   lvgl.clear()
+  -- A page that read 0 to its end has gone (utils.themeReadsZero). The mark last, so that a stop in between is made up for.
+  if self._zeroPage then
+    self.state.unreadIsZero = nil
+    self.state.derived = self._zeroPage.next
+    self._zeroPage = nil
+  end
 end
 
 --- Puts the tree `nodes` on the screen in place of the one that stands. `from`: a tree of the full screen, whose buttons from
@@ -3981,14 +3992,7 @@ local function fullscreenThemeKey(self)
   local now = nowSeconds()
   if key == nil or (now - (self._lastUIRefresh or 0)) >= 0.5 then
     self._lastUIRefresh = now
-    local themeKey = nil
-    local theme = self.theme
-    if type(theme.renderKey) == "function" then
-      themeKey = theme.renderKey(self.zone, self.state)
-    elseif self.dashboardEngine
-      and (type(theme.layout) == "table" or type(theme.boxes) == "table" or type(theme.boxes) == "function") then
-      themeKey = self.dashboardEngine.renderKey(self.state, self.boxSources)
-    end
+    local themeKey = utils.asNext(self, utils.themeKey)
     -- Its own prefix, so the fullscreen tree and the zone tree can never share a key across the
     -- transition: they are two trees at two sizes.
     key = "fs_theme|" .. tostring(themeKey)
@@ -4094,7 +4098,7 @@ local function zoneViewRefresh(self, event, touchState)
   local ownRefresh = self._zoneOwnRefresh
   if event == nil and self._lastUIRefresh ~= self._zoneViewTick then
     self._zoneViewTick = self._lastUIRefresh
-    zoneViewTick(self)
+    utils.asNext(self, zoneViewTick)
   end
   return ownRefresh(self, event, touchState)
 end
@@ -4909,21 +4913,56 @@ end
 
 --- Says what a theme meets where a reading of `utils.READINGS` was not read. nil, but a theme that is not the suite's and
 --- not written for version 2 of the contract goes on reading 0 (stateCompatMeta), as version 1 has promised: its functions
---- would raise on a nil. So its page leaves the screen before that ends.
+--- would raise on a nil. Where another theme takes over, its page stands until the next one is drawn, and reads 0 to its end:
+--- `_zeroPage` says that such a page gives way (utils.asNext, utils.clear).
 function utils.themeReadsZero(self, path, declares)
   local state = self.state
   if string.sub(path, 1, 7) ~= "system/" and (tonumber(declares and declares.contract) or 1) < 2 then
     if self._shmOn and not state.unreadIsZero then
       Log.emitf("rfsuite.widget.theme", "debug", "%s is written for version 1: a value not read is 0 for it", tostring(path))
     end
-    state.unreadIsZero = true
+    state.unreadIsZero, self._zeroPage = true, nil
   elseif state.unreadIsZero then
-    if self._treeKind ~= "tuning_fs" and self._treeKind ~= "standby" then
-      utils.clear(self)
-      self._treeKind, self._treeKey = nil, nil
-    end
-    state.unreadIsZero = nil
+    -- Not a second one on the way: the page that stands is the one its sources are for.
+    self._zeroPage = { next = {}, sources = self._zeroPage and self._zeroPage.sources or self._snapshotSources or self.boxSources }
   end
+end
+
+--- Runs `fn(self, ...)`, which calls code of the next theme: the second half of its load, its key, the conditions, keys and sources of
+--- its views, and each step of a job. While the page that gives way still stands, `fn` reads nil already and finds the readings made
+--- for the next theme (`next`, from finishThemeLoad and each read behind it); behind it that page has its 0 and its own again.
+--- Twice, as `fn` can be stopped anywhere, and so can what follows it.
+function utils.asNext(self, fn, ...)
+  local page = self._zeroPage
+  if not page then return fn(self, ...) end
+  local state = self.state
+  local derived = state.derived
+  local function back() if self._zeroPage then state.unreadIsZero, state.derived = true, derived end end
+  local ok, answer, second = pcall(function(...)
+    state.unreadIsZero, state.derived = nil, page.next
+    local first, also = fn(self, ...)
+    page.next = state.derived
+    back()
+    return first, also
+  end, ...)
+  back()
+  if not ok then error(answer, 0) end
+  return answer, second
+end
+
+--- The readings for the next theme, kept as fresh as those of the page that stands.
+function utils.snapshot(self)
+  DerivedSnapshot.build(self.state, self._snapshotSources or self.boxSources)
+end
+
+--- The key of the theme's scene, nil where it has none.
+function utils.themeKey(self)
+  local theme = self.theme
+  if type(theme.renderKey) == "function" then return theme.renderKey(self.zone, self.state) end
+  if self.dashboardEngine and (type(theme.layout) == "table" or type(theme.boxes) == "table" or type(theme.boxes) == "function") then
+    return self.dashboardEngine.renderKey(self.state, self.boxSources)
+  end
+  return nil
 end
 
 local function computeFlightMode(state)
@@ -5676,7 +5715,7 @@ function Runtime.new(zone, options)
     if staged and switching then
       self._themeSourcesPending = nextConfig
     else
-      finishThemeLoad(self, nextConfig)
+      utils.asNext(self, finishThemeLoad, nextConfig)
     end
     self._themeFolder, self._themeFolderPath = folder, selectedTheme
     self._themeLoadTries = nil
@@ -5852,7 +5891,8 @@ function Runtime.new(zone, options)
         -- The snapshot the reactive closures read, rebuilt on the same cadence as the
         -- telemetry read that feeds it -- probing is legal here and nowhere in the sweep.
         if DerivedSnapshot and type(DerivedSnapshot.build) == "function" then
-          DerivedSnapshot.build(self.state, self._snapshotSources or self.boxSources)
+          DerivedSnapshot.build(self.state, self._zeroPage and self._zeroPage.sources or self._snapshotSources or self.boxSources)
+          if self._zeroPage then utils.asNext(self, utils.snapshot) end
         end
         -- Only once this connection's edge below has been taken, so its first entry is the
         -- connection itself and not a reading taken on the pass that found it.
@@ -6261,7 +6301,7 @@ function Runtime.new(zone, options)
         local config = self._themeSourcesPending
         self._themeSourcesTries = (self._themeSourcesTries or 0) + 1
         if self._themeSourcesTries >= 3 then self._themeSourcesPending = nil end
-        ok, err = pcall(finishThemeLoad, self, config)
+        ok, err = pcall(utils.asNext, self, finishThemeLoad, config)
         if ok then self._themeSourcesPending, self._themeSourcesTries = nil, nil end
       end
       if not ok then
@@ -6547,7 +6587,7 @@ function Runtime.new(zone, options)
             alone and ", no turn of the MSP queue beside it" or "")
         end
       end
-      local stepOk, stepDone = pcall(job.step, self)
+      local stepOk, stepDone = pcall(utils.asNext, self, job.step)
       -- The scene has just been built, by whatever theme: the notice goes over it in the same pass.
       if stepOk and stepDone and jobKind == "scene" and self._cellsTile ~= nil then
         local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
@@ -6948,9 +6988,10 @@ function Runtime.new(zone, options)
         if modeOf == nil or modeOf[1] ~= self.theme then takeFullscreenMode(self) end
         local pick = self.state.batteryPick
         if pick.openRequest ~= nil then takeBatteryPickOpen(self, Views, pick) end
-        viewId, viewKey = Views.resolve(self)
+        -- With the theme's own conditions and keys in it, and below its sources (utils.asNext).
+        viewId, viewKey = utils.asNext(self, Views.resolve)
         if self._viewBase ~= nil then viewId, viewKey = resolveThemeMode(self, viewId, viewKey) end
-        viewSources = viewSnapshotSources(self, Views, viewId)
+        viewSources = utils.asNext(self, viewSnapshotSources, Views, viewId)
       end
       self._viewId = viewId
       nextRenderKey = viewKey
@@ -6967,13 +7008,7 @@ function Runtime.new(zone, options)
       -- key was computed: a theme without a key of its own computes nil, and stays on 2 Hz.
       if (now - self._lastUIRefresh) >= 0.5 or not self._renderKeyCached then
         self._lastUIRefresh = now
-        local newKey = nil
-        if type(self.theme.renderKey) == "function" then
-          newKey = self.theme.renderKey(self.zone, self.state)
-        elseif self.dashboardEngine and (type(self.theme.layout) == "table" or type(self.theme.boxes) == "table" or type(self.theme.boxes) == "function") then
-          newKey = self.dashboardEngine.renderKey(self.state, self.boxSources)
-        end
-        self._cachedRenderKey = newKey
+        self._cachedRenderKey = utils.asNext(self, utils.themeKey)
         self._renderKeyCached = true
       end
       nextRenderKey = self._cachedRenderKey

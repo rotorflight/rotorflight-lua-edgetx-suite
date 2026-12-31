@@ -39,21 +39,40 @@ local function list(folder, pattern)
 end
 local apiFiles = list(API_DIR, "%.lua$")
 
--- Two themes of a pilot that differ in the version of the contract alone, and one whose page behind the flight does not load.
+-- Two themes of a pilot that differ in the version of the contract alone, one for version 1 that draws full screen too, one
+-- whose build raises, and one whose page behind the flight does not load.
 local OWN = {}
 for id, contract in pairs({ one = "", two = "contract = 2, " }) do
   OWN[USER .. id .. "/init.lua"] = "return { name = 'Own', version = 1, " .. contract
     .. "preflight = 'p.lua', inflight = 'p.lua', postflight = 'p.lua' }"
 end
+OWN[USER .. "full/init.lua"] = "return { name = 'Own', version = 1, fullscreen = 'theme', preflight = 'p.lua', inflight = 'p.lua', postflight = 'p.lua' }"
+OWN[USER .. "stuck/init.lua"] = "return { name = 'Own', version = 1, contract = 2, preflight = 'p.lua', inflight = 'p.lua', postflight = 'p.lua' }"
+OWN[USER .. "stuck/p.lua"] = "return { sources = { 'voltage' }, build = function(zone, state) if state.rpm == nil then error('stuck') end return {} end }"
+-- One for version 1 that draws a reading out of its sources, which the next theme does not name.
+OWN[USER .. "reads/init.lua"] = OWN[USER .. "one/init.lua"]
+OWN[USER .. "reads/p.lua"] = [[return { sources = { "rpm" }, build = function(zone, state)
+  return { { type = "label", text = function() return string.format("reads %d rpm", state.derived.rpm) end } } end }]]
+-- And one for version 2 whose every function outside a build says what it has read.
+OWN[USER .. "asks/init.lua"] = [[return { name = 'Own', version = 1, contract = 2, fullscreen = 'theme', preflight = 'p.lua', inflight = 'p.lua',
+  postflight = 'p.lua', views = { { id = 'own_view', module = 'v.lua', openWhen = function(state) _G.asked = 1 + (_G.asked or 0)
+    _G.keyRead = _G.keyRead or state.rpm or state.derived and state.derived.rpm return state.rpm ~= nil end } } }]]
+OWN[USER .. "asks/v.lua"] = "return { build = function() end }"
+OWN[USER .. "asks/p.lua"] = [[local function ask(_, state) _G.keyRead = _G.keyRead or state.rpm or state.derived and state.derived.rpm end
+return { sources = function(zone, state) ask(zone, state) return { "rpm" } end, renderKey = function(zone, state) ask(zone, state) return "asks" end,
+  build = function(zone, state) ask(zone, state) return { { type = "label", text = function() return "asks " .. tostring(state.rpm) end } } end }]]
 OWN[USER .. "broken/init.lua"] = "return { name = 'Own', version = 1, preflight = 'p.lua', inflight = 'p.lua', postflight = 'q.lua' }"
 OWN[USER .. "broken/q.lua"] = "error('broken')"
-OWN[USER .. "one/p.lua"] = [[return { build = function(zone, state)
+OWN[USER .. "one/p.lua"] = [[return { sources = { "rpm" }, build = function(zone, state)
   local first = state.voltage > 0 and "volts" or "none"
   return { { type = "label", text = first }, { type = "label", text = function()
     return string.format("%d rpm %d A", state.rpm, state.current) .. " " .. state.escTemp .. " C " .. tostring(state.consumedMah) end } } end }]]
-OWN[USER .. "broken/p.lua"] = OWN[USER .. "one/p.lua"]
-OWN[USER .. "two/p.lua"] = [[return { build = function(zone, state)
-  return { { type = "label", text = function() return "two " .. tostring(state.rpm) .. " " .. tostring(state.escTemp) end } } end }]]
+OWN[USER .. "broken/p.lua"], OWN[USER .. "full/p.lua"] = OWN[USER .. "one/p.lua"], OWN[USER .. "one/p.lua"]
+OWN[USER .. "two/p.lua"] = [[return { sources = { "rpm" }, renderKey = function(zone, state)
+  _G.keyRead = _G.keyRead or state.rpm or state.derived and state.derived.rpm
+  return "two " .. tostring(state.rpm)
+end, build = function(zone, state)
+  return { { type = "label", text = "built " .. tostring(state.rpm) }, { type = "label", text = function() return "two " .. tostring(state.rpm) .. " " .. tostring(state.escTemp) end } } end }]]
 
 -- The dashboard's files as the packager leaves them, their texts filled in.
 local English = assert(loadfile(SRC .. "i18n/en.lua"))()
@@ -486,16 +505,18 @@ do
 end
 
 -- outside
-local function choose(theme)
+local function choose(theme, inflight, postflight)
   local Preferences = _G.rfsuite.require("lib/preferences.lua")
   local prefs = Preferences.load()
   prefs.dashboard = prefs.dashboard or {}
   prefs.dashboard.theme_preflight, prefs.dashboard.standby_intro_seen = theme, true
+  prefs.dashboard.theme_per_phase = inflight ~= nil
+  prefs.dashboard.theme_inflight, prefs.dashboard.theme_postflight = inflight, postflight
   assert(Preferences.save(prefs))
   w.widget.reload(w.widget, true)
 end
 do
-  local ONE, TWO = "volts | 0 rpm 0 A 0 C 0.0", "two nil nil"
+  local ONE, TWO = "volts | 0 rpm 0 A 0 C 0.0", "built nil | two nil nil"
   for _, order in ipairs({ { "user/one", "system/deck", "user/one" }, { "user/one", "user/two", "user/one" }, { "user/two", "system/deck", "user/two" } }) do
     world(order[1], FEW)
     local raises = nil
@@ -518,6 +539,165 @@ do
   end
 end
 
+-- outside: where the page of a theme for version 1 gives way, it stands until the next one is drawn: at a change in the settings, at
+-- the start of a flight and at the landing, in the zone and in full screen. No screen in between is empty, no function raises, a
+-- value not read is a 0 on the old page to the end and none on the new one from its first screen, and the buttons a finger meets
+-- beside them go with the page.
+do
+  local ONE, TWO = "volts | 0 rpm 0 A 0 C 0.0", "built nil | two nil nil"
+  local function said() return table.concat((screen()), " | ") end
+  local function watch(where, passes, new)
+    local old, stood = said(), w.widget._wideButtons
+    local empty, raises, back, first, kept = 0, nil, false, nil, false
+    for _ = 1, passes do
+      pass()
+      local texts, raised = screen()
+      local now = table.concat(texts, " | ")
+      raises = raises or raised[1]
+      if now == "" then empty = empty + 1 end
+      if now ~= old then first = first or now elseif first ~= nil then back = true end
+      if first ~= nil and stood ~= nil and w.widget._wideButtons == stood then kept = true end
+    end
+    expect(empty == 0, "outside: " .. where .. ": no empty screen in between", empty)
+    expect(raises == nil and not back, "outside: " .. where .. ": no function raises, and the old page does not come back", raises)
+    expect(first ~= nil and (new == nil or first == new), "outside: " .. where .. ": the first screen of the new page", first)
+    expect(not kept, "outside: " .. where .. ": the buttons of the old page go with it")
+  end
+  for _, event in ipairs({ false, 0 }) do
+    local at, one = event and ", full screen" or ", zone", event and "user/full" or "user/one"
+    local function stands(phase, theme)
+      expect(w.widget.flightMode == phase and w.widget.themePath == theme, "control: " .. phase .. " with " .. theme .. at,
+        tostring(w.widget.flightMode) .. ", " .. tostring(w.widget.themePath))
+      if theme == one then expect(string.find(said(), "volts | 0 rpm", 1, true) ~= nil, "control: its page reads 0" .. at, said()) end
+    end
+    local function start(inflight, postflight)
+      world(one, FEW)
+      choose(one, inflight, postflight)
+      w.event = event or nil
+      run(4)
+      stands("preflight", one)
+    end
+    local function takeOff()
+      set({ ["ARM"] = 1 })
+      Stubs.sensors["Gov"], w.stopped["Gov"] = 4, nil
+      _G.rfsuite.require("lib/sensors.lua").reset()
+    end
+    for _, to in ipairs({ "system/deck", "system/default", "system/@aerc", "system/urban", "user/two", "user/asks" }) do
+      world(to, FEW)
+      w.event = event or nil
+      run(4)
+      local fresh = said()
+      expect(fresh ~= "" and (to ~= "user/two" or event == 0 or fresh == TWO), "control: " .. to .. " behind a fresh start" .. at, fresh)
+      start()
+      _G.keyRead = nil
+      choose(to)
+      watch("from version 1 to " .. to .. at, 60, fresh)
+      expect(_G.keyRead == nil, "outside: from version 1 to " .. to .. at .. ": nor do its key, its sources and its conditions read a 0", _G.keyRead)
+      expect(to ~= "user/asks" or not event or (_G.asked or 0) > 0, "control: the condition of its view is asked" .. at, _G.asked)
+      stands("preflight", to)
+      expect(w.widget.state.rpm == nil, "control: a value not read is nil behind " .. to .. at, w.widget.state.rpm)
+    end
+    if not event then
+      world("user/reads", FEW)
+      choose("user/reads", "user/reads", "user/reads")
+      run(4)
+      expect(said() == "reads 0 rpm", "control: a page of version 1 draws its own source", said())
+      choose("user/stuck")
+      local raises, kept = nil, 0
+      for _ = 1, 60 do
+        pass()
+        local texts, raised = screen()
+        raises = raises or raised[1]
+        if table.concat(texts, " | ") == "reads 0 rpm" then kept = kept + 1 end
+      end
+      expect(kept > 5 and raises == nil, "outside: the page that gives way keeps the readings of its own sources", kept .. " passes, " .. tostring(raises))
+    end
+    -- A build that raises leaves the page before it on the screen until the suite says so, and that page goes on reading 0.
+    if not event then
+      start()
+      choose("user/stuck")
+      local kept, empty, raises, last, fresh = 0, 0, nil, nil, true
+      for i = 1, 60 do
+        set({ ["Vbat"] = 22 + i // 10 * 0.1 })
+        pass()
+        local page = w.widget._zeroPage
+        if page and page.next and math.abs((page.next.voltage or 0) - w.widget.state.voltage) > 0.15 then fresh = false end
+        local texts, raised = screen()
+        raises, last = raises or raised[1], table.concat(texts, " | ")
+        if last == ONE then kept = kept + 1 end
+        if last == "" then empty = empty + 1 end
+      end
+      expect(w.widget.themePath == "user/stuck" and last ~= ONE, "control: the suite says that the theme could not be drawn", last)
+      expect(fresh, "outside: the readings for the next theme are kept fresh while that page stands")
+      expect(kept > 5 and empty == 0 and raises == nil, "outside: behind a build that raises the page of version 1 stands and reads 0",
+        kept .. " passes, " .. empty .. " empty, " .. tostring(raises))
+    end
+    -- The theme is changed while the waiting screen stands: nothing of the 0 is left behind it.
+    start()
+    away(30)
+    local waiting = w.widget._treeKind
+    choose("system/deck")
+    back()
+    settle()
+    run(4)
+    stands("preflight", "system/deck")
+    expect(waiting ~= "scene" and waiting ~= "fs_theme" and w.widget.state.unreadIsZero == nil and w.widget._zeroPage == nil,
+      "outside: a change of theme behind the waiting screen leaves no 0" .. at, tostring(waiting) .. ", " .. tostring(w.widget.state.unreadIsZero))
+    start("system/deck", one)
+    takeOff()
+    watch("a flight from a page of version 1" .. at, 150)
+    stands("inflight", "system/deck")
+    start(one, "system/deck")
+    takeOff()
+    run(15)
+    stands("inflight", one)
+    set({ ["ARM"] = 0 })
+    watch("the landing behind a page of version 1" .. at, 150)
+    stands("postflight", "system/deck")
+  end
+end
+-- outside: the two places that take such a page off the screen, stopped at each of their instructions and then run again: the 0 has
+-- ended, and the readings are the next theme's.
+do
+  world("user/one", FEW)
+  local function upvalue(fn, wanted, seen)
+    seen = seen or {}
+    if seen[fn] then return nil end
+    seen[fn] = true
+    for i = 1, 250 do
+      local name, value = debug.getupvalue(fn, i)
+      if name == nil then return nil end
+      if name == wanted then return value end
+      if type(value) == "function" then
+        local found = upvalue(value, wanted, seen)
+        if found ~= nil then return found end
+      end
+    end
+  end
+  local widget = w.widget
+  local places = { clear = upvalue(widget.refresh, "utils").clear, releaseStandby = upvalue(widget.refresh, "releaseStandby") }
+  for name, fn in pairs(places) do
+    local left, stops = nil, 0
+    for at = 1, 400 do
+      local nextOnes = {}
+      widget._treeKind, widget.state.unreadIsZero, widget._zeroPage = "standby", true, { next = nextOnes }
+      local n, through = 0, false
+      pcall(function()
+        debug.sethook(function() n = n + 1 if n == at then debug.sethook() error("CPU limit", 0) end end, "", 1)
+        fn(widget, "test")
+        through = true
+        debug.sethook()
+      end)
+      debug.sethook()
+      if not through then stops = stops + 1 end
+      fn(widget, "test")
+      if widget.state.unreadIsZero ~= nil or widget._zeroPage ~= nil or widget.state.derived ~= nextOnes then left = left or at end
+      if through then break end
+    end
+    expect(stops > 10, "control: " .. name .. " is stopped at its instructions", stops)
+    expect(left == nil, "outside: " .. name .. " stopped and run again ends the 0", left and "stopped at " .. left)
+  end
+end
 -- outside: the suite's own pages say the same over a theme for version 1 as over one for version 2, on the ground and armed.
 do
   -- Without a link quality the signal strength answers for it, so once more without either.
