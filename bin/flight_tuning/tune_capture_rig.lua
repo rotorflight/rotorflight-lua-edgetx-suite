@@ -84,7 +84,6 @@ function Rig.new(opts)
     ["tasks/events/onconnect/tasks.lua"] = idleRunner,
     ["tasks/events/onarm/tasks.lua"] = idleRunner,
     ["tasks/events/telemetry_bg/tasks.lua"] = idleRunner,
-    ["tasks/events/ondisarm/tasks/flight_record.lua"] = completedTask,
     ["tasks/events/ondisarm/tasks/flight_log.lua"] = completedTask,
     ["tasks/events/ondisarm/tasks/flight_stats.lua"] = completedTask,
     ["tasks/events/ondisarm/tasks/dataflash_summary.lua"] = completedTask,

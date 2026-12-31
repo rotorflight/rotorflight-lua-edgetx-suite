@@ -769,7 +769,7 @@ tickMspRuntime = function(self, carry)
   MspRuntime.tick()
 
   -- A disarm that tick has just read is held here for performBackgroundWork, ahead of the event runner:
-  -- that one decodes the telemetry and starts the disarm's tasks in this same pass, and the link can go
+  -- that one decodes the telemetry and closes the flight in this same pass, and the link can go
   -- while it does. EdgeTX then calls every sensor old, and the disarm just read could not be proved.
   if self.state.armed == true and type(MspRuntime.getState) == "function"
       and MspRuntime.getState().lastArmed == false then

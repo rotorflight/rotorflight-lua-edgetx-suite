@@ -75,6 +75,8 @@ local state = {
   lastArmed = nil,
   -- Which arm/disarm category still has work, if either does. See driveEdgeRunner below.
   edgeRunner = nil,
+  -- The edge is taken in, but its runner has not been started yet: a disarm's waits for the next call.
+  edgeStarts = false,
   -- This wakeup made the first call of a task marked `ownPass` (Events.passTaken).
   passTaken = false,
   -- The link went down while the craft was armed, and the flight was kept rather than dropped.
@@ -130,6 +132,23 @@ local wakeupArgs = { context = nil }
 local function driveEdgeRunner(category, context)
   local runner = ensureEventRunner(category)
   if not runner then return false end
+
+  if state.edgeStarts then
+    if type(runner.resetAllTasks) == "function" then
+      -- Reset on BOTH edges, because neither is a one-off. The runner marks a task complete
+      -- when it reports itself finished and never looks at it again; without this the first
+      -- arm of a session would be the only one an onarm task ever saw. A task that does not
+      -- report itself finished fares no better: it is re-queued on a timeout it can only meet
+      -- by being called twice inside 25 s, and the runner gives up on it after three rounds.
+      -- Made again at once where it was stopped: the instruction limit raises once in a widget call.
+      local ok, err = pcall(runner.resetAllTasks)
+      if not ok then ok, err = pcall(runner.resetAllTasks) end
+      if not ok and Log and type(Log.emit) == "function" then
+        pcall(Log.emit, "rfsuite.events", category .. ".resetAllTasks error: " .. tostring(err), "error")
+      end
+    end
+    state.edgeStarts = false
+  end
 
   if type(runner.wakeup) == "function" then
     wakeupArgs.context = context
@@ -746,6 +765,7 @@ function Events.resetOtherBoard(marker)
     session.flightlog = nil
     if type(session.tuneCapture) == "table" then dropOwedClear(session.tuneCapture, "different flight controller") end
     state.lastArmed = false
+    state.edgeStarts = false
     state.edgeRunner = nil
     state.armingFlagsOnly = false
     state.armedSourceSeen = false
@@ -1059,34 +1079,41 @@ function Events.wakeup(carry)
     -- Not while a flight kept across a link loss is still being settled: `armed` may be the
     -- reading from before the loss, and an edge taken off it would open or close a flight that
     -- nothing has seen.
+    local edgeNow = false
     if state.linkStableUp and state.flightPendingSince == nil then
       if state.lastArmed == nil then
         state.lastArmed = armed
       end
       if armed ~= state.lastArmed then
+        -- `lastArmed` last: a call stopped ahead of it sees the edge again.
+        state.edgeStarts = true
+        state.edgeRunner = armed and "onarm" or "ondisarm"
         state.lastArmed = armed
-        local category = armed and "onarm" or "ondisarm"
+        edgeNow = true
         if _G.rfsuite.logSteps and Log and type(Log.emit) == "function" then
-          pcall(Log.emit, "rfsuite.events", "armed edge: running " .. category .. " tasks", "debug")
+          pcall(Log.emit, "rfsuite.events", "armed edge: running " .. state.edgeRunner .. " tasks"
+            .. (armed and "" or " from the next call on"), "debug")
         end
-        local runner = ensureEventRunner(category)
-        if runner and type(runner.resetAllTasks) == "function" then
-          -- Reset on BOTH edges, because neither is a one-off. The runner marks a task complete
-          -- when it reports itself finished and never looks at it again; without this the first
-          -- arm of a session would be the only one an onarm task ever saw. A task that does not
-          -- report itself finished fares no better: it is re-queued on a timeout it can only meet
-          -- by being called twice inside 25 s, and the runner gives up on it after three rounds.
-          local ok, err = pcall(runner.resetAllTasks)
-          if not ok and Log and type(Log.emit) == "function" then
-            pcall(Log.emit, "rfsuite.events", category .. ".resetAllTasks error: " .. tostring(err), "error")
-          end
-        end
-        state.edgeRunner = category
+      end
+    end
+
+    -- A disarm closes the flight's record in its own call and starts its tasks in the next one. Where
+    -- calls come half a second or more apart, the dashboard's telemetry read and its announcements are in
+    -- this call too, and the tasks' code loaded beside them brought it to the instruction limit. The flight
+    -- log is written as early as before: it is the first of the tasks, and the record is closed already.
+    -- Asked once more as the tasks start, for a call that was stopped: a closed record stays as it is.
+    if state.edgeStarts and state.edgeRunner == "ondisarm" and context == "widget" then
+      -- A record whose first load failed here can have been opened by the arming's task since.
+      FlightRecord = FlightRecord or loadModule("tasks/events/telemetry/flight_record.lua") or false
+      local ok, err = true, nil
+      if FlightRecord and type(FlightRecord.close) == "function" then ok, err = pcall(FlightRecord.close) end
+      if not ok and Log and type(Log.emit) == "function" then
+        pcall(Log.emit, "rfsuite.events", "flight_record.close error: " .. tostring(err), "error")
       end
     end
 
     -- Driven until it says it has nothing left, not once at the edge -- see driveEdgeRunner.
-    if state.edgeRunner then
+    if state.edgeRunner and not (edgeNow and state.edgeRunner == "ondisarm") then
       if not driveEdgeRunner(state.edgeRunner, context) then
         state.edgeRunner = nil
       end
@@ -1094,7 +1121,7 @@ function Events.wakeup(carry)
 
     -- The flight record, last: on the arm edge the runner above has just opened it in this same
     -- wakeup, so the first sample belongs to the new flight and not to the one before it; on the
-    -- disarm edge it has just been closed, and `armed` is already false, so nothing is sampled
+    -- disarm edge it has been closed above, and `armed` is already false, so nothing is sampled
     -- into a record that has been put away.
     --
     -- Widget context only. The record belongs to the widget that runs this work; the tool has a

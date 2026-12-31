@@ -224,9 +224,9 @@ goes while the id is still owed leaves the summary standing, as after any flight
 is a new session.
 
 **The postflight module waits for the disarm's event tasks, up to three seconds.** The disarm
-starts the `ondisarm` tasks (`tasks/events/ondisarm/manifest.lua`: the flight record, the flight
-log entry, the flight statistics, the dataflash summary and the tune history, which only
-schedules its own reads for later). While that runner still has tasks, the widget keeps the
+closes the flight record and, one call later, starts the `ondisarm` tasks
+(`tasks/events/ondisarm/manifest.lua`: the flight log entry, the flight statistics, the dataflash
+summary and the tune history, which only schedules its own reads for later). While that runner still has tasks, the widget keeps the
 inflight screen and holds the reload of the postflight module, until three seconds after the hold
 began, whether or not the tasks have finished by then. The tasks run in the widget's own calls,
 one logic tick after another, and the phase change follows the telemetry read cadence, so

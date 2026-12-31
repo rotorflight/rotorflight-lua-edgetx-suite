@@ -9,8 +9,9 @@
 --
 -- Arm edge. One definition, the event runtime's: the armed state the onarm and ondisarm chains
 -- already fire on (tasks/msp/runtime.lua, the ARM sensor). The record opens on that arm edge and
--- closes on that disarm edge, as the first task of either manifest, so anything reading the
--- record at the disarm edge -- the flight log among them -- sees the finished flight in `last`.
+-- closes on that disarm edge, in the edge's own wakeup: opened by the first task of the onarm
+-- manifest, closed by the event runtime itself. So anything reading the record behind the disarm
+-- edge -- the flight log among them -- sees the finished flight in `last`.
 --
 -- The published schema, and this is the whole of it:
 --
@@ -829,25 +830,26 @@ function Record.open()
 end
 
 --- Close a record: the flight that just ended becomes `last`, and a fresh one takes its place.
---- The disarm edge of the event runtime, through the ondisarm manifest, first in the list, so a
---- task behind it reads the finished flight rather than a record still open.
+--- The disarm edge of the event runtime (tasks/events/runtime.lua), in the call that sees it, so the
+--- tasks that follow read the finished flight rather than a record still open.
 ---
---- Only an open record is closed. Where the link is held to be down while the disarm's tasks are still
---- running, the event runtime starts them again from the first, and a second close would put the empty
---- record in place of the flight.
+--- Only an open record is closed. The event runtime asks a second time as the disarm's tasks start, for
+--- a call that was stopped, and a second close would put the empty record in place of the flight. So the
+--- record counts as open until `last` holds the whole flight, and nothing of the flight is cleared before
+--- that: a close stopped anywhere in between is made again from the start.
 function Record.close()
   local flight = ensureFlight()
   if flight.armed ~= true then return end
   flight.last = flight.current
   flight.lastSeconds = flight.seconds
   flight.lastCells = values.packCells
+  flight.armed = false
   if flight.seconds >= 1 then
     closedFlights = closedFlights + 1
   end
   closedSeconds = closedSeconds + flight.seconds
   flight.current = {}
   flight.seconds = 0
-  flight.armed = false
   values.fuelSeen = false
   resetPowered()
   resetSagDetector()
