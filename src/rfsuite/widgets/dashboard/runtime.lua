@@ -2562,7 +2562,9 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   -- A change already found and waiting for its reload is not looked for again: the reload stats
   -- the files once when it runs (below) and adopts that stamp, so a stat and a log line every
   -- second of a deferral would only find the same difference again.
-  if not force and not self._reloadPending and (now - (self._lastPrefsStatAt or 0)) >= PREFS_STAT_INTERVAL then
+  -- Nor in the call that takes in the first theme's file, which was carried to it and has no room to spare: the next one looks.
+  if not force and not self._reloadPending and (now - (self._lastPrefsStatAt or 0)) >= PREFS_STAT_INTERVAL
+      and not (self._startLoad == true and self._themeReloadPending == true) then
     self._lastPrefsStatAt = now
     -- The per-model file's path lives on the session rather than on `self` -- the same
     -- shape this file already uses to reach `modelPreferences` twice further down.
@@ -4513,25 +4515,16 @@ local function themeGlobalName(folder, file)
 end
 
 local function releaseUnusedThemes(self)
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-  local sessionPrefs = type(session) == "table" and session.modelPreferences or nil
-  local used = { [DEFAULT_THEME_FOLDER] = true }
-  for w in pairs(liveWidgetRegistry() or { [self] = true }) do
-    local dashboard = (w.preferences and w.preferences.dashboard) or EMPTY_DASHBOARD
-    local modelPrefs = w.modelPreferences or sessionPrefs
-    if w.themePath then used[themeFolderKey(w.themePath)] = true end
-    for i = 1, #THEME_SLOTS do
-      used[themeFolderKey(resolveThemePathForState(dashboard, modelPrefs, THEME_SLOTS[i], w.dashboardLib))] = true
-    end
-  end
-  -- The slots above moved the resolver's one-entry memo; put back the answer this widget's next
-  -- pass asks for.
-  resolveThemePathForState((self.preferences and self.preferences.dashboard) or EMPTY_DASHBOARD,
-    self.modelPreferences or sessionPrefs, self.flightMode, self.dashboardLib)
-
   local modules = type(_G) == "table" and _G.rfsuite and _G.rfsuite.modules or nil
   if type(modules) ~= "table" then return end
-  local count = 0
+  local widgets = liveWidgetRegistry() or { [self] = true }
+  local used = { [DEFAULT_THEME_FOLDER] = true }
+  for w in pairs(widgets) do
+    if w.themePath then used[themeFolderKey(w.themePath)] = true end
+  end
+  -- The modules of a theme that no widget shows, each with its folder. Mostly there are none, and what the widgets' other
+  -- phases would load is then not asked: at the start that would be in the call that loads the first theme.
+  local spare = nil
   for path in pairs(modules) do
     local base = nil
     if string.sub(path, 1, #SYSTEM_THEME_BASE) == SYSTEM_THEME_BASE then
@@ -4541,15 +4534,38 @@ local function releaseUnusedThemes(self)
     end
     local slash = base and string.find(path, "/", #base + 1, true)
     if slash and not used[string.sub(path, 1, slash)] then
+      spare = spare or {}
+      spare[path] = string.sub(path, 1, slash)
+    end
+  end
+  if spare == nil then return end
+
+  local session = _G.rfsuite.session
+  local sessionPrefs = type(session) == "table" and session.modelPreferences or nil
+  for w in pairs(widgets) do
+    local dashboard = (w.preferences and w.preferences.dashboard) or EMPTY_DASHBOARD
+    local modelPrefs = w.modelPreferences or sessionPrefs
+    for i = 1, #THEME_SLOTS do
+      used[themeFolderKey(resolveThemePathForState(dashboard, modelPrefs, THEME_SLOTS[i], w.dashboardLib))] = true
+    end
+  end
+  -- The slots above moved the resolver's one-entry memo; put back the answer this widget's next
+  -- pass asks for.
+  resolveThemePathForState((self.preferences and self.preferences.dashboard) or EMPTY_DASHBOARD,
+    self.modelPreferences or sessionPrefs, self.flightMode, self.dashboardLib)
+
+  local count = 0
+  for path, folder in pairs(spare) do
+    if not used[folder] then
       local module = modules[path]
       modules[path] = nil
       -- Only the global that holds this very module: the name is derived from the path, and two
       -- folders can derive the same one (`@aerc` and `@aerc-n` both give `Aerc`); a global that holds
       -- another table is not this entry's to drop.
-      local global = themeGlobalName(string.sub(path, #base + 1, slash - 1), string.sub(path, slash + 1))
+      local global = themeGlobalName(string.match(folder, "([^/]+)/$"), string.sub(path, #folder + 1))
       if global and _G[global] == module then _G[global] = nil end
       -- The entry under the folder itself is what the theme was handed (theme_api.lua), no module.
-      if slash < #path then count = count + 1 end
+      if #folder < #path then count = count + 1 end
     end
   end
   if count > 0 then

@@ -469,7 +469,7 @@ if selfTest then
     { "settings", "a phase page without the argument", "app/pages/settings/dashboard/fields_form.lua",
       'pcall(chunk, ThemeApi.of(folder))', "pcall(chunk)" },
     { "module", "a suite made for every holder", API, "    modules[folder] = suite\n", "" },
-    { "dashboard", "the suite itself kept", RUNTIME, "      modules[path] = nil\n      -- Only the global", "      if slash < #path then modules[path] = nil end\n      -- Only the global" },
+    { "dashboard", "the suite itself kept", RUNTIME, "      modules[path] = nil\n      -- Only the global", "      if #folder < #path then modules[path] = nil end\n      -- Only the global" },
     { "settings", "the folder of the settings file taken for the theme's", API, 'string.sub(path, 1, (string.find(path, "/", #base + 1, true)))', 'string.match(path, "^(.*/)")' },
     { "dashboard", "a loaded file kept where no release finds it", API, "    modules[path] = module\n", '    modules[path] = module\n    modules["/kept" .. path] = module\n' },
     { "choice", "scheme and units kept although a unit has changed", API, "kept[2] == temperature and ", "" },
