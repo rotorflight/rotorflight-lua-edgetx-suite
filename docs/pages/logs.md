@@ -55,16 +55,23 @@ opened, so after several other pages, or after leaving the tool, the page search
 A file whose name carries a date and a time, as EdgeTX names its logs
 (`<model>-YYYY-MM-DD-HHMMSS.csv`), is listed without being opened. Any other `.csv` file is
 opened, and is listed only if its first line begins with the `Date,Time` header EdgeTX writes;
-a spreadsheet or another program's CSV file in the same folder is left out.
+a spreadsheet or another program's CSV file in the same folder is left out. A file named by its
+date alone, as EdgeTX writes them with one log per day, shows the time of its first row.
 
 ## The summary
 
 While *View* reads the log, a bar shows how much of the file has been read so far. The plot's
 own loading notice shows the same.
 
+The summary is of one flight. A file can hold several: with one log per day EdgeTX adds every
+flight of the day to the same file. A pause of more than 30 seconds between two rows, or a clock set
+back, starts the next flight. Where there is more than one, *Flight* above the figures chooses which
+one is shown, starting with the newest. The graph opens on the same flight, and Back from it returns
+to the summary of the flight the graph showed last.
+
 | Row | What it shows |
 | --- | --- |
-| Flight Time | The time from the first to the last row of the log, and the number of rows. |
+| Flight Time | The time from the first to the last row of the flight, and the number of rows. |
 | Voltage | The battery voltage at the start, the lowest with the sag from the start, and at the end. |
 | Current | The peak and average current, and the consumption: the last capacity reading, or the average current over the flight time where the log has no capacity reading. |
 | Headspeed | The highest headspeed, and the lowest above 1000 rpm, both only while the motor is driving the head (armed, and throttle at 25 % or more or current at 1.5 A or more). |
@@ -75,6 +82,20 @@ Each figure is read from the column whose header names it -- `Vbat(V)`, `Curr(A)
 throttle stick channel, not the throttle the flight controller reports, and is not used. **A figure whose column the log does not have is
 shown as `--`.** That is what a log from a model without Rotorflight telemetry usually shows for
 most rows: its first columns are link statistics, and none of them is taken for a flight value.
+
+EdgeTX writes the names of the sensors once, into the first line of a new file. A sensor that is
+found, deleted or switched after that changes the rows from then on, but not the names: in the next
+flight of the same day's file, or in the middle of a flight when the radio finds a sensor only after
+logging has begun. EdgeTX usually puts a new sensor behind the others. The sensors named in the
+first line then stay where they were and are read to the end; only the sticks, switches and channels
+behind them have moved. The page tells this from the form of the values (whole number, one decimal,
+two decimals, text), compared with the file's first row, and asks it anew for each flight. Where a value has moved, or could have, and
+where a row has fewer values than the first line has names, the row counts for the flight time and
+the number of rows, and its values are left out of the summary or of the graph. A graph with a stick,
+switch or channel among its curves leaves such rows out for all of them. Both then say how many
+rows of the flight were left out, from two on: a single one is usually the last row, cut off when
+the radio was switched off. With none of a flight's rows left, its figures are `--`. One sensor
+exchanged for another cannot be told from the file, also where others were added.
 
 A log without an `ARM` column gives the headspeed rows nothing to tell armed from disarmed by, so
 they then rest on throttle and current alone.
@@ -117,18 +138,22 @@ The plot's buttons:
 | `<<` `>>` | Page a zoomed plot by about half a window. |
 | *Sensors* | Back to the curve choice. |
 
+A zoom, *Full* or page step that has nowhere to go leaves the plot as it is: `-` and *Full* on the
+whole flight, a page step past either end of it, `+` on the closest zoom (two seconds) where the
+window cannot come closer to the cursor, and any of them while the plot is still being read.
+
 A curve's value at the cursor is the highest reading the plot holds at that place, which covers
 about one cursor step of the flight; `-` where the curve has no reading there.
 
 Changing the curves while a plot is still being read is safe. If the tool reaches its
-instruction limit in the middle of a change, the plot stays empty instead of the page failing
-on every pass. Choose the curves again and press *Show* to draw it.
+instruction limit in the middle of a change, no curve is drawn instead of the page failing on
+every pass. Choose the curves again and press *Show* to draw them.
 
 The graph needs the `Date` and `Time` columns and at least one row whose time it can read, written
 the way EdgeTX writes it (`HH:MM:SS.mmm`). A file that lacks either says so instead of offering
 columns: *Not an EdgeTX telemetry log* without the two columns, *No row carries a time the graph
 can read* where no row's time has that form. The summary also reads a time without the
-milliseconds, so such a file can have a summary and still no graph. A log without any data rows
+milliseconds, so such a file can have a summary and still no graph; it is then summarised as a whole. A log without any data rows
 has no summary, and the summary offers no *Graph* button. The list's *Graph* opens every listed
 log; one without a row the graph can read then says *The log file carries no data rows*.
 

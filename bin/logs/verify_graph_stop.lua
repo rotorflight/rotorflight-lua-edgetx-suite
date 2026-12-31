@@ -43,7 +43,7 @@ local function makeFixture()
   csvpath = os.tmpname()
   fixture = assert(rio.open(csvpath, "wb"))
   assert(fixture:write("Date,Time,Vbat(V),Curr(A),Hspd(rpm),EscT(C),1RSS(dB),2RSS(dB),RQly(%)\n"))
-  -- Ten samples per second, one session, and more than ten 80-line extraction
+  -- Ten samples per second, one session, and more than ten 66-line extraction
   -- ticks. Every selected column varies, so an empty placeholder cannot pass.
   for i = 0, rows - 1 do
     assert(fixture:write(string.format(

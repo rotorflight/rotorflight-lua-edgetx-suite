@@ -1,0 +1,1 @@
+- **A log with several flights is summarised flight by flight and listed with its time, and values that moved to other columns are left out (`app/pages/logs`)** (#607, #469)

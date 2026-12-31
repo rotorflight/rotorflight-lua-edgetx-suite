@@ -37,7 +37,7 @@ local SCAN_LINES_TICK     = 100    -- scan-pass lines per tick
 -- wants, plus its guards -- so the cap is set to put roughly the same work into a tick as
 -- the index pass already does, rather than to a round number.
 local STATS_LINES_TICK    = 30
-local EXTRACT_LINES_TICK  = 80     -- extract-pass lines per tick
+local EXTRACT_LINES_TICK  = 66     -- extract-pass lines per tick
 local IDX_EVERY           = 256    -- sparse index: one entry every N data lines
 local SESSION_GAP_CS      = 3000   -- a forward jump over 30 s starts a new session
 local MAX_LINE_LEN        = 1024   -- guard: a longer line is not a telemetry row
@@ -46,6 +46,7 @@ local MIN_SPAN_CS         = 200    -- closest zoom: a 2 s window
 local PX_PER_BUCKET       = 4      -- horizontal resolution of the min/max envelope
 local BASE_MULT           = 4      -- session copy is this much finer than the display
 local CACHE_MAX           = 4      -- session copy plus three zoom windows
+local ROW_PAT_COLS        = 64     -- columns one pattern of the row check covers (see restPatterns)
 local N_GRID              = 6      -- vertical grid lines at round time steps
 local HUGE                = math.huge
 local EMPTY_PTS           = { { 0, 0 }, { 0, 0 } }  -- a line object needs two points
@@ -118,11 +119,11 @@ local function resetState()
   S.hparseCol = 1
 
   S.index = {}
+  S.indexed = false                        -- the index pass has read the file to its end
   S.sessions = {}
   S.sessionIndex = 1
   S.curDate = nil
   S.day = 0
-  S.prevT = 0
   S.nline = 0
   S.extEndOff = HUGE
   S.progEnd = 0
@@ -136,6 +137,13 @@ local function resetState()
   S.statCol = nil
   S.statPat = nil
   S.statOrder = nil
+  -- Row layouts, see layoutOf: the header's own and the one of the last row, for the summary and
+  -- for the plot. S.firstRow is the first row that has the header's columns.
+  S.statNorm, S.statLay, S.plotNorm, S.plotLay = nil, nil, nil, nil
+  S.statLast = 0
+  S.firstRow = nil                          -- false where the first row does not have them
+  S.firstShapes = nil
+  S.sensorEnd = nil                         -- the last column of a sensor, see layoutOf
   S.isTelemetry = true
 
   S.curves = {}
@@ -163,6 +171,7 @@ local function resetState()
   -- True once the points of the curves held were finished for the window shown by ticks none
   -- of which was stopped; any new extraction clears it first. See G.applyColumns and G.tick.
   S.plotted = false
+  S.scene = (S.scene or 0) + 1              -- never the number of a file before
   S.tickOpen = false
   S.interrupted = false
 end
@@ -355,6 +364,20 @@ end
 -- The column aliases, the value guards and the ARM-gated RPM branch below are otherwise the
 -- summary's own rules, down to the last-match-wins resolution.
 
+-- One flight's figures. A file can hold several flights (EdgeTX's one-log-per-day option appends
+-- them all to one file), so each session of the index pass has a table of its own.
+local function newStats()
+  return {
+    startTimeSec = nil, endTimeSec = nil,
+    vStart = nil, vMin = nil, vMax = nil, vEnd = nil,
+    cPeak = 0, cSum = 0, cSamples = 0,
+    lastCapa = nil,
+    rMax = 0, rMinFlight = nil,
+    tStart = nil, tMax = nil,
+    thrMax = 0, totalSamples = 0, leftOut = 0
+  }
+end
+
 local STAT_KEYS = { "date", "time", "vbat", "curr", "capa", "hspd", "esct", "thr", "arm" }
 
 local function statKeyFor(trimmed)
@@ -392,7 +415,8 @@ end
 -- 111 columns costs what its wanted ones cost rather than what all of them cost.
 local function prepareStats()
   local col = {}
-  for c = 1, #S.columns do
+  -- Among the sensors, where their end is known: a pilot can name a switch like a sensor (ARM).
+  for c = 1, S.sensorEnd or #S.columns do
     local entry = S.columns[c]
     if entry then
       local label = entry.name
@@ -430,6 +454,7 @@ local function prepareStats()
     end
   end
   S.statPat = "^" .. table.concat(parts)
+  S.statLast = maxCol
   S.statOrder = order
 
   -- Where each statistic sits among the captures.
@@ -441,15 +466,106 @@ local function prepareStats()
     if col[k] then S.statAt[k] = at[col[k]] end
   end
 
-  S.stats = {
-    startTimeSec = nil, endTimeSec = nil,
-    vStart = nil, vMin = nil, vMax = nil, vEnd = nil,
-    cPeak = 0, cSum = 0, cSamples = 0,
-    lastCapa = nil,
-    rMax = 0, rMinFlight = nil,
-    tStart = nil, tMax = nil,
-    thrMax = 0, totalSamples = 0
-  }
+  -- The rows before the first session, and every row of a file whose times start none.
+  S.stats = newStats()
+end
+
+-- EdgeTX writes the header only into an empty file and one field per logged sensor into each row,
+-- so a sensor found, deleted or switched after the header was written changes the number of fields
+-- from then on. It puts a new sensor into the first free place of the model's list, most often
+-- behind all others: the sensors of the header then stay where they were, and only the sticks,
+-- switches and channels behind them move. Where the place was in the middle, or a sensor went, the
+-- fields behind it stand under other names.
+--
+-- restPatterns(after, n) matches the rest of a row of exactly `n` columns from behind column
+-- `after`: several patterns, each handing its end to the next, because a pattern takes one level of
+-- the C stack per column. The end of the row is the line feed, or the end of the text where the last
+-- row has none; a carriage return before it belongs to the last column, as in the captures.
+local ROW_END = "%f[\n\0]()"
+local function restPatterns(after, n)
+  local pats = {}
+  if after >= n then return { "^" .. ROW_END } end
+  for from = after + 1, n, ROW_PAT_COLS do
+    local to = math.min(n, from + ROW_PAT_COLS - 1)
+    pats[#pats + 1] = (from == 1 and "^[^,\n]*" or "^,[^,\n]*") .. string.rep(",[^,\n]*", to - from)
+      .. (to == n and ROW_END or "()")
+  end
+  return pats
+end
+
+-- Whether the row goes on from byte `s` with exactly the columns these patterns describe.
+local function restMatches(str, s, pats)
+  for i = 1, #pats do
+    s = string.match(str, pats[i], s)
+    if s == nil then return false end
+  end
+  return true
+end
+
+-- The shape of a row: what EdgeTX writes for a sensor differs in its digits and never in its
+-- decimals, which are the sensor's precision. A text is one shape, and a GPS position is empty
+-- without a fix.
+local function shape(row)
+  row = string.gsub(row, '"[^"]*"', "t")
+  row = string.gsub(row, "%-?%d+%.%d+ %-?%d+%.%d+", "")
+  row = string.gsub(row, "0x%x+", "x")
+  row = string.gsub(row, "[ \r]", "")
+  row = string.gsub(row, "%.%d%d%f[%D]", "b")
+  row = string.gsub(row, "%.%d%f[%D]", "a")
+  return (string.gsub(row, "%-?%d+", "0"))
+end
+
+-- Where each column of a text of shapes starts, and one more behind the last.
+local function columnStarts(shapes)
+  local at = { 1 }
+  for p in string.gmatch(shapes, ",()") do at[#at + 1] = p end
+  at[#at + 1] = #shapes + 2
+  return at
+end
+
+-- Whether every sensor of the header stands in its column in a row of `extra` more columns, so that
+-- the columns up to `last` can be read. The first row tells the shape each column has. For it speak
+-- the sensor columns of the row, which then all have the first row's shapes. Against it speaks any
+-- place further back where the columns from `last` on are found once more: they could have moved
+-- there, by a sensor put in at or before `last`. The answer is no as well where those columns are all
+-- of one shape, since several changes at once can then look like none, and for a column behind the
+-- sensors, which has moved for certain. What is left are sensors deleted and found again whose
+-- shapes happen to follow each other in the same order.
+local function sensorsStand(row, extra, last)
+  local first, stop = S.firstRow, S.sensorEnd
+  if not first or not stop or last > stop then return false end
+  local model = S.firstShapes
+  if model == nil then
+    local a = shape(first)
+    model = { text = a, at = columnStarts(a) }
+    S.firstShapes = model
+  end
+  local a, at = model.text, model.at
+  local want = string.sub(a, at[last], at[stop + 1] - 2)
+  local one = string.sub(a, at[last], at[last + 1] - 2)
+  if string.rep(one, stop - last + 1, ",") == want then return false end
+  local b = shape(row)
+  local bt = columnStarts(b)
+  if #bt ~= #at + extra then return false end                -- a text with a comma in it
+  if string.sub(a, 1, at[stop + 1] - 2) ~= string.sub(b, 1, bt[stop + 1] - 2) then return false end
+  for d = 1, extra do
+    if string.sub(b, bt[last + d], bt[stop + 1 + d] - 2) == want then return false end
+  end
+  return true
+end
+
+-- What to do with rows of this one's number of columns: { pats, ok }. The patterns go on behind
+-- column `after`, which ends at byte `rest` of the row; `ok` says whether the columns up to `last`,
+-- all that is read of the row, can be read. A row of the header's number can: a sensor exchanged for
+-- another does not show. A shorter one lost a sensor, or its end, and is left out. The answer is
+-- kept for the rows after it, and forgotten where a flight or a read starts (NO_LAYOUT).
+local NO_LAYOUT = { pats = { "^[^%s%S]" }, ok = false }     -- matches no row
+local function layoutOf(str, s, rest, after, last, normal)
+  if restMatches(str, rest, normal.pats) then return normal end
+  local row = string.sub(str, s, (string.find(str, "\n", s, true) or #str + 1) - 1)
+  local _, commas = string.gsub(row, ",", "")
+  local extra = commas + 1 - #S.columns
+  return { pats = restPatterns(after, commas + 1), ok = extra > 0 and sensorsStand(row, extra, last) }
 end
 
 -- The summary's time parse: seconds with a fractional part, and deliberately NOT the
@@ -468,40 +584,29 @@ local function parseTimeSec(tStr)
   return nil
 end
 
--- A row the one-call pattern could not take, because it has fewer columns than the header
--- promised -- a truncated last line, most often. Split it the way the summary always did,
--- so such a row still contributes exactly what it used to.
-local function statFieldsBySplit(line)
-  local cols = {}
-  for item in string.gmatch(line .. ",", "([^,]*),") do
-    cols[#cols + 1] = item
-  end
-  local out = {}
-  local col = S.statCol
-  for i = 1, #STAT_KEYS do
-    local k = STAT_KEYS[i]
-    if col[k] then out[k] = cols[col[k]] end
-  end
-  return out
-end
-
 -- The captures of one row, in column order. One table for the whole walk rather than one per
 -- row: its nine array slots are overwritten in place, which allocates nothing.
 local CAPS = { false, false, false, false, false, false, false, false, false }
 
-local function statsLine(str, s, e)
-  local st = S.stats
+-- `ts` is the row's second field, the time in a telemetry log. A row whose columns moved (layoutOf)
+-- counts as a row and by its time, which stand before every sensor; its values are left out, since
+-- nothing says which sensor each one is.
+local function statsLine(st, str, s, ts)
   st.totalSamples = st.totalSamples + 1
 
   local time, vbat, curr, capa, hspd, esct, thr, arm
-  local caps = CAPS
-  caps[1], caps[2], caps[3], caps[4], caps[5], caps[6], caps[7], caps[8], caps[9] =
-    string.match(str, S.statPat, s)
-  if caps[1] == nil then
-    local f = statFieldsBySplit(string.sub(str, s, e))
-    time, vbat, curr, capa = f.time, f.vbat, f.curr, f.capa
-    hspd, esct, thr, arm = f.hspd, f.esct, f.thr, f.arm
+  local lay = S.statLay
+  if not restMatches(str, s, lay.pats) then
+    lay = layoutOf(str, s, s, 0, S.statLast, S.statNorm)
+    S.statLay = lay
+  end
+  if not lay.ok then
+    st.leftOut = st.leftOut + 1
+    if S.isTelemetry then time = ts end
   else
+    local caps = CAPS
+    caps[1], caps[2], caps[3], caps[4], caps[5], caps[6], caps[7], caps[8], caps[9] =
+      string.match(str, S.statPat, s)
     -- A statistic the header does not name has no slot, and caps[nil] reads nil.
     local at = S.statAt
     time, vbat, curr, capa = caps[at.time], caps[at.vbat], caps[at.curr], caps[at.capa]
@@ -586,7 +691,9 @@ end
 
 local function scanLine(str, first, last, off)
   local date, ts = string.match(str, "^([^,\n]*),([^,\n]*)", first)
-  local tcs = date and parseTimeCs(ts)
+  -- Without a date and a time in front there is nothing to tell flights apart by: such a file is
+  -- summarised as a whole.
+  local tcs = date and S.isTelemetry and parseTimeCs(ts) or nil
   -- The day moves before the summary reads the row, so a row after midnight counts its time
   -- on the new day there too.
   if tcs ~= nil then
@@ -597,21 +704,32 @@ local function scanLine(str, first, last, off)
     end
     S.day = dd.day
   end
-  if S.stats then statsLine(str, first, last) end
-  if tcs == nil then return end             -- a header or a malformed row
-  local t = S.day * DAY_CS + tcs
   local sessions = S.sessions
   local s = sessions[#sessions]
+  if tcs == nil then                        -- a header or a malformed row
+    if S.stats then statsLine(s and s.stats or S.stats, str, first, ts) end
+    return
+  end
+  if S.firstRow == nil then
+    S.firstRow = restMatches(str, first, S.statNorm.pats) and string.sub(str, first, last) or false
+  end
+  local t = S.day * DAY_CS + tcs
   local index = S.index
   S.nline = S.nline + 1
-  if s == nil or t < S.prevT or (t - S.prevT) > SESSION_GAP_CS then
+  -- Against the flight's own last row, which its record carries from the start: a call stopped after
+  -- the record is in place leaves nothing behind that would make the next row a flight as well.
+  if s == nil or t < s.t1 or (t - s.t1) > SESSION_GAP_CS then
     -- Every session starts with an index entry of its own and keeps the range of entries
     -- inside it, so a clock set back between two sessions cannot send a seek into the other.
     -- The session before ends where this one starts in the file, which is where an extraction
     -- of it stops (extractLine): a row that the session's columns do not match still ends it.
     if s ~= nil then s.endOff = off end
     index[#index + 1] = { off = off, t = t, day = S.day, date = date }
-    s = { t0 = t, t1 = t, lines = 0, idx0 = #index, idx1 = #index }
+    -- The first session takes over what the rows before it counted.
+    local st = S.stats
+    if st and s ~= nil then st = newStats() end
+    S.statLay = NO_LAYOUT
+    s = { t0 = t, t1 = t, lines = 0, idx0 = #index, idx1 = #index, stats = st }
     sessions[#sessions + 1] = s
   elseif S.nline % IDX_EVERY == 1 then
     index[#index + 1] = { off = off, t = t, day = S.day, date = date }
@@ -619,7 +737,7 @@ local function scanLine(str, first, last, off)
   end
   s.t1 = t
   s.lines = s.lines + 1
-  S.prevT = t
+  if s.stats then statsLine(s.stats, str, first, ts) end
 end
 
 -- Last sparse-index entry at or before t, among the entries of the session shown; within a
@@ -668,10 +786,10 @@ end
 -- One precompiled pattern pulls Date, Time and the wanted columns out of a line
 -- in a single call. Columns that are not wanted are skipped without a capture,
 -- which is what keeps a curve on column 90 as cheap as one on column 4.
-local function prepareWanted()
+local function prepareWanted(curves)
   local cols, keys = {}, {}
-  for k = 1, #S.curves do
-    cols[#cols + 1] = S.curves[k].col
+  for k = 1, #curves do
+    cols[#cols + 1] = curves[k].col
     keys[#keys + 1] = k
   end
   for i = 2, #cols do                       -- insertion sort, at most four entries
@@ -694,7 +812,13 @@ local function prepareWanted()
       parts[#parts + 1] = ",[^,\n]*"
     end
   end
+  -- Always four values and then where the pattern ended: a capture no curve wants is a position,
+  -- and extractLine goes by the number of wanted columns.
+  parts[#parts + 1] = string.rep("()", 5 - #cols)
   S.xpat = table.concat(parts)
+  S.plotAfter = math.max(2, cols[#cols] or 2)
+  S.plotNorm = { pats = restPatterns(S.plotAfter, #S.columns), ok = true }
+  S.plotLay = NO_LAYOUT
 end
 
 local function accumulate(wi, bi, s)
@@ -708,8 +832,11 @@ end
 
 local function extractLine(str, s, _, off)
   if off >= S.extEndOff then return false end   -- the next session: the pass is done
-  local date, ts, s1, s2, s3, s4 = string.match(str, S.xpat, s)
-  if date == nil then return end
+  local date, ts, s1, s2, s3, s4, rest = string.match(str, S.xpat, s)
+  if date == nil then                       -- the row ends before the last column wanted
+    date, ts = string.match(str, "^([^,\n]*),([^,\n]*)", s)
+    if date == nil then return end
+  end
   local tcs = parseTimeCs(ts)
   if tcs == nil then return end
   if date ~= S.curDate then
@@ -734,10 +861,30 @@ local function extractLine(str, s, _, off)
     if S.extShift then return false end     -- past the buckets a pan reads: the pass is done
     bi = S.extHiB
   end
-  if s1 ~= nil then accumulate(1, bi, s1) end
-  if s2 ~= nil then accumulate(2, bi, s2) end
-  if s3 ~= nil then accumulate(3, bi, s3) end
-  if s4 ~= nil then accumulate(4, bi, s4) end
+  S.extRows = S.extRows + 1
+  if rest == nil then
+    S.extLeft = S.extLeft + 1
+    return
+  end
+  -- restMatches for the layout of the row before, written out: this runs for every row of the window.
+  local lay = S.plotLay
+  local pats, at = lay.pats, rest
+  for i = 1, #pats do
+    if at then at = string.match(str, pats[i], at) end
+  end
+  if not at then
+    lay = layoutOf(str, s, rest, S.plotAfter, S.plotAfter, S.plotNorm)
+    S.plotLay = lay
+  end
+  if not lay.ok then
+    S.extLeft = S.extLeft + 1
+    return
+  end
+  local n = #S.wantCols
+  accumulate(1, bi, s1)
+  if n > 1 then accumulate(2, bi, s2) end
+  if n > 2 then accumulate(3, bi, s3) end
+  if n > 3 then accumulate(4, bi, s4) end
 end
 
 -- Bucket i of an entry covers the times whose index (t - o) * (nb - 1) / span floors to
@@ -820,6 +967,7 @@ local function beginExtract(t0, t1)
   if s == nil or S.nbuckets < 2 then return end
   S.phase = nil
   S.plotted = false
+  S.scene = S.scene + 1
   S.interrupted, S.tickOpen = false, false
   S.winT0, S.winT1 = t0, t1
   S.winSpan = (t1 - t0 > 0) and (t1 - t0) or 1
@@ -849,6 +997,7 @@ local function beginExtract(t0, t1)
   S.extNb = nb
   S.extStopT = e1
   S.extNbF, S.extShift = nb - 1.0, false
+  S.extRows, S.extLeft, S.plotLay = 0, 0, NO_LAYOUT
   S.extO, S.extOff, S.extLoB, S.extHiB = e0, 0, 1, nb
   S.seekTo = indexBefore(e0)
   S.extEndOff = (S.sessions[S.sessionIndex] or {}).endOff or HUGE
@@ -878,6 +1027,7 @@ local function beginShift(cur, d)
   local t1 = gridT(cur, off + nb - 1)
   S.phase = nil
   S.plotted = false
+  S.scene = S.scene + 1
   S.interrupted, S.tickOpen = false, false
   S.winT0, S.winT1 = t0, t1
   S.winSpan = (t1 - t0 > 0) and (t1 - t0) or 1
@@ -897,6 +1047,7 @@ local function beginShift(cur, d)
   S.extNb = nb
   S.extStopT = (d > 0) and t1 or gridT(cur, off + hi)
   S.extNbF, S.extShift = nb - 1.0, true
+  S.extRows, S.extLeft, S.plotLay = 0, 0, NO_LAYOUT
   S.extO, S.extOff, S.extLoB, S.extHiB = cur.o, off, lo, hi
   S.shiftSrc, S.shiftD = cur, d
   S.seekTo = indexBefore(S.extT0)
@@ -1015,9 +1166,10 @@ function G.open(path, opts)
   local p, size = identity(path)
 
   if S.path == p and S.fsize == size and S.err == nil and S.phase == nil
-     and #S.index > 0 and #S.sessions > 0 and (not wantStats or S.stats ~= nil) then
-    -- The walk is done and its result is still held. Only the handle may be missing, and
-    -- the extract pass needs one; re-open it rather than re-reading the file.
+     and (#S.index > 0 or S.indexed) and (not wantStats or S.stats ~= nil) then
+    -- The walk is done and its result is still held, also where it found no flight the plot can
+    -- draw. Only the handle may be missing, and the extract pass needs one; re-open it rather
+    -- than re-reading the file.
     if S.fh == nil then
       local fh = io.open(path, "r")
       if not fh then
@@ -1053,6 +1205,7 @@ function G.close()
   S.phase = nil
   S.cache = {}
   S.index = {}
+  S.indexed = false
   S.points = {}
   S.scrMin, S.scrMax = {}, {}
   S.tgtMin, S.tgtMax = nil, nil
@@ -1102,15 +1255,22 @@ function G.getReading()
   return nil
 end
 
+-- The figures of the flight selected, or the file's where its times start no flight.
+local function statsShown()
+  local s = S.sessions[S.sessionIndex]
+  return s and s.stats or S.stats
+end
+
 --- Whether getSummary() would return a summary, answered without building one. getSummary
 --- keys its nil on this, so the two cannot disagree.
 function G.hasSummary()
-  local st = S.stats
+  local st = statsShown()
   return st ~= nil and S.phase == nil and st.totalSamples > 0
 end
 
---- The flight summary, once the index pass has run, or nil if this log has no data rows. A
---- field is nil where the log carries no column for it.
+--- The summary of the flight selected (selectSession), once the index pass has run, or nil if this
+--- log has no data rows. A field is nil where the log carries no column for it, or where no row of
+--- the flight could be read; `leftOut` is how many could not (statsLine).
 --
 -- The derived fields are computed here rather than per line: a duration that cannot be read
 -- off the timestamps falls back to the sample count at the logger's nominal 10 Hz, and the
@@ -1118,7 +1278,7 @@ end
 -- capacity column.
 function G.getSummary()
   if not G.hasSummary() then return nil end
-  local st = S.stats
+  local st = statsShown()
 
   local durationSec = 0
   if st.startTimeSec and st.endTimeSec and st.endTimeSec >= st.startTimeSec then
@@ -1137,6 +1297,7 @@ function G.getSummary()
 
   local out = {
     sampleCount = st.totalSamples,
+    leftOut = st.leftOut,
     durationStr = durationStr,
     vStart = st.vStart or 0,
     vMin = st.vMin or (st.vStart or 0),
@@ -1157,6 +1318,7 @@ function G.getSummary()
   -- rather than as the zero it was accumulated from. A named column that never produced a
   -- valid sample still reads 0, as it always has.
   local col = S.statCol or {}
+  if st.leftOut >= st.totalSamples then col = {} end
   if not col.vbat then out.vStart, out.vMin, out.vMax, out.vEnd, out.vSag = nil, nil, nil, nil, nil end
   if not col.curr then out.cPeak, out.cAvg = nil, nil end
   if not col.curr and not col.capa then out.mah = nil end
@@ -1182,8 +1344,8 @@ function G.setGeometry(x, y, w, h)
   local nb = math.floor(w / PX_PER_BUCKET)
   if nb < 2 then nb = 2 end
   local same = (S.chartX == x and S.chartY == y and S.chartW == w and S.chartH == h)
-  S.chartX, S.chartY, S.chartW, S.chartH = x, y, w, h
   if same then return false end
+  S.plotted = false                         -- the points held are for the geometry before
   S.nbuckets = nb
   S.baseNb = nb * BASE_MULT
   S.cache = {}
@@ -1193,6 +1355,8 @@ function G.setGeometry(x, y, w, h)
   if #S.curves > 0 and S.sessions[S.sessionIndex] then
     beginExtract(S.winT0, S.winT1)
   end
+  -- Last: a call stopped before finds the old geometry again and repeats all of the above.
+  S.chartX, S.chartY, S.chartW, S.chartH = x, y, w, h
   return true
 end
 
@@ -1209,6 +1373,13 @@ end
 
 function G.getSessions() return S.sessions end
 function G.getSessionIndex() return S.sessionIndex end
+
+-- How many rows of the flight shown the plot read, and how many of them it left out because their
+-- columns moved (layoutOf); 0, 0 before the flight has been read whole.
+function G.getRowsLeftOut()
+  local s = S.sessions[S.sessionIndex]
+  return s and s.plotRows or 0, s and s.plotLeft or 0
+end
 
 function G.selectSession(i)
   local s = S.sessions[i]
@@ -1296,14 +1467,15 @@ function G.applyColumns(colIndices)
 
   S.plotted = false
   S.phase = nil
-  -- The old curves' points and cursor go before the new curves arrive, so a press stopped in
-  -- between leaves an empty plot rather than the old traces or readings under the new names.
+  -- The old curves and all that was read for them go first, and the new ones arrive last, once the
+  -- patterns and buckets they need are in place: a press stopped in between leaves no curves, never
+  -- the old columns under the new names.
+  S.curves = {}
   S.cursorT = nil
   S.curveEmpty = {}
   S.points = {}
   S.curveLo, S.curveHi = {}, {}
-  S.curves = curves
-  prepareWanted()
+  prepareWanted(curves)
   S.scrMin, S.scrMax = {}, {}
   S.cache, S.extEntry = {}, nil
   for k = 1, #curves do
@@ -1311,7 +1483,7 @@ function G.applyColumns(colIndices)
     S.points[k] = EMPTY_PTS
     S.curveEmpty[k] = true
   end
-  S.cursorT = nil
+  S.curves = curves
   beginExtract(s.t0, s.t1)
   return true
 end
@@ -1358,10 +1530,23 @@ function G.getCursorTimeText()
   return formatOffset(S.cursorT - s.t0)
 end
 
+-- zoom, zoomFull and pan answer whether they started a new window. A step is refused while the
+-- engine is busy, and where the window it leads to is the one already plotted. A window whose plot
+-- was not finished (S.plotted) is started again instead. The tolerance is for rounding alone: a
+-- shifted window has fractional ends (beginShift), and adding the span to a start can round
+-- differently, while a real step can be shorter than a centisecond.
+local function plottedAt(t0, t1)
+  return S.plotted and math.abs(t0 - S.winT0) < 1e-4 and math.abs(t1 - S.winT1) < 1e-4
+end
+
+-- What there is to draw, as a number that changes when a window is started and when its plot is
+-- finished. A caller that keeps the number it drew last can tell that a build got lost.
+function G.getScene() return S.scene end
+
 function G.zoom(dir)
-  if S.phase ~= nil or #S.curves == 0 then return end
+  if S.phase ~= nil or #S.curves == 0 then return false end
   local s = S.sessions[S.sessionIndex]
-  if s == nil then return end
+  if s == nil then return false end
   local span = S.winT1 - S.winT0
   local center = S.cursorT or (S.winT0 + math.floor(span / 2))
   local newSpan
@@ -1371,34 +1556,37 @@ function G.zoom(dir)
   else
     newSpan = span * 2
   end
-  if newSpan >= (s.t1 - s.t0) then
-    beginExtract(s.t0, s.t1)
-    return
+  local t0, t1 = s.t0, s.t1
+  if newSpan < (s.t1 - s.t0) then
+    t0 = center - math.floor(newSpan / 2)
+    if t0 < s.t0 then t0 = s.t0 end
+    t1 = t0 + newSpan
+    if t1 > s.t1 then
+      t1 = s.t1
+      t0 = t1 - newSpan
+    end
   end
-  local t0 = center - math.floor(newSpan / 2)
-  if t0 < s.t0 then t0 = s.t0 end
-  local t1 = t0 + newSpan
-  if t1 > s.t1 then
-    t1 = s.t1
-    t0 = t1 - newSpan
-  end
+  -- Out of the whole flight, or into the closest zoom around the same place.
+  if plottedAt(t0, t1) then return false end
   beginExtract(t0, t1)
+  return true
 end
 
 function G.zoomFull()
-  if S.phase ~= nil or #S.curves == 0 then return end
+  if S.phase ~= nil or #S.curves == 0 then return false end
   local s = S.sessions[S.sessionIndex]
-  if s == nil then return end
-  if S.winT0 <= s.t0 and S.winT1 >= s.t1 then return end
+  if s == nil then return false end
+  if plottedAt(s.t0, s.t1) then return false end
   beginExtract(s.t0, s.t1)
+  return true
 end
 
 function G.pan(dir)
-  if S.phase ~= nil or #S.curves == 0 then return end
+  if S.phase ~= nil or #S.curves == 0 then return false end
   local s = S.sessions[S.sessionIndex]
-  if s == nil then return end
+  if s == nil then return false end
   local span = S.winT1 - S.winT0
-  if span >= (s.t1 - s.t0) then return end
+  if span >= (s.t1 - s.t0) then return G.zoomFull() end   -- nowhere to page to; an unfinished plot is read again
   local t0 = S.winT0 + math.floor(span / 2) * dir
   if t0 < s.t0 then t0 = s.t0 end
   local t1 = t0 + span
@@ -1406,7 +1594,7 @@ function G.pan(dir)
     t1 = s.t1
     t0 = t1 - span
   end
-  if t0 == S.winT0 then return end
+  if plottedAt(t0, t1) then return false end
   -- Half a window in whole buckets of the window shown, when that window was read at the
   -- display's resolution and the pan stays inside the session: then the half it shares with
   -- the new one is copied, not read. Clamped at an end of the session, or with no such window,
@@ -1427,15 +1615,16 @@ function G.pan(dir)
     if d ~= 0 and n0 >= s.t0 and n1 <= s.t1 then
       if cacheFind(n0, n1) ~= nil then
         beginExtract(n0, n1)
-        return
+        return true
       end
       if d > 0 or n1 ~= math.floor(n1) then
         beginShift(cur, d)
-        return
+        return true
       end
     end
   end
   beginExtract(t0, t1)
+  return true
 end
 
 -- The cursor steps by whole display buckets, which is the finest position the
@@ -1499,6 +1688,15 @@ tickUnit = function()
       local cols = S.columns
       S.isTelemetry = (cols[1] and cols[1].name == "Date" and cols[2] and cols[2].name == "Time")
                       and true or false
+      S.statNorm = { pats = restPatterns(0, #cols), ok = true }
+      S.statLay = NO_LAYOUT
+      -- The sensors end where the sticks begin; EdgeTX names those the same on every radio.
+      for c = #cols - 1, 3, -1 do
+        if cols[c].name == "Rud" and cols[c + 1].name == "Ele" then
+          S.sensorEnd = c - 1
+          break
+        end
+      end
       if S.wantStats then prepareStats() end
       if not S.isTelemetry then
         -- The plot needs Date and Time; the summary never did, and reported on whatever
@@ -1526,6 +1724,7 @@ tickUnit = function()
       end
       S.sessionIndex = #S.sessions          -- the most recent flight in the file
       if S.sessionIndex < 1 then S.sessionIndex = 1 end
+      S.indexed = S.filePos >= S.fsize      -- a card that failed in the middle reads as an end too
       S.phase = nil
       S.progress = 1
       return true
@@ -1586,6 +1785,10 @@ tickUnit = function()
       -- A read a stopped tick interrupted can lack rows (see G.tick); it is drawn, but not
       -- kept to serve a later window.
       if not S.interrupted then cacheAdd(S.extEntry) end
+      if S.extNb == S.baseNb then           -- the flight read whole, not a zoomed window
+        local s = S.sessions[S.sessionIndex]
+        s.plotRows, s.plotLeft = S.extRows, S.extLeft
+      end
       -- One field per statement, the phase after the bucket set it hands over and before the
       -- entry is let go: a multiple assignment stores right to left, so a stop inside it could
       -- leave the extraction running without its entry, and then hand nothing to the
@@ -1619,6 +1822,7 @@ tickUnit = function()
     if k > #S.curves then
       buildGrid()
       updateCursor(S.cursorT or (S.winT0 + math.floor(S.winSpan / 2)))
+      S.scene = S.scene + 1
       S.phase = nil
       S.progress = 1
       S.plotted = not S.interrupted
