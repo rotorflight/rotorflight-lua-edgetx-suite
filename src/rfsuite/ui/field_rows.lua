@@ -73,13 +73,13 @@ return function(Controls)
       if right then label = max(label, widthOf(right.label)) end
     end
     if name + 2 * (label + edit) > free then
-      -- What the fields need: the longest text among their largest values.
-      local value, longest = 0, 0
+      -- What the fields need: the widest text among their largest values, each text measured once.
+      local value, measured = 0, {}
       for i = 1, #rows do
         for side = 1, 2 do
           local field = side == 1 and rows[i].left or side == 2 and rows[i].right
-          local text = field and field.display(field.max) or ""
-          if #text >= longest then value, longest = max(value, (textSize(text, 0))), #text end
+          local text = field and field.display(field.max)
+          if text and not measured[text] then value, measured[text] = max(value, (textSize(text, 0))), true end
         end
       end
       local half = floor((free - name) / 2)

@@ -393,6 +393,19 @@ for _, screen in ipairs({ { 800, 480, "lrg" }, { 480, 320, "std" }, { 480, 272, 
     end
     equal(title.y + fonts.L.line <= bar.y, true, tag .. name .. ": the title ends at " .. (title.y + fonts.L.line) .. ", the bar is at " .. bar.y)
   end
+  -- A value with fewer letters than the one before it can still be the wider one: the fields have room for it.
+  do
+    local Rows = load("ui/field_rows.lua")(Controls)
+    local function shows(text) return { label = "Max", min = 0, max = 1, display = function() return text end } end
+    local wide, narrow = "WWW", "iiiiii"
+    equal(lcd.sizeText(wide, 0) > lcd.sizeText(narrow, 0), true, tag .. "control: the shorter value is the wider one")
+    for _, row in ipairs({ { left = shows(narrow), right = shows(wide) }, { left = shows(wide), right = shows(narrow) } }) do
+      row.name = string.rep("W", 60)
+      local edit, need = Rows.columns(LCD_W - 20, { row }).edit, lcd.sizeText(wide, 0) + (LCD_W >= 800 and 18 or 14)
+      equal(edit >= need and edit < math.floor((LCD_W - 20) * 0.24), true, tag .. row.left.display() .. ", " .. row.right.display()
+        .. ": the fields give up width, but not for the wider value (" .. need .. " of " .. edit .. ")")
+    end
+  end
   -- The setup's tables: the name of a row fits its column, and a table of four profiles keeps the room its
   -- longest value needs.
   local function table_(row, columns)
