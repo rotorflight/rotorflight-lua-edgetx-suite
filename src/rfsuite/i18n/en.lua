@@ -1904,6 +1904,7 @@ return {
         param_timer = "Timer",
         param_type = "Parameter %d Type",
         param_value = "Parameter %d Value",
+        param_two_writers = "GV%d is changed by in-flight tuning as well",
         sync_params = "Synchronize Model Parameters",
         radio_wide = "Stored on this radio, for every model",
         flag_set_name = "Set Model Name on the Radio",

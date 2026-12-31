@@ -129,15 +129,46 @@ local function prefValue(key)
   return prefs[key]
 end
 
-local function prefSwitch(children, x, cursorY, w, label, key, onHelp)
+local function prefSwitch(children, x, cursorY, w, label, key, onHelp, changed)
   return Controls.appendRadioSwitch(children, x, cursorY, w, label,
     function() return prefValue(key) == true end,
     function(on)
       if prefValue(key) == on then return end
       prefs.changed[key] = on
+      if changed then changed() end
     end,
     nil,
     { helpText = "?", helpTitle = label, onHelp = onHelp })
+end
+
+-- A slot that names one of the two variables in-flight tuning drives has two writers: on every connect the radio puts the slot's
+-- value in, and in flight the tuning writes its own. Neither place shows the other, as the slots are kept on
+-- the flight controller and the two variables on the radio.
+--
+-- The two keys and what they are where the file does not hold them are those of widgets/dashboard/inflight/setup.lua, which is
+-- too large to load here for two numbers; bin/settings/verify_model_inflight_variables.lua holds the two together.
+local INFLIGHT_VARIABLES = { bank_gvar = 6, value_gvar = 5 }
+-- The types 4 to 12 are GV1 to GV9.
+local TYPE_BEFORE_GV1 = 3
+local claimed = {}
+
+local function readClaimed(preferences)
+  claimed = {}
+  -- On as the dashboard takes it (inflightEnabled in widgets/dashboard/runtime.lua): the preview, and this radio model.
+  local general = type(preferences) == "table" and preferences.general
+  local section = type(preferences) == "table" and preferences.inflight
+  if type(general) ~= "table" or general.preview_inflight_tuning ~= true then return end
+  if type(section) ~= "table" or section.enabled ~= true then return end
+  for key, default in pairs(INFLIGHT_VARIABLES) do
+    local variable = math.floor((tonumber(section[key]) or default) + 0.5)
+    claimed[math.max(0, math.min(9, variable)) + TYPE_BEFORE_GV1] = true
+  end
+  claimed[TYPE_BEFORE_GV1] = nil -- variable 0 is none, and this type a timer
+end
+
+--- Has a slot of this type two writers? Only where this radio applies the slots at all.
+local function twoWriters(paramType)
+  return prefValue("syncparams") == true and claimed[paramType] == true
 end
 
 local function appendRadioWideNote(children, x, cursorY, w, i18n)
@@ -291,7 +322,12 @@ local function buildParams(cursorY, children, x, w, i18n)
       -- The value, not the index: appendComboSelect resolves the index itself and hands the
       -- option's own value over. The first version of this page took it for an index and would
       -- have written Timer 1 wherever the pilot chose None.
-      function(value) setType(value) end,
+      function(value)
+        -- The line below the slot comes, goes and names its variable with a new layout, which is asked for only then.
+        local before = getType()
+        setType(value)
+        if value ~= before and (twoWriters(before) or twoWriters(value)) then rebuild() end
+      end,
       { helpText = "?", helpTitle = typeLabel, onHelp = helpPress("param_type", i18n, typeLabel) })
 
     local valueLabel = string.format(pageText(i18n, "param_value", "Parameter %d Value"), i)
@@ -299,6 +335,16 @@ local function buildParams(cursorY, children, x, w, i18n)
       { min = -32000, max = 32000, step = 1, get = getValue, set = setValue,
         enabled = function() return getType() ~= 0 end,
         helpText = "?", helpTitle = valueLabel, onHelp = helpPress("param_value", i18n, valueLabel) })
+
+    if twoWriters(getType()) then
+      children[#children + 1] = {
+        type = "label", x = x + 10, y = cursorY, w = w - 10,
+        text = string.format(pageText(i18n, "param_two_writers", "GV%d is changed by in-flight tuning as well"), getType() - TYPE_BEFORE_GV1),
+        color = Palette.warning,
+        font = SMLSIZE,
+      }
+      cursorY = cursorY + 20
+    end
   end
 
   -- Whether the radio applies them at all. There is no MODEL_SET_PARAMS bit -- the flags word
@@ -306,7 +352,11 @@ local function buildParams(cursorY, children, x, w, i18n)
   -- every firmware, and it has no version to branch on.
   local syncLabel = pageText(i18n, "sync_params", "Synchronize Model Parameters")
   cursorY = cursorY + prefSwitch(children, x, cursorY, w, syncLabel, "syncparams",
-    helpPress("sync_params", i18n, syncLabel))
+    helpPress("sync_params", i18n, syncLabel), function()
+      for i = 1, PARAM_SLOTS do
+        if claimed[ui.config["model_param" .. i .. "_type"]] then return rebuild() end
+      end
+    end)
   cursorY = appendRadioWideNote(children, x, cursorY, w, i18n)
 
   return cursorY
@@ -463,6 +513,7 @@ end
 function M.build(ctx)
   ensureDeps()
   loadPrefs(ctx and ctx.preferences)
+  readClaimed(ctx and ctx.preferences)
   local children = ctx.children
   local x, w = ctx.x, ctx.w
   local i18n = ctx.i18n
