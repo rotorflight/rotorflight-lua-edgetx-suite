@@ -71,7 +71,10 @@ end
 --- dashboard.
 function M.giveUp(path)
   local system = M.canonical(path)
-  _G.rfsuite.themeFiles[path], _G.rfsuite.themeFiles[system] = system, system
+  -- One after the other, the installed one's own name first: stopped in between, `canonical` still knows it by its place, and it is
+  -- given up as it fails again.
+  _G.rfsuite.themeFiles[path] = system
+  _G.rfsuite.themeFiles[system] = system
 end
 
 -- The levels a theme may log at, true for those the log keeps at every setting. The log's list holds 60 lines, so a theme

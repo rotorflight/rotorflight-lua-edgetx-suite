@@ -354,6 +354,32 @@ local function dashboardChecks()
   check(again > 0, "a stop while the card is asked: the next call asks again", again)
   check(cut == 1 and settle(w, "inflight") and shows("INSTALLED flight") and #asked == before, "a stop while the card is asked leaves nothing for the flight", #asked - before)
 
+  -- The place given back, stopped at each instruction: chosen by the installed one's own name the theme still goes by the shipped
+  -- one's, so it can be given up again, and doing so completes it for both names.
+  do
+    local wrong, stops = nil, 0
+    for at = 1, 200 do
+      newWorld(true, INSTALLED)
+      local Api, through = _G.rfsuite.require("widgets/dashboard/theme_api.lua"), false
+      Api.files("system/urban")
+      pcall(function()
+        local n = 0
+        debug.sethook(function() n = n + 1 if n == at then debug.sethook() error("CPU limit", 0) end end, "", 1)
+        Api.giveUp("user/urban")
+        through = true
+        debug.sethook()
+      end)
+      debug.sethook()
+      if through then break end
+      stops = stops + 1
+      if Api.canonical("user/urban") ~= "system/urban" then wrong = wrong or at end
+      Api.giveUp("user/urban")
+      if Api.files("user/urban") ~= "system/urban" or Api.files("system/urban") ~= "system/urban" then wrong = wrong or at .. ", again" end
+    end
+    check(stops > 10 and stops < 199, "control: the giving back is stopped at its instructions", stops)
+    check(wrong == nil, "stopped anywhere, the place can still be given back", wrong)
+  end
+
   -- What came out of the user folder is run as such: a stop is not answered with a second run in the same call. Where the other
   -- dashboard has given the place back between the two halves of the load, it is not run at all.
   for _, given in ipairs({ false, true }) do
@@ -540,7 +566,8 @@ if selfTest then
     { "dashboard", "a theme that does not load leaves Default", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if false then" },
     { "dashboard", "the place given back at the first stop", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace then" },
     { "dashboard", "an init.lua asked for again", RUNTIME, "if inPlace and not (again and utils.themeStopped) then", "if inPlace and not (again and (utils.themeStopped or not initTable)) then" },
-    { "dashboard", "the place given back for the choice and not for the files", API, "_G.rfsuite.themeFiles[path], _G.rfsuite.themeFiles[system] = system, system", "_G.rfsuite.themeFiles[path] = system" },
+    { "dashboard", "the place given back for the choice and not for the files", API, "  _G.rfsuite.themeFiles[system] = system\n", "" },
+    { "dashboard", "the place given back for the files first", API, "  _G.rfsuite.themeFiles[path] = system\n  _G.rfsuite.themeFiles[system] = system\n", "  _G.rfsuite.themeFiles[system] = system\n  _G.rfsuite.themeFiles[path] = system\n" },
     { "dashboard", "a scene built while the place goes back", RUNTIME, "if staged and (switching or utils.themeGivenUp) then", "if staged and switching then" },
     { "dashboard", "its init.lua read again in full screen", RUNTIME, "if utils.themeGivenUp then self.themePath = nil end", "" },
     { "dashboard", "the installed Default taken for the shipped one", RUNTIME, "if utils.themeGivenUp then self.themePath = nil end", 'if utils.themeGivenUp then self.themePath = "system/default" end' },
