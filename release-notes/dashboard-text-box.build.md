@@ -1,0 +1,1 @@
+- **Dashboards made of tiles leave more room under EdgeTX's instruction limit in every frame (`widgets/dashboard`)**
