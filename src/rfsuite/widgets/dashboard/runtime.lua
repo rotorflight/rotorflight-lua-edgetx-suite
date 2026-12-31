@@ -5988,6 +5988,10 @@ function Runtime.new(zone, options)
       self.state.armedTaken = false
       if self._sensorsKept then self.state.heard = {} end
       utils.forgetReadings(self.state)
+      -- The battery level as well, whoever sent it: a read behind the lost link can have taken the last one's from SmartFuel's
+      -- hand-over, which stands until that task wakes again. The next one it makes is this connection's.
+      self.state.fuelTelemetrySeen, self.state.fuel = false, 0.0
+      if _G.rfsuite.session then _G.rfsuite.session.smartfuel = nil end
       -- The history's as well: a link lost in flight keeps the last model's governor state until the id behind it is read.
       self.state.eventGovernor = nil
       self.state.batteryCellCount = 0

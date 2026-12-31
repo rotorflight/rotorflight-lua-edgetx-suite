@@ -9,7 +9,8 @@
 --   other    behind the change nothing of the first one is left, in the state and on the pages of every shipped theme, in the
 --            zone, in full screen and on the telemetry page;
 --   first    a value never sent is a dash on a first connection, also where the radio has the row; one sent as 0 is a 0;
---   level    a battery level that was never worked out is a dash on every shipped theme, and one of 0 is a 0;
+--   level    a battery level that was never worked out is a dash on every shipped theme, and one of 0 is a 0; the last one's is
+--            neither shown nor spoken for the next one, and a flight keeps its own over a lost link;
 --   phase    the last one's governor state, headspeed or throttle brings up no in-flight screen as the next one is armed;
 --   kept     a link lost in flight and back moves no figure of the same flight;
 --   back     a figure this connection has sent never goes back to none, wherever in a pass the link is lost;
@@ -362,15 +363,15 @@ do
   end
 end
 
+local function level(texts)
+  for i, text in ipairs(texts) do if text == "BATTERY" then return texts[i + 1] end end
+end
 -- level: where a theme draws a 0 without a level, it draws one more of them than with a full pack.
 do
   local function zeros(texts)
     local n = 0
     for _, text in ipairs(texts) do if string.find(text, "^%s*0%s*%%?%s*$") then n = n + 1 end end
     return n
-  end
-  local function level(texts)
-    for i, text in ipairs(texts) do if text == "BATTERY" then return texts[i + 1] end end
   end
   local LEVEL = { rfstatus = true, ["@kse5"] = true, ["@rt-rc"] = true }
   for _, name in ipairs(list(SRC .. "widgets/dashboard/themes", ".")) do
@@ -427,6 +428,72 @@ do
     for _, text in ipairs(texts) do if string.find(text, "^[1-9]%d*") then right = right + 1 end end
     expect(right == 3, "control: its three boxes show a level", table.concat(texts, " | "))
   end
+end
+
+-- level: the last one's. Without a flight the telemetry goes on being read behind the lost link, and SmartFuel's hand-over still
+-- holds the level then. `seconds` without a link; `mode`: SmartFuel in the suite (0) or on the board (3). The suite's starts its
+-- estimate again behind a lost link, so a flight can be without a level for some seconds there.
+do
+  local open = io.open
+  io.open = function(path, ...)
+    if type(path) == "string" and string.sub(path, 1, 8) == "/SOUNDS/" then return open("src/rfsuite/lib/audio.lua", "rb") end
+    return open(path, ...)
+  end
+  local IN_SUITE = {}
+  for name in pairs(ALL) do if name ~= "Bat%" and name ~= "Capa" and name ~= "Curr" and name ~= "BatP" then IN_SUITE[name] = true end end
+  local LOW = { ["Bat%"] = 62 }
+  local function lose(mode, seconds, shift, flying, other)
+    world("system/rfstatus", mode == 0 and IN_SUITE or nil, nil, mode == 3 and "board" or nil)
+    if mode == 3 then set(LOW) end
+    run(8)
+    if flying then
+      set({ ["ARM"] = 1, ["Gov"] = 4, ["Hspd"] = 1910, ["Thr%"] = 63 })
+      _G.rfsuite.require("lib/sensors.lua").reset()
+      run(6)
+    end
+    for _ = 1, shift do pass() end
+    local state, spoken = w.widget.state, {}
+    local before, seen = state.fuel, state.fuelTelemetrySeen
+    _G.playNumber = function(value) spoken[#spoken + 1] = tostring(value) end
+    away(seconds)
+    if other then
+      w.board = 1
+      for name in pairs(ALL) do w.stopped[name] = not FEW[name] or nil end
+      set({ ["Vbat"] = 22.6 })
+    end
+    back()
+    local none, longest = 0, 0
+    for _ = 1, 200 do
+      pass()
+      none = state.fuelTelemetrySeen ~= true and w.widget.connectionReady and none + 1 or 0
+      if none > longest then longest = none end
+    end
+    _G.playNumber = function() end
+    local at = string.format("%s, %.0f s without a link, %d passes in", mode == 0 and "SmartFuel in the suite" or "SmartFuel on the board", seconds, shift)
+    expect(seen == true and before > 0, "control: the first one has a level, " .. at, before)
+    return at, before, table.concat(spoken, " "), longest
+  end
+  for _, seconds in ipairs({ 1, 2, 3, 32 }) do
+    for shift = 0, 8, 2 do
+      local at, before, spoken = lose(3, seconds, shift, false, true)
+      local shown = level((screen()))
+      expect(w.widget.state.fuelTelemetrySeen == false and string.find(shown or "", "^%-%-"), "level: the last one's is not shown, " .. at, shown)
+      expect(spoken == "", "level: nor spoken, " .. at, spoken)
+    end
+  end
+  for _, mode in ipairs({ 0, 3 }) do
+    for _, seconds in ipairs({ 1, 3, 8 }) do
+      local at, before, spoken, longest = lose(mode, seconds, 3, true)
+      local state = w.widget.state
+      expect(w.widget.flightMode == "inflight" and state.fuelTelemetrySeen == true and longest <= (mode == 3 and 0 or 40) and math.abs(state.fuel - before) < 1,
+        "level: a flight keeps its own, " .. at, tostring(state.fuel) .. ", not " .. before .. ", none for " .. longest)
+      at, before, spoken, longest = lose(mode, seconds, 3, false)
+      state = w.widget.state
+      expect(state.fuelTelemetrySeen == true and math.abs(state.fuel - before) < 1, "level: the same one has its own again, " .. at, tostring(state.fuel) .. ", not " .. before)
+      expect(string.find(" " .. spoken .. " ", " " .. math.floor(before + 0.5) .. " ", 1, true), "level: and it is spoken, " .. at, spoken)
+    end
+  end
+  io.open = open
 end
 
 -- phase
