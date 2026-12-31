@@ -5,6 +5,8 @@ local done = false
 -- True when the request ended without an answer it could use; see hasFailed().
 local failed = false
 local requestSent = false
+-- True once what stood in the session as this task began is marked as kept or gone; see reset().
+local settled = false
 local smartfuelConfigApi = nil
 local Log = nil
 local ApiVersion = nil
@@ -14,6 +16,7 @@ local function apiVersionReady(v)
   return v ~= nil and v ~= "" and tostring(v) ~= "0"
 end
 local MspRuntime = nil
+local Origin = nil
 
 local function loadModule(path)
   local fullPath = _G.rfsuite.paths.core .. "/" .. path
@@ -49,15 +52,30 @@ function M.wakeup()
   local session = root.session
   if type(session) ~= "table" then return end
 
-  -- The configuration in the session is the previous board's until this read answers, and nothing
-  -- else clears it between two boards: the runner drops this module without its reset() once the
-  -- task is complete. It goes as this board's read starts, so a read that fails or is skipped
-  -- leaves the model's own battery preferences in charge rather than the previous board's rates.
-  session.smartfuel_config = nil
+  if MspRuntime == nil then
+    MspRuntime = loadShared("tasks/msp/runtime.lua") or false
+  end
+  if Origin == nil then
+    Origin = loadShared("lib/read_origin.lua") or false
+  end
+  local msp = MspRuntime or nil
+  local mspState = msp and type(msp.getState) == "function" and msp.getState() or nil
+  local link = mspState and mspState.link or nil
+  -- What the session holds can be another flight controller's. It goes as this read starts, unless it is
+  -- proven to be this one's own (lib/read_origin.lua): then it stays until the answer, so that a model armed
+  -- before that flies on it.
+  if Origin and Origin.own(session, "smartfuel_config", link) then
+    Origin.unconfirm(session, "smartfuel_config", link, Log)
+  else
+    session.smartfuel_config = nil
+  end
+  local stood = session.smartfuel_config
+  settled = true
 
   -- Do not block the onconnect pipeline when API version is still unknown.
   -- SmartFuel page itself can read/write once API becomes available.
   if not apiVersionReady(session.apiVersion) then
+    session.smartfuel_config = nil
     done = true
     if (not waitingLogged) and type(Log) == "table" and type(Log.emit) == "function" then
       pcall(Log.emit, "rfsuite.tasks.smartfuel", "skip smartfuel_config (api unknown)", "debug")
@@ -69,6 +87,7 @@ function M.wakeup()
   -- Ethos parity: SMARTFUEL_CONFIG is available from API >= 12.0.9.
   local apiVersion = ApiVersion and ApiVersion.parse and ApiVersion.parse(session.apiVersion)
   if not (ApiVersion and ApiVersion.isAtLeast and ApiVersion.isAtLeast(apiVersion, { 12, 0, 9 })) then
+    session.smartfuel_config = nil
     done = true
     if type(Log) == "table" and type(Log.emit) == "function" then
       pcall(Log.emit, "rfsuite.tasks.smartfuel", "skip smartfuel_config (api=" .. tostring(session.apiVersion) .. " < 12.0.9)", "debug")
@@ -81,16 +100,11 @@ function M.wakeup()
   if not smartfuelConfigApi then
     smartfuelConfigApi = loadModule("tasks/msp/api/smartfuel_config.lua")
   end
-  if MspRuntime == nil then
-    MspRuntime = loadShared("tasks/msp/runtime.lua") or false
-  end
-  local msp = MspRuntime or nil
   if not msp or not smartfuelConfigApi then
     done = true
     return
   end
 
-  local mspState = type(msp.getState) == "function" and msp.getState()
   if not mspState or not mspState.queue then
     done = true
     return
@@ -107,10 +121,12 @@ function M.wakeup()
     processReply = function(self, buf)
       local data = smartfuelConfigApi.parse(buf)
       if type(data) == "table" then
+        if Origin then Origin.note(session, "smartfuel_config", data, self and self.__for or link) end
         session.smartfuel_config = data
       else
         -- A reply the parser rejects carries none of the data, so it counts as failed, like no reply.
         failed = true
+        if session.smartfuel_config == stood then session.smartfuel_config = nil end
       end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then
@@ -134,6 +150,8 @@ function M.wakeup()
       -- then counts as skipped, as on an MSP API version without it. Any other end (no answer,
       -- withheld, cancelled) leaves the task without what it asked for.
       failed = reason ~= "refused"
+      -- Refused, the model's own battery preferences count, as without the command.
+      if not failed and session.smartfuel_config == stood then session.smartfuel_config = nil end
       done = true
       if type(Log) == "table" and type(Log.emit) == "function" then
         pcall(Log.emit, "rfsuite.tasks.smartfuel", "smartfuel_config read failed", "warn")
@@ -153,9 +171,15 @@ function M.hasFailed()
 end
 
 function M.reset()
+  local session = _G.rfsuite and _G.rfsuite.session
+  if not settled and type(session) == "table" then
+    Origin = Origin or loadShared("lib/read_origin.lua")
+    if Origin then Origin.letGo(session, "smartfuel_config", Log) end
+  end
   done = false
   failed = false
   requestSent = false
+  settled = false
   waitingLogged = false
 end
 

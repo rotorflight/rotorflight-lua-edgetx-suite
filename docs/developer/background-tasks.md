@@ -252,6 +252,17 @@ controller unless it says otherwise:
 | `model_name_sync` | widget | Renames the radio model to the craft name and puts the model's own name back when the link goes. Whether to rename is the flight controller's `MODEL_SET_NAME` flag (MSP API 12.09 and later), or the radio's *Synchronize Model Name* setting where there is no flag. |
 | `function_script` | widget | Adds an always-on special function that runs `rfsbg` when the model has none, an empty slot exists, and no competing decoder such as `rf2bg` is active (`lib/competing_decoder.lua`, which the dashboard's waiting screen uses as well). It reads eight of the 64 slots per wakeup, reads nothing from the flight controller, and the entry takes effect the next time the model is loaded. |
 
+`battery_config`, `smartfuel_config` and `governor_config` clear the session's value as their read starts,
+because it can be the last flight controller's, unless it is proven to be this one's own: then it stays until
+the answer, and a model armed before that flies on it. The proof (`lib/read_origin.lua`, `session.readFrom`)
+is the table the reply set and the link it came on: the same link, or two links whose boards gave the same id.
+A read that brings no answer, or that the end of the link cut off, leaves the value until the session ends, and
+the battery settings are asked for again as if they were missing;
+a refused or damaged answer drops it, at the second request as well. Until the answer no battery profile is
+written by the kept table, because the profiles may have other capacities by now, and the pack is not judged
+full or not by it, since that is done once per connection. A table a page has put there has no proof. `name` and
+`model_params_sync` always clear, because what they read decides what is written to the radio's model.
+
 The last three are `widget` because they change the pilot's model. That is background work that
 belongs to whatever runs during flight. If they ran in both contexts, the tool and the widgets
 would each attempt the same rename from Lua states that cannot see each other.

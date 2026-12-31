@@ -1,0 +1,7 @@
+{
+  "id": "settings-origin-stops",
+  "name": "A stopped pass leaves no settings of the last flight controller",
+  "commands": [
+    "lua5.3 bin/msp/verify_settings_origin_stops.lua"
+  ]
+}
