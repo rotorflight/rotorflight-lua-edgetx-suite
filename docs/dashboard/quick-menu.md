@@ -400,7 +400,8 @@ which also holds the entries a pilot may choose (`OFFERED`), the default (`DEFAU
 titles for the settings page, so the page and the menu cannot disagree. The pages of the suite a pilot may choose are in
 `src/rfsuite/widgets/dashboard/menu_targets.lua`, made from the entries `app/manifest.lua` marks
 `quickMenu` (see [marks on menu tiles](../developer/menu-entry-marks.md)) and read only where the
-stored list names one. The preference is a
+stored list names one. While the pages cannot be read, the menu shows the list without them, never the
+default in its place, and reads the preference again with its next build. The preference is a
 string of ids separated by commas: absent, or not a string, is the default; the empty string is
 an emptied menu; an id the build does not offer is dropped, and an id named twice counts at its
 first place. A string that names nothing the build offers reads as the default. An entry added

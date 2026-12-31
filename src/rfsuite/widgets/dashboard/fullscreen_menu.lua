@@ -105,7 +105,9 @@ local function quickIds(widget)
   local dashboard = type(prefs) == "table" and prefs.dashboard or nil
   return Order.ids(type(dashboard) == "table" and dashboard[Order.KEY] or nil, function(id)
     local tree, session = pages(widget)
-    return tree ~= nil and tree.isTarget(session, id)
+    -- The file did not load this time: not known, which is not the same as no page.
+    if tree == nil then return nil end
+    return tree.isTarget(session, id)
   end)
 end
 

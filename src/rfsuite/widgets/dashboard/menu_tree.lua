@@ -215,12 +215,13 @@ local function targetsOf(session)
   return byId
 end
 
---- Whether `id` is a page the pilot may put in the quick menu, whatever the state of things now. While the
---- list cannot be read the answer is yes: the pilot's menu then lacks the page, and does not turn into the
---- default one, where another entry would stand in its place.
+--- Whether `id` is a page the pilot may put in the quick menu, whatever the state of things now; nil while the
+--- list cannot be read. The pilot's menu then lacks the page, and does not turn into the default one, where
+--- another entry would stand in its place (quick_menu_order.lua, `ids`).
 function M.isTarget(session, id)
   local targets = targetsOf(session)
-  return targets == nil or targets[id] ~= nil
+  if targets == nil then return nil end
+  return targets[id] ~= nil
 end
 
 --- The row of the page `id`, or nil where it is not one of them or not there on this radio and board: a

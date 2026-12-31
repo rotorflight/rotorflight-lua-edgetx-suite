@@ -58,7 +58,7 @@ for i = 1, #M.OFFERED do OFFERED_SET[M.OFFERED[i]] = true end
 -- entry of an earlier build, such as `battery_profile`, is dropped without the list of pages being read.
 local function offered(id, known)
   if OFFERED_SET[id] == true then return true end
-  return known ~= nil and string.sub(id, -5) == "_page" and known(id) == true
+  return known ~= nil and string.sub(id, -5) == "_page" and known(id)
 end
 
 -- The last value read and the list it gave. The widget asks on every build of the menu, and the
@@ -67,19 +67,25 @@ local lastValue, lastIds = nil, nil
 
 --- The ids a stored value stands for, in order (see the head of this file). `known(id)` says whether
 --- an id that is not one of OFFERED is a page that may stand here; it is asked for ids of a page's form
---- only, so a menu without pages costs its caller nothing. The list answered is shared between calls and must not
---- be changed by the caller.
+--- only, so a menu without pages costs its caller nothing. Where it answers nil, not known now, the id stays in
+--- the list and the list is not kept: the next call judges the value again. The list answered is shared between
+--- calls and must not be changed by the caller.
 function M.ids(value, known)
   if type(value) ~= "string" then return M.DEFAULT end
   if value == lastValue and lastIds ~= nil then return lastIds end
-  local ids, seen, named = {}, {}, false
+  local ids, seen, named, sure = {}, {}, false, true
   for token in string.gmatch(value, "[^,%s]+") do
     named = true
-    if not seen[token] and offered(token, known) then
-      seen[token] = true
-      ids[#ids + 1] = token
+    if not seen[token] then
+      local may = offered(token, known)
+      if may == nil then sure = false end
+      if may ~= false then
+        seen[token] = true
+        ids[#ids + 1] = token
+      end
     end
   end
+  if not sure then return ids end
   if named and #ids == 0 then ids = M.DEFAULT end
   -- The value last: stopped at the instruction limit in between, no value stands with another one's list.
   lastValue = nil
@@ -90,7 +96,7 @@ end
 
 --- The value to store for `ids`, a list in the pilot's order: nil where it is the default list,
 --- so a radio whose pilot has not changed the menu carries no key and follows the default. `known` as
---- for `ids`.
+--- for `ids`, but it has to know: an id it cannot tell about is not stored.
 function M.encode(ids, known)
   local out, seen = {}, {}
   for i = 1, #ids do

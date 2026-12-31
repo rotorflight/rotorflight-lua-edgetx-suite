@@ -72,6 +72,7 @@ local function world(style, quickMenu)
   local requireReal = function(path)
     if modules[path] == nil then
       local chunk, err = _G.loadScript(SRC .. path)
+      if chunk == nil and failing ~= nil then return nil end      -- as lib/require.lua answers, and keeps nothing
       modules[path] = assert(chunk, err)()
     end
     return modules[path]
@@ -136,6 +137,31 @@ local function menuCases()
   same(idsOf(Menu.entries(widget)), "", "the pages do not load")
   failing = nil
   same(idsOf(Menu.entries(widget)), PIDS, "and are there with the next build")
+
+  -- Nor is what was judged meanwhile kept: a list that names no page of this build is the default menu again.
+  local DEFAULT = "erase_blackbox inflight_tuning battery_pick tool"
+  widget, Menu = world("card", "removed_page")
+  connect("12.0.10")
+  failing = "menu_targets.lua"
+  same(idsOf(Menu.entries(widget)), "", "a list of unknown pages while the pages do not load")
+  failing = nil
+  same(idsOf(Menu.entries(widget)), DEFAULT, "a list of unknown pages, once the pages load")
+
+  -- The same for the file that reads the pages: the pilot's menu without the page, and with it the next time.
+  widget, Menu = world("card", "tool," .. PIDS)
+  connect("12.0.10")
+  failing = "menu_tree.lua"
+  same(idsOf(Menu.entries(widget)), "tool", "the suite's menu does not load")
+  failing = nil
+  same(idsOf(Menu.entries(widget)), "tool " .. PIDS, "the suite's menu loads the next time")
+  widget, Menu = world("card", PIDS)
+  connect("12.0.10")
+  failing = "menu_tree.lua"
+  same(idsOf(Menu.entries(widget)), "", "only pages, and the suite's menu does not load: not the default menu")
+  failing = nil
+  same(idsOf(Menu.entries(widget)), PIDS, "only pages, and the suite's menu loads the next time")
+  widget, Menu, Views = world("card", PIDS)
+  connect("12.0.10")
 
   -- A theme that hands the menu's own entries back keeps the pages.
   same(idsOf(Menu.coreList(widget, Menu.entries(widget))), PIDS, "a theme's list keeps a page")
@@ -390,6 +416,19 @@ local function orderCases()
   until not stopped
   check(at > 50, "the reading of a value was stopped at each instruction", at)
   same(wrong, 0, "and the value read before keeps its own list")
+  -- While it is not known which pages there are, an id of a page's form stays and the reading is not kept.
+  local unsure = function() return nil end
+  same(table.concat(Order.ids("gone_page,no_entry,tool", unsure), " "), "gone_page tool", "not known now is not dropped")
+  same(table.concat(Order.ids("gone_page,no_entry,tool", known), " "), "tool", "and is judged again")
+  at, wrong = 0, 0
+  repeat
+    at = at + 1
+    Order.ids("tool", known)
+    local stopped = stoppedAt(at, function() Order.ids("gone_page", unsure) end)
+    if Order.ids("gone_page", known) ~= Order.DEFAULT then wrong = wrong + 1 end
+  until not stopped
+  check(at > 30, "a reading that is not kept was stopped at each instruction", at)
+  same(wrong, 0, "and leaves nothing behind")
 end
 
 local function targetCases()
@@ -432,7 +471,13 @@ local MUTANTS = {
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "subY = top + lineH", to = "" },
   { file = "widgets/dashboard/menu_roll_sources.lua", from = "if entry.page ~= nil then return Tree.why(widget, entry.page) end", to = "" },
   { file = "widgets/dashboard/quick_menu_order.lua", from = 'string.sub(id, -5) == "_page" and ', to = "" },
-  { file = "widgets/dashboard/menu_tree.lua", from = "return targets == nil or targets[id] ~= nil", to = "return targets ~= nil and targets[id] ~= nil" },
+  { file = "widgets/dashboard/menu_tree.lua", from = "if targets == nil then return nil end\n  return targets[id]",
+    to = "if targets == nil then return false end\n  return targets[id]" },
+  { file = "widgets/dashboard/menu_tree.lua", from = "if targets == nil then return nil end\n  return targets[id]",
+    to = "if targets == nil then return true end\n  return targets[id]" },
+  { file = "widgets/dashboard/fullscreen_menu.lua", from = "if tree == nil then return nil end\n    return tree.isTarget",
+    to = "if tree == nil then return false end\n    return tree.isTarget" },
+  { file = "widgets/dashboard/quick_menu_order.lua", from = "  if not sure then return ids end\n", to = "" },
   { file = "widgets/dashboard/views.lua", from = "row.menuId == page and ", to = "" },
   { file = "widgets/dashboard/views.lua", from = "id ~= nil and TOOL_LANDINGS[id] == nil", to = "nil" },
   { file = "widgets/dashboard/fullscreen_menu.lua", from = "out[#out+1] = M.entry(widget, item.id)", to = "out[#out+1] = BUILD[item.id] and M.entry(widget, item.id) or nil" },
