@@ -339,7 +339,7 @@ local function dashboardChecks()
       for _ = 1, 400 do
         local before = _G.ran
         pass(w)
-        most = math.max(most, _G.ran <= stops and _G.ran - before or 0)
+        most = math.max(most, _G.ran - before)
       end
       settle(w, "preflight")
       check(shows("INSTALLED ground") == stays and w._themeShown == (stays and "user/urban" or "system/urban") and most == 1 and (stays or _G.ran == stops),
@@ -711,6 +711,7 @@ if selfTest then
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, 'if path then utils.themePath("files", path) end', "" },
     { "dashboard", "asked for once and not for new settings", RUNTIME, "(utils.askedFor ~= dashboard or utils.askedForModel ~= modelDashboard)", "utils.askedFor == nil" },
     { "dashboard", "the files' path kept with the choice", RUNTIME, 'return utils.themePath("files", themePathMemo.chosen), ', "return themePathMemo.chosen, " },
+    { "dashboard", "a file that loads run twice in the same call", RUNTIME, "local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile,", "local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(function(...) utils.runThemeFile(...) return utils.runThemeFile(...) end," },
     { "list", "the model's page by the old path", LIB, "local path = M.canonicalPath(M.resolveThemePath(dashboard, modelDashboard, PHASES[i]))", "local path = M.resolveThemePath(dashboard, modelDashboard, PHASES[i])" },
     { "list", "the Theme page by the old path", "app/pages/settings/dashboard/theme/page.lua", " or byPath[DashboardLib.canonicalPath(value)]", "" },
     { "list", "the Theme page writes the choice anew", "app/pages/settings/dashboard/theme/page.lua", "isSelection(src.theme_preflight) and src.theme_preflight", "isSelection(src.theme_preflight) and DashboardLib.canonicalPath(src.theme_preflight)" },
