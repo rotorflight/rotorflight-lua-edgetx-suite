@@ -1463,6 +1463,9 @@ local function standbyTexts(self, items, infoKind)
     self._standbyTexts.info_text = t("widgets.dashboard.standby.info_starting", "Dashboard startup is pending")
   elseif infoKind == "partial_telemetry" then
     self._standbyTexts.info_text = t("widgets.dashboard.standby.info_partial_telemetry", "Some telemetry is unavailable")
+  elseif string.sub(infoKind or "", 1, 14) == "theme_missing:" then
+    self._standbyTexts.info_text = string.format(t("widgets.dashboard.standby.info_theme_missing",
+      "Theme %s is missing: Default until it is back"), string.sub(infoKind, 15))
   end
   return self._standbyTexts
 end
@@ -1662,7 +1665,8 @@ local function standbyJobStep(self)
   self._compileBar = self._compileBar or function()
     return self._compileHolding and self._compileFill or nil
   end
-  local info = { text = texts.info_text or "", level = (infoKind == "api_unsupported" or infoKind == "competing_decoder") and "warning" or "info",
+  local info = { text = texts.info_text or "", level = (infoKind == "api_unsupported" or infoKind == "competing_decoder"
+    or string.sub(infoKind or "", 1, 14) == "theme_missing:") and "warning" or "info",
     progress = self._compileBar }
   job.previousElrsWidths = self._standbyCache.elrsActiveWidths or self._standbyCache.elrsWidths
   local preparingWidths = {}
@@ -3224,10 +3228,11 @@ local function updateConnectionState(self)
     standbyInfoKind = "suite_loading"
     statusLine = compileStatusLine(self, t)
   elseif not connected then
-    -- What the waiting screen found in the model's special functions (Standby.lookForDecoder) takes
-    -- the strip here and nowhere else: the line below it still says what the dashboard waits for.
-    standbyInfoKind = self._standbyModule and self._standbyModule.showsDecoder(self._standbyCache, self.zone.h)
-      and "competing_decoder" or "controller_missing"
+    -- What the waiting screen found in the model's special functions (Standby.lookForDecoder) and a theme
+    -- that is not on the card take the strip here and nowhere else: the line below it still says what the
+    -- dashboard waits for.
+    standbyInfoKind = self._standbyModule
+      and self._standbyModule.stripNotice(self._standbyCache, self.zone.h, self._themeMissing) or "controller_missing"
     if _G.rfsuite.paths.moveFailed then
       statusLine = (t and t("app.restart_radio.move_failed_short")) or "Settings not moved: card full?"
     else
@@ -3801,7 +3806,8 @@ local function loadThemeModuleForState(themePath, flightMode, again)
     loadError = ok and "not a theme module" or theme
     utils.themeStopped = not ok and isCpuLimitError(theme)
   end
-  utils.themeFellBack = true
+  -- Told apart: no file of it that could be run, and one that failed.
+  utils.themeFellBack = chunk == nil and "no file" or true
   _G.rfsuite.notePartFailed()
   -- Default has a screen of its own for the flight, whatever the theme says of its one file.
   if flightMode == "inflight" then stateKey = "inflight" end
@@ -5715,6 +5721,8 @@ function Runtime.new(zone, options)
   end
 
   local function reloadActiveTheme(self, staged)
+    -- What the standby screen's strip says of the theme before goes first: a load that is stopped says nothing.
+    self._themeMissing = nil
     -- What had failed by the time this load began: with one more, the start of the flight loads the theme (performBackgroundWork).
     self._partsFailedAtLoad = _G.rfsuite.partsFailed
     -- Counted while the load runs and taken back where it ends. Left standing it says that this one was cut off on the way,
@@ -5845,6 +5853,12 @@ function Runtime.new(zone, options)
     end
     self.themeStateKeys = themeStateKeys(declares)
     self._themeShown = utils.themeFellBack and "system/default" or selectedTheme
+    -- The reason for the standby screen's strip, with the theme's folder, which is all that is known of it: Default is there in
+    -- its place. Not in the pass that starts the flight, which has nothing to spare.
+    if module ~= nil and utils.themeFellBack == "no file" and self.flightMode ~= "inflight"
+        and ThemeApi and ThemeApi.missing(selectedTheme) then
+      self._themeMissing = "theme_missing:" .. string.match(selectedTheme, "([^/]+)/*$")
+    end
     -- A theme written for a newer suite is loaded like any other, and the pilot is told once (cells_notice.lua).
     -- One whose word stands while it is loaded again keeps it; one that has been told of loads nothing for it.
     local newer = self._newerTheme

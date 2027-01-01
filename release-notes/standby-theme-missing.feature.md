@@ -1,0 +1,1 @@
+- **The standby screen says when the chosen theme is not on the SD card and Default stands in for it (`widgets/dashboard/standby`)** (#1628)
