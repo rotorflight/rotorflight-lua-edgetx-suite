@@ -351,7 +351,7 @@ end
 -- The names installTool() below sets as globals. install() takes them away again, so a world is
 -- built without them unless the scenario that builds it asks for them.
 local TOOL_GLOBALS = {
-  "getRSSI", "getSourceValue", "getGeneralSettings", "getDateTime", "getRtcTime",
+  "getRSSI", "getGeneralSettings", "getDateTime", "getRtcTime",
   "getAvailableMemory", "dir", "mkdir", "GREY_DEFAULT", "EVT_EXIT_BREAK", "EVT_VIRTUAL_EXIT",
   "UNIT_RAW", "UNIT_VOLTS", "UNIT_AMPS", "UNIT_METERS_PER_SECOND", "UNIT_METERS", "UNIT_CELSIUS",
   "UNIT_PERCENT", "UNIT_MAH", "UNIT_RPMS", "UNIT_G", "UNIT_DEGREE",
@@ -522,6 +522,17 @@ function Stubs.install(root)
       return { id = name, name = name }
     end
     return nil
+  end
+
+  -- The value of a sensor and whether it still arrives, which every EdgeTX the suite runs on answers
+  -- (luaGetSourceValue, radio/src/lua/api_general.cpp): nothing at all for a sensor the radio does not have or has
+  -- never received, else the value, whether it is current and whether it came within the last moment. lib/sensors.lua
+  -- asks it on each read of the arming state and of the packed status words, so a world without it prices a read no
+  -- radio makes. A sensor here always arrives; a test of one that has stopped sets its own.
+  _G.getSourceValue = function(name)
+    local value = Stubs.sensors[name]
+    if value == nil then return nil end
+    return value, true, true
   end
 
   _G.getSensor = function(name)
@@ -739,11 +750,6 @@ function Stubs.installTool()
   _G.getRSSI = function()
     -- The reading, then the radio's low and critical warning levels.
     return 99, 45, 42
-  end
-
-  -- The sensor's last value, or nothing for a sensor the radio does not have.
-  _G.getSourceValue = function(name)
-    return Stubs.sensors[name]
   end
 
   _G.getGeneralSettings = function()

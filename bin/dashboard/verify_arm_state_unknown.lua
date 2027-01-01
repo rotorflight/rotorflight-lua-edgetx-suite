@@ -271,7 +271,9 @@ end
 
 -- The history: a governor state that comes late is where the governor stood, and only the one behind it is a change.
 do
-  local w = dashboard("rfstatus", 1, 0, "Gov")
+  -- Armed behind the connection: a craft that is met armed is not connected, and has no history.
+  local w = dashboard("rfstatus", 0, 0, "Gov")
+  Stubs.sensors["ARM"] = 1
   local function noted()
     local n, last = 0, nil
     for _, e in ipairs(w.state.eventLog or {}) do if e.kind == "governor" then n, last = n + 1, e.value end end
@@ -315,7 +317,8 @@ end
 -- Where the call ends at the first reading, as at the instruction limit, behind each thing that is stored of it: the history has
 -- the change behind it, and the announcements start from the first one.
 for _, last in ipairs({ "governorFirst", "eventGovernor", "governor", "governorSeen" }) do
-  local w, ended, start = dashboard("rfstatus", 1, 0, "Gov"), false, nil
+  local w, ended, start = dashboard("rfstatus", 0, 0, "Gov"), false, nil
+  Stubs.sensors["ARM"] = 1
   run(w, 60)
   local before = { governor = 0, governorSeen = false }
   w.state.governor, w.state.governorSeen, w.state.governorFirst, w.state.eventGovernor = nil, nil, nil, nil
