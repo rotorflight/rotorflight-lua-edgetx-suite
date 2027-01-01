@@ -44,6 +44,11 @@ from the radio sensors on its regular tick. If the link comes up while the model
 current radio readings keep MSP paused while the regular armed-state reader searches for its
 sensors. After the five-second hold, those radio readings can also show the disarm and resume MSP.
 
+If the link is lost in flight, the model still counts as armed when it comes back, until a disarm is
+received. If no armed state is received at all, and the suite was connected to the flight controller
+before the loss, it counts as armed for five more seconds and is then taken as disarmed, and the suite
+sends requests to the flight controller again. That is the same with either widget.
+
 ## Which widget to add
 
 | You want … | Add | Setup of the background service |
