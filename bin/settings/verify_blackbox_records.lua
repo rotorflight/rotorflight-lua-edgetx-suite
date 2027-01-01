@@ -50,12 +50,13 @@ local function newPage(spec, start, unidentified)
   end
   function queue:clear() end
   state.queue = queue
-  local accepted, setter
+  local accepted, setter, debugMode
   accepted = {}
   local controls = {
     STATIC_SECTION_H = 50,
     appendStaticSectionHeader = function() end,
-    appendComboSelect = function(_, _, _, _, label, _, current, set)
+    appendComboSelect = function(_, _, _, _, label, options, current, set)
+      if label == "Debug Mode" then debugMode = { options = options, current = current, set = set } end
       -- The logging mode: a value the flight controller uses at once, so its save sends no restart.
       if not setter and label == "Logging mode" then setter = { set = set, value = current == 1 and 2 or 1 } end
       return 40
@@ -93,9 +94,10 @@ local function newPage(spec, start, unidentified)
     wakePipeline = function() ticks = ticks + 1; pipeline.wakeup() end }
   function h.wakeup() h.wakePipeline(); page.wakeup(ctx) end
   function h.editor()
-    setter = nil; ctx.children = {}; page.build(ctx)
+    setter, debugMode = nil, nil; ctx.children = {}; page.build(ctx)
     return assert(setter, "editable control was not built")
   end
+  function h.debugMode() h.editor(); return assert(debugMode, "no Debug Mode row") end
   if start ~= false then page.wakeup(ctx) end
   return h
 end
@@ -309,6 +311,74 @@ for _, spec in ipairs(specs) do
     eq(drain(h, #spec.reads+1, changed), text(spec.reads), "recovered module reads full record")
     eq(h.page.canSave() and complete(h, changed), true, "recovered page ready")
   end)
+end
+
+-- Debug Mode: the flight controller is sent a number, so each name has to stand at the firmware's number for it. The firmware's list
+-- (debugType_e in its src/main/build/debug.h), from 0 on. New ones come at its end, and it reports how many it has: 82 in Rotorflight 4.6.
+do
+  local MODES = {}
+  for name in string.gmatch([[
+    NONE CYCLETIME BATTERY GYRO_FILTERED ACCELEROMETER PIDLOOP GYRO_SCALED RC_COMMAND RC_SETPOINT ESC_SENSOR SCHEDULER STACK
+    ESC_SENSOR_DATA ESC_SENSOR_FRAME ALTITUDE DYN_NOTCH DYN_NOTCH_TIME DYN_NOTCH_FREQ RX_FRSKY_SPI RX_SFHSS_SPI GYRO_RAW
+    DUAL_GYRO_RAW DUAL_GYRO_DIFF MAX7456_SIGNAL MAX7456_SPICLOCK SBUS FPORT RANGEFINDER RANGEFINDER_QUALITY LIDAR_TF
+    ADC_INTERNAL GOVERNOR SDIO CURRENT_SENSOR USB SMARTAUDIO RTH ITERM_RELAX ACRO_TRAINER SETPOINT RX_SIGNAL_LOSS RC_RAW
+    RC_DATA DYN_LPF RX_SPEKTRUM_SPI DSHOT_RPM_TELEMETRY RPM_FILTER RPM_SOURCE TTA AIRBORNE DUAL_GYRO_SCALED DSHOT_RPM_ERRORS
+    CRSF_LINK_STATISTICS_UPLINK CRSF_LINK_STATISTICS_PWR CRSF_LINK_STATISTICS_DOWN BARO GPS_RESCUE_THROTTLE_PID FREQ_SENSOR
+    FEEDFORWARD_LIMIT FEEDFORWARD BLACKBOX_OUTPUT GYRO_SAMPLE RX_TIMING D_LPF VTX_TRAMP GHST SCHEDULER_DETERMINISM
+    TIMING_ACCURACY RX_EXPRESSLRS_SPI RX_EXPRESSLRS_PHASELOCK RX_STATE_TIME PITCH_PRECOMP YAW_PRECOMP RESCUE RESCUE_ALTHOLD
+    CROSS_COUPLING ERROR_DECAY HS_OFFSET HS_BLEED GOV_MOTOR POLAR_RATE GYRO_CALIBRATION FBUS
+  ]], "%S+") do MODES[#MODES + 1] = name end
+  local function open(count, mode)
+    local h, records = newPage(specs[1]), {}
+    for cmd, bytes in pairs(initial) do records[cmd] = bytes end
+    records[59] = { count, 8, mode, 2 }
+    drain(h, 1, records)
+    return h
+  end
+  -- What the MSP_SET_DEBUG_CONFIG that a Save queues carries.
+  local function saved(h)
+    local at = #h.queue.entries + 1
+    assert(h.page.onSave(h.ctx) == true, "save did not start")
+    for _ = 1, 20 do
+      h.wakePipeline()
+      local msg = h.queue.entries[at]
+      if msg then
+        at = at + 1
+        if msg.command == 60 then return text(msg.payload) end
+        msg.processReply(msg, msg.command == 80 and { 1, table.unpack(h.queue.entries[at - 2].payload) } or {})
+      end
+    end
+  end
+  for _, count in ipairs({ 82, 83 }) do
+    scenario(specs[1], "debug modes of " .. count, function(eq)
+      local row = open(count, 0).debugMode()
+      eq(#row.options, count, "one entry for each mode the flight controller has")
+      for place, option in ipairs(row.options) do
+        eq(option.label, MODES[place], "name of " .. place - 1)
+        eq(option.value, place - 1, "number at " .. place - 1)
+      end
+    end)
+  end
+  scenario(specs[1], "a chosen debug mode", function(eq)
+    local h = open(82, 0)
+    local row = h.debugMode()
+    for _, option in ipairs(row.options) do
+      if option.label == "RPM_FILTER" then row.set(option.value); break end
+    end
+    eq(saved(h), "46,2", "RPM_FILTER is queued as the firmware's number")
+  end)
+  -- Newer firmware than this list: a mode without a name here, and one past the count itself.
+  for _, case in ipairs({ { 90, 85 }, { 82, 200 } }) do
+    scenario(specs[1], "unnamed debug mode " .. case[2], function(eq)
+      local h = open(case[1], case[2])
+      local row = h.debugMode()
+      eq(row.current, case[2], "the row holds the number as read")
+      eq(#row.options, case[1], "offers what the flight controller has")
+      if case[1] > case[2] then eq(row.options[case[2] + 1].label, "Custom " .. case[2], "shown by its number") end
+      edit(h)
+      eq(saved(h), case[2] .. ",2", "a save of another setting queues it as read")
+    end)
+  end
 end
 
 local function execute(fn, at)
