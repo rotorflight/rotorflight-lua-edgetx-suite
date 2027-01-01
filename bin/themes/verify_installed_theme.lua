@@ -141,6 +141,19 @@ local function chosen(more)
   return out
 end
 
+-- Runs `fn` with a stop at its instruction `at`. False where it came to its end before; an error of its own is none of the stop's.
+local function stoppedAt(at, fn)
+  local n, hit = 0, false
+  local ok, err = pcall(function()
+    debug.sethook(function() n = n + 1 if n == at then debug.sethook() hit = true error("CPU limit", 0) end end, "", 1)
+    fn()
+    debug.sethook()
+  end)
+  debug.sethook()
+  if not ok and not hit then error(err, 0) end
+  return hit
+end
+
 local function dashboardChecks()
   newWorld(true, INSTALLED)
   local w = newWidget(chosen())
@@ -326,7 +339,7 @@ local function dashboardChecks()
       for _ = 1, 400 do
         local before = _G.ran
         pass(w)
-        most = math.max(most, _G.ran <= stops and _G.ran - before or 0)
+        most = math.max(most, _G.ran - before)
       end
       settle(w, "preflight")
       check(shows("INSTALLED ground") == stays and w._themeShown == (stays and "user/urban" or "system/urban") and most == 1 and (stays or _G.ran == stops),
@@ -439,6 +452,40 @@ local function dashboardChecks()
   w = newWidget(chosen())
   check(settle(w, "preflight") and w._themeShown == "system/urban", "taken away, the shipped one is back", w._themeShown)
   check(#asked <= 2, "a radio without one is asked once for each theme", #asked)
+  -- The same for a choice that is still stored by the name of the entry it was before: it stands for the shipped one, and what is
+  -- stored is not written anew. With only the updater's record left as well.
+  for label, mark in pairs({ ["taken away"] = false, ["half taken away"] = true }) do
+    newWorld(mark, nil)
+    if mark then _G.mkdir(USER .. "urban") put(USER .. "urban/installed.json", "{}") end
+    local stored = { theme_preflight = "user/urban", cfg_user_urban_scheme = "old", cfg_system_urban_scheme = "mine" }
+    w = newWidget(stored)
+    check(settle(w, "preflight") and w._themeShown == "system/urban" and w.state.themeConfig.scheme == "mine" and stored.theme_preflight == "user/urban",
+      label .. ", chosen as its own entry before: the shipped one, with its settings", tostring(w._themeShown) .. " " .. stored.theme_preflight)
+  end
+  w = newWidget({ theme_preflight = "user/gone" })
+  check(settle(w, "preflight") and w._themeShown == "system/default", "a name that is nobody's still ends on Default", w._themeShown)
+  -- A pilot's own copy is not taken for one that is gone: with the asking stopped at each instruction, and on a card whose first
+  -- files cannot be opened yet.
+  do
+    newWorld(false, INSTALLED)
+    local Api, wrong, stops, ended = _G.rfsuite.require("widgets/dashboard/theme_api.lua"), nil, 0, false
+    for at = 1, 20000 do
+      _G.rfsuite.themeFiles = nil
+      ended = not stoppedAt(at, function() Api.files("user/urban") end)
+      if ended then break end
+      stops = stops + 1
+      if Api.files("user/urban") ~= "user/urban" or Api.files("system/urban") ~= "system/urban" then wrong = wrong or at end
+    end
+    check(ended and stops > 10 and wrong == nil, "its own copy stays its own, stopped anywhere while the card is asked", tostring(wrong) .. " of " .. stops)
+    for late = 1, 3 do
+      _G.rfsuite.themeFiles = nil
+      local open, n = io.open, 0
+      io.open = function(...) n = n + 1 if n > late then return open(...) end end
+      local path = Api.files("user/urban")
+      io.open = open
+      check(path == "user/urban", "and where the first " .. late .. " cannot be opened", path)
+    end
+  end
 
   -- One that does not load: the shipped one of the same name, not Default, and the same in each phase from then on.
   for label, files in pairs({
@@ -535,16 +582,102 @@ local function listChecks()
     if node.type == "choice" then for _, value in ipairs(node.values) do missing = missing or string.find(value, "not_installed", 1, true) ~= nil or string.find(value, "not installed", 1, true) ~= nil end end
   end
   check(#children > 5 and not missing, "the Theme page does not call it missing", #children)
+  local held = nil
+  for i = 1, 60 do
+    local name, value = debug.getupvalue(page.onSave, i)
+    if name == "ui" then held = value.config.theme_preflight end
+  end
+  check(held == "user/urban", "and a Save for another reason leaves it stored as it is", held)
   local read = Lib.readTheme("system/urban")
   check(read and read.path == "system/urban" and read.configurePath == USER .. "urban/configure.lua" and read.installed == true, "and read by itself the same",
     read and read.configurePath)
   -- One that has given its place back: the shipped one alone, and no second entry for it.
   _G.rfsuite.require("widgets/dashboard/theme_api.lua").giveUp("user/urban")
-  check(Lib.buildThemeOptions(themes)[2].label == "Urban", "one that has given its place back is not called installed in a list read before", Lib.buildThemeOptions(themes)[2].label)
+  check(Lib.buildThemeOptions(Lib.currentThemes(themes))[2].label == "Urban", "one that has given its place back is not called installed in a list read before",
+    Lib.buildThemeOptions(Lib.currentThemes(themes))[2].label)
   themes = Lib.listThemes(true)
   local at = Lib.getThemeByPath(themes, "user/urban")
   check(#themes == 4 and at == themes[2] and at.path == "system/urban" and not at.installed and Lib.readTheme("system/urban").installed == nil,
     "one that has given its place back is not listed", #themes)
+  -- The place given back behind a list that is kept, for the next visit or by a page that is open: all of the entry is the shipped
+  -- one's then, and no page speaks of a newer suite for it.
+  newWorld(true, with({ ["urban/init.lua"] = 'return { name = "Repository Urban", contract = 9, preflight = "ground.lua", configure = "configure.lua" }' }))
+  _G.rfsuite.preferences = { general = {}, dashboard = {} }
+  Lib = assert(loadScript(CORE .. "app/pages/settings/dashboard/lib.lua"))()
+  _G.dir = function(path)
+    local names, i = string.find(path, "/user/", 1, true) and { "urban" } or { "default", "urban" }, 0
+    return function() i = i + 1 return names[i] end
+  end
+  local Load = assert(loadScript(CORE .. "app/pages/settings/dashboard/theme_load.lua"))()
+  local open = { themes = Lib.listThemes() }
+  local before = open.themes
+  local function newer(list) return Lib.newerThemeChosen(list, { theme_preflight = "system/urban" }, { "theme_preflight" }) end
+  local function entry(list)
+    local theme = Lib.getThemeByPath(list, "system/urban")
+    return theme.name .. " " .. theme.id .. " " .. tostring(theme.installed ~= nil) .. " " .. tostring(theme.configurePath)
+  end
+  check(Load.ready(open, Lib) and open.themes == before and Lib.listThemes() == before and newer(before)
+    and entry(before) == "Repository Urban 2 true " .. USER .. "urban/configure.lua", "control: a list is kept while the installed one stands", entry(before))
+  prefs = { general = {}, dashboard = { theme_preflight = "system/urban" } }
+  page = assert(loadScript(CORE .. "app/pages/settings/dashboard/theme/page.lua"))()
+  local function drawn()
+    for _ = 1, 60 do
+      if not page.getViewState(function() end, nil, nil, prefs, false) then break end
+      page.wakeup()
+    end
+    local nodes, said, label = {}, false, ""
+    page.build({ children = nodes, x = 0, y = 0, w = 800, h = 400, preferences = prefs })
+    for _, node in ipairs(nodes) do
+      said = said or type(node.text) == "string" and string.find(node.text, "theme_newer", 1, true) ~= nil
+      if node.type == "choice" and label == "" then label = table.concat(node.values, ",") end
+    end
+    return said, label
+  end
+  local said, label = drawn()
+  check(said and string.find(label, "Repository Urban", 1, true) ~= nil, "control: the open page speaks of the newer suite", label)
+  state.themes, state.themesByPath = before, nil
+  check(string.find(says("system/urban"), "Repository Urban", 1, true) ~= nil, "control: the list of the models has its name", says("system/urban"))
+  _G.rfsuite.require("widgets/dashboard/theme_api.lua").giveUp("user/urban")
+  local SHIPPED = "Urban 2 false " .. CORE .. "widgets/dashboard/themes/urban/configure.lua"
+  check(entry(Lib.listThemes()) == SHIPPED and not newer(Lib.listThemes()), "given back, the kept list has the shipped one's entry", entry(Lib.listThemes()))
+  check(Load.ready(open, Lib) and entry(open.themes) == SHIPPED and not newer(open.themes), "and the list of a page that is open", entry(open.themes))
+  said, label = drawn()
+  check(not said and string.find(label, "Repository", 1, true) == nil, "the open page draws it so", label)
+  state.themes = open.themes
+  check(string.find(says("system/urban"), "Repository", 1, true) == nil, "the list of the models too", says("system/urban"))
+  -- Its index stopped at each instruction as it is made anew: the next build has the new one.
+  do
+    local wrong, stops, ended = nil, 0, false
+    for at = 1, 20000 do
+      state.themes, state.themesByPath, state.themesIndexed = before, nil, nil
+      says("system/urban")
+      state.themes = open.themes
+      ended = not stoppedAt(at, function() says("system/urban") end)
+      if ended then break end
+      stops = stops + 1
+      if string.find(says("system/urban"), "Repository", 1, true) then wrong = wrong or at end
+    end
+    check(ended and stops > 20 and wrong == nil, "its index, stopped anywhere, is not taken for the new one", tostring(wrong) .. " of " .. stops)
+  end
+  -- The list read with a stop at each instruction of the scan, and the place given back right behind the stop or behind the scan.
+  for label, atOnce in pairs({ ["behind the stop"] = true, ["behind the scan"] = false }) do
+    local wrong, stops, ended = nil, 0, false
+    for at = 1, 50000 do
+      _G.rfsuite.themeFiles = nil
+      local Api, job = _G.rfsuite.require("widgets/dashboard/theme_api.lua"), Lib.newThemeScan(true)
+      ended = not stoppedAt(at, function() while not job.step() do end end)
+      if ended then break end
+      stops = stops + 1
+      -- Stopped with the list handed out, that is behind the scan.
+      local through = job.themes ~= nil
+      if atOnce then Api.files("system/urban") Api.giveUp("user/urban") end
+      while not job.step() do end
+      if not atOnce then Api.giveUp("user/urban") end
+      local found = entry(atOnce and not through and job.themes or Lib.currentThemes(job.themes))
+      if found ~= SHIPPED or #job.themes ~= 2 then wrong = wrong or at .. ": " .. found end
+    end
+    check(ended and stops > 200 and wrong == nil, "a scan stopped anywhere, the place given back " .. label .. ": the shipped one's entry", tostring(wrong) .. " of " .. stops)
+  end
   newWorld(false, INSTALLED)
   Lib = assert(loadScript(CORE .. "app/pages/settings/dashboard/lib.lua"))()
   _G.dir = function(path) local names, i = { "urban" }, 0 return function() i = i + 1 return names[i] end end
@@ -558,8 +691,10 @@ local GROUPS = { dashboard = dashboardChecks, list = listChecks }
 if selfTest then
   local API, RUNTIME, LIB = "widgets/dashboard/theme_api.lua", "widgets/dashboard/runtime.lua", "app/pages/settings/dashboard/lib.lua"
   local MUTATIONS = {
-    { "dashboard", "a copy without the record taken", API, 'there(folder .. "installed.json") and ', "" },
-    { "dashboard", "a half installed one taken", API, ' and there(folder .. "init.lua")', "" },
+    { "dashboard", "a copy without the record taken", API, ' and there(folder .. "installed.json")', "" },
+    { "dashboard", "a half installed one taken", API, "shipped and own and there(", "shipped and there(" },
+    { "dashboard", "one taken away leaves Default to a choice of before", API, "shipped and not own and system or user", "user" },
+    { "dashboard", "a card not read yet taken for an empty folder", API, 'there(SYSTEM_THEMES .. name .. "/init.lua"), there(folder .. "init.lua")', 'true, there(folder .. "init.lua")' },
     { "dashboard", "asked at each load", API, "local name = known[path] == nil and ", "local name = " },
     { "dashboard", "the theme told the user path", API, 'path = M.canonical((user and "user/" or "system/") .. string.match(folder, "([^/]+)/$"))', 'path = (user and "user/" or "system/") .. string.match(folder, "([^/]+)/$")' },
     { "dashboard", "the settings of the path the files have", RUNTIME, 'utils.themePath("canonical", selectedTheme)', "selectedTheme" },
@@ -576,19 +711,25 @@ if selfTest then
     { "dashboard", "the flight's theme not asked for on the ground", RUNTIME, 'if path then utils.themePath("files", path) end', "" },
     { "dashboard", "asked for once and not for new settings", RUNTIME, "(utils.askedFor ~= dashboard or utils.askedForModel ~= modelDashboard)", "utils.askedFor == nil" },
     { "dashboard", "the files' path kept with the choice", RUNTIME, 'return utils.themePath("files", themePathMemo.chosen), ', "return themePathMemo.chosen, " },
+    { "dashboard", "a file that loads run twice in the same call", RUNTIME, "local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile,", "local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(function(...) utils.runThemeFile(...) return utils.runThemeFile(...) end," },
     { "list", "the model's page by the old path", LIB, "local path = M.canonicalPath(M.resolveThemePath(dashboard, modelDashboard, PHASES[i]))", "local path = M.resolveThemePath(dashboard, modelDashboard, PHASES[i])" },
-    { "list", "the Theme page by the old path", "app/pages/settings/dashboard/theme/page.lua", "isSelection(src.theme_preflight) and DashboardLib.canonicalPath(src.theme_preflight)", "isSelection(src.theme_preflight) and src.theme_preflight" },
+    { "list", "the Theme page by the old path", "app/pages/settings/dashboard/theme/page.lua", " or byPath[DashboardLib.canonicalPath(value)]", "" },
+    { "list", "the Theme page writes the choice anew", "app/pages/settings/dashboard/theme/page.lua", "isSelection(src.theme_preflight) and src.theme_preflight", "isSelection(src.theme_preflight) and DashboardLib.canonicalPath(src.theme_preflight)" },
+    { "list", "a step taken again takes the installed one for the shipped", LIB, "shipped.installed or shipped", "shipped" },
+    { "list", "the index noted as made before it is", "app/pages/settings/dashboard/overrides/page.lua", "    ui.themesByPath = byPath\n    ui.themesIndexed = ui.themes\n", "    ui.themesIndexed = ui.themes\n    ui.themesByPath = byPath\n" },
+    { "list", "a place given back during the scan", LIB, "themesCache = M.currentThemes(themes)", "themesCache = themes" },
     { "list", "one given back listed under its old name", API, " or M.files(path) == system)", ")" },
     { "list", "the model called without a theme", "app/pages/settings/dashboard/overrides/page.lua", " or ui.themesByPath[DashboardLib.canonicalPath(path)]", "" },
     { "list", "the entry of before not found", LIB, "  if other ~= wanted then return M.getThemeByPath(themes, other) end\n", "" },
     { "list", "listed beside the shipped one", LIB, "if shipped and M.canonicalPath(theme.path) == shipped.path then", "if false then" },
-    { "list", "listed as installed behind the place given back", LIB, "if installedInPlace(shipped.path) then", "if true then" },
-    { "list", "the entry does not say so", LIB, "if not theme.installed or not installedInPlace(theme.path) then return theme.name end", "if true then return theme.name end" },
-    { "list", "an old list says so for ever", LIB, "if not theme.installed or not installedInPlace(theme.path) then", "if not theme.installed then" },
+    { "list", "the entry does not say so", LIB, "if not theme.installed then return theme.name end", "if true then return theme.name end" },
+    { "list", "the kept list stays as it was read", LIB, "      themesCache = M.currentThemes(themesCache)\n", "" },
+    { "list", "the list of an open page stays as it was read", "app/pages/settings/dashboard/theme_load.lua", "  ui.themes = lib.currentThemes(ui.themes)\n", "" },
+    { "list", "the kept list changed under the index of the models", LIB, "if now == themes then now = table.move(themes, 1, #themes, 1, {}) end", "" },
     { "list", "a copy put in the shipped one's place", LIB, "if shipped and M.canonicalPath(theme.path) == shipped.path then", "if shipped then" },
     { "list", "the shipped one's settings page", LIB, 'source == "system" and installedInPlace(wanted) and USER_THEMES_LOAD_PATH or src.load', "src.load" },
-    { "list", "listed by the path its files have", LIB, 'theme.id, theme.path, theme.installed = shipped.id, shipped.path, true', 'theme.id, theme.installed = shipped.id, true' },
-    { "list", "taken for the suite's own code", LIB, 'theme.id, theme.path, theme.installed = shipped.id, shipped.path, true', 'theme.id, theme.path, theme.installed, theme.source = shipped.id, shipped.path, true, "system"' },
+    { "list", "listed by the path its files have", LIB, 'theme.id, theme.path, theme.installed = shipped.id, shipped.path, shipped.installed or shipped', 'theme.id, theme.installed = shipped.id, shipped' },
+    { "list", "taken for the suite's own code", LIB, 'theme.id, theme.path, theme.installed = shipped.id, shipped.path, shipped.installed or shipped', 'theme.id, theme.path, theme.installed, theme.source = shipped.id, shipped.path, shipped, "system"' },
   }
   quiet = true
   for _, group in pairs(GROUPS) do group() end

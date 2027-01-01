@@ -10,7 +10,7 @@ RFSuite loads dashboard themes from two folders: the shipped ones from `/SCRIPTS
 
 Both folders are listed, so a theme in the user folder is an additional choice in the theme selector under *System* → *Settings* → *Dashboard* → *Theme* rather than a replacement: a copy that keeps the original's `name` appears in the list twice, once for each folder. Give a copy a name of its own.
 
-A theme that the RFSuite updater installs is different where RFSuite brings one of the same name, Urban for example: the installed one takes that one's place. There is one entry, *Urban (installed)*, it keeps everything you have set for Urban, and when you remove the theme with the updater the one that came with RFSuite is back with the same settings. If you had chosen it as an entry of its own with an earlier RFSuite, you now have the one entry with the settings of Urban. A theme folder you copy onto the card yourself never takes another theme's place.
+A theme that the RFSuite updater installs is different where RFSuite brings one of the same name, Urban for example: the installed one takes that one's place. There is one entry, *Urban (installed)*, it keeps everything you have set for Urban, and when you remove the theme with the updater the one that came with RFSuite is back with the same settings. If you had chosen it as an entry of its own with an earlier RFSuite, you now have the one entry with the settings of Urban, also after you have removed the theme. The same goes for a copy of your own under the name of a theme that comes with RFSuite: once you delete its folder, a choice of it shows the one that came with RFSuite. A theme folder you copy onto the card yourself never takes another theme's place.
 
 ## Structure of a theme
 

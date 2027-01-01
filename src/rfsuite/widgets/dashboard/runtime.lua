@@ -6765,7 +6765,8 @@ function Runtime.new(zone, options)
       -- A standby build is queued one pass before it draws. Fullscreen may be closed between
       -- those passes without sending an event, so discard the stale job before it can put the
       -- fullscreen-only Suite control into a widget zone (or omit it after entering fullscreen).
-      if self._job.kind == "standby" and self._job.fullscreen ~= (event ~= nil) then
+      -- The line at the zone's lower edge (cells_notice.lua) would be noted as told, and the build of fullscreen takes it away.
+      if (self._job.kind == "standby" or self._job.kind == "cells_notice") and self._job.fullscreen ~= (event ~= nil) then
         self._job = nil
         self.built = false
         self.renderKey = nil
@@ -6831,8 +6832,9 @@ function Runtime.new(zone, options)
         end
       end
       local stepOk, stepDone = pcall(utils.asNext, self, job.step)
-      -- The scene has just been built, by whatever theme: the notice goes over it in the same pass.
-      if stepOk and stepDone and jobKind == "scene" and self._cellsTile ~= nil then
+      -- The scene has just been built, by whatever theme: the notice goes over it in the same pass. Asked by the step: a theme can
+      -- call a view for fullscreen "scene" as well.
+      if stepOk and stepDone and job.step == sceneJobStep and self._cellsTile ~= nil then
         local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
         if CellsNotice then stepOk, stepDone = pcall(CellsNotice.lay, self) end
       end
@@ -7348,7 +7350,7 @@ function Runtime.new(zone, options)
     local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
     if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil
         or (saves and saves.cutByArm or self._newerTheme ~= nil) and self.state.armed ~= true)
-        and self._job == nil and self.built and jobKind == "scene" then
+        and self._job == nil and self.built and jobStep == sceneJobStep then
       local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
       if CellsNotice then CellsNotice.step(self)
       else
