@@ -1,15 +1,6 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Common = nil
 local Controls = nil
@@ -87,10 +78,10 @@ local state = {
 }
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not LoadingOverlay then LoadingOverlay = loadModule("ui/loading_overlay.lua") end
-  if Env == nil then Env = loadModule("lib/env.lua") or false end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  if not LoadingOverlay then LoadingOverlay = _G.rfsuite.require("ui/loading_overlay.lua") end
+  if Env == nil then Env = _G.rfsuite.require("lib/env.lua") or false end
   if not t then t = Common and Common.pageT("logs") or nil end
 end
 
@@ -743,7 +734,7 @@ function M.getHeaderActions()
 end
 
 function M.onHelp(ctx)
-  local help = loadModule("app/pages/logs/help.lua")
+  local help = _G.rfsuite.loadForVisit("app/pages/logs/help.lua")
   if type(help) == "function" then
     return help(ctx)
   end
@@ -831,7 +822,7 @@ function M.wakeup(ctx)
   -- The pass that answers the summary is the same one that indexes the file for the plot, so
   -- opening the plot afterwards reads nothing again.
   if state.loading and state.selectedFilePath then
-    if not Graph then Graph = loadModule("app/pages/logs/graph.lua") end
+    if not Graph then Graph = _G.rfsuite.loadForVisit("app/pages/logs/graph.lua") end
     if not Graph then
       state.loading = false
       state.summary = nil
@@ -948,7 +939,7 @@ end
 -- `direct` opens the plot from the list: the engine then indexes the log without the summary,
 -- which is the larger part of a summary walk's cost.
 local function openGraph(direct)
-  if not Graph then Graph = loadModule("app/pages/logs/graph.lua") end
+  if not Graph then Graph = _G.rfsuite.loadForVisit("app/pages/logs/graph.lua") end
   if not Graph then return false end
   state.view = "graph"
   state.pickCurves = false

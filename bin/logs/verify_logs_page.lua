@@ -38,6 +38,8 @@ loadScript = function(path)
   if modules[key] then return function() return modules[key] end end
   error("unexpected module " .. path)
 end
+-- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+assert(loadfile("src/rfsuite/lib/require.lua"))()
 
 -- A local of the page, reached through the upvalues of its exported functions.
 local function find(fn, name, seen)

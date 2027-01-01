@@ -9,19 +9,12 @@
 -- The steps are loaded one at a time from steps/, and the Events pages they use are made when a
 -- step opens and dropped when it closes.
 
-local BASE = _G.rfsuite.paths.core .. "/"
-
-local function loadModule(path)
-  local chunk = assert(loadScript(BASE .. path, "t"))
-  return chunk()
-end
-
 local Common = nil
 local t = nil
-local CardFlow = loadModule("app/pages/wizards/card_flow.lua")
+local CardFlow = assert(_G.rfsuite.loadForVisit("app/pages/wizards/card_flow.lua"))
 
 local function ensureT()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
+  if not Common then Common = assert(_G.rfsuite.require("app/pages/settings/common.lua")) end
   if not t then t = Common.pageT("alerts_setup") end
 end
 
@@ -51,8 +44,8 @@ end
 -- One step's state: the Events pages it draws from, made when it opens.
 local function openStep(index, ctx)
   ensureT()
-  local spec = loadModule(STEPS[index].path)
-  local CategoryPage = loadModule("app/pages/settings/audio/events/category_page.lua")
+  local spec = assert(_G.rfsuite.loadForVisit(STEPS[index].path))
+  local CategoryPage = assert(_G.rfsuite.loadForVisit("app/pages/settings/audio/events/category_page.lua"))
   local pages = {}
   local function eventsPage(section)
     local p = pages[section]

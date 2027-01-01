@@ -18,14 +18,6 @@
 
 local M = {}
 
-local function loadModule(path)
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/" .. path, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 local function copyFlat(src)
   if type(src) ~= "table" then return nil end
   local out = {}
@@ -82,7 +74,7 @@ end
 -- The restart a failed save offers (PREFLIGHT .. VERIFY) is not counted: whatever a rollback
 -- writes then is the stored record, which is what the board boots with anyway.
 function M.saveWriting()
-  local SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua")
+  local SavePipeline = _G.rfsuite.require("tasks/msp/save_pipeline.lua")
   if not SavePipeline or type(SavePipeline.getProgress) ~= "function" then return false end
   local progress = SavePipeline.getProgress()
   local phases = SavePipeline.PHASE or {}
@@ -95,7 +87,7 @@ end
 --- write sets every output (servo_override_all).
 function M.new(opts)
   opts = opts or {}
-  local api = loadModule("tasks/msp/api/" .. tostring(opts.api) .. ".lua") or {}
+  local api = _G.rfsuite.loadForVisit("tasks/msp/api/" .. tostring(opts.api) .. ".lua") or {}
   return setmetatable({
     api = opts.api,
     command = api.writeCommand,
@@ -238,10 +230,10 @@ end
 function Override:enable(queue, readyCheck, refresh)
   -- An admission whose question never got onto the queue (an instruction-limit stop) is asked anew.
   if self.active or (self.admission and self.admission.asked) or type(readyCheck) ~= "function" then return false end
-  local runtime = _G.__rfsuite_msp_runtime_module or loadModule("tasks/msp/runtime.lua")
+  local runtime = _G.__rfsuite_msp_runtime_module or _G.rfsuite.require("tasks/msp/runtime.lua")
   local gate = runtime and runtime.pageIdentity and runtime.pageIdentity()
   local identity = gate and gate.captureLiveIdentity()
-  self.time = self.time or (_G.rfsuite.require or loadModule)("lib/override_timeout.lua")
+  self.time = self.time or _G.rfsuite.require("lib/override_timeout.lua")
   if not identity or not self.time then return false end
   local admission = {}
   self.admission = admission
@@ -382,11 +374,11 @@ end
 --- Ask before switching. spec: title, message, uncertainText, onConfirm. The text about an
 --- unreadable armed state is added only when switching on.
 function Override:confirm(spec)
-  local Dialog = loadModule("ui/confirm_dialog.lua")
+  local Dialog = _G.rfsuite.require("ui/confirm_dialog.lua")
   if not Dialog or type(Dialog.show) ~= "function" then return false end
   local message = spec.message or ""
   if not self.active and spec.uncertainText then
-    local Armed = loadModule("lib/armed.lua")
+    local Armed = _G.rfsuite.require("lib/armed.lua")
     if Armed and type(Armed.isUncertain) == "function" and Armed.isUncertain() == true then
       message = spec.uncertainText .. "\n\n" .. message
     end
@@ -510,7 +502,7 @@ end
 --   }
 
 local function queueNow()
-  local runtime = _G.__rfsuite_msp_runtime_module or loadModule("tasks/msp/runtime.lua")
+  local runtime = _G.__rfsuite_msp_runtime_module or _G.rfsuite.require("tasks/msp/runtime.lua")
   local state = runtime and runtime.getState()
   return state and state.queue
 end

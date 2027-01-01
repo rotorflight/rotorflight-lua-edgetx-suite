@@ -1,0 +1,7 @@
+{
+  "id": "api-tester-request-ends",
+  "name": "API tester, a request that ends before its message is out",
+  "commands": [
+    "lua5.3 bin/developer/verify_api_tester_request_ends.lua"
+  ]
+}

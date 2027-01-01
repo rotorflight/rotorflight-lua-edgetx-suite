@@ -35,6 +35,7 @@ local function newSuite()
     if not _G.rfsuite.modules[path] then _G.rfsuite.modules[path] = chunk(path)() end
     return _G.rfsuite.modules[path]
   end
+  _G.rfsuite.loadForVisit = function(path) return chunk(path)() end
 end
 function loadScript(path) return loadfile(ROOT .. string.sub(path, #PATHS.core + 2)) end
 
