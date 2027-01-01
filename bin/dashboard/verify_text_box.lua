@@ -21,6 +21,15 @@ local Utils = _G.rfsuite.require("widgets/dashboard/objects/common.lua")
 local Text = _G.rfsuite.require("widgets/dashboard/objects/text/telemetry.lua")
 local RECT = { x = 0, y = 0, w = 200, h = 100 }
 
+local function moved(value, transform)
+  if type(value) ~= "number" then return value end
+  if transform == "floor" then return math.floor(value)
+  elseif transform == "ceil" then return math.ceil(value)
+  elseif transform == "round" then return math.floor(value + 0.5)
+  elseif type(transform) == "number" then return value * transform end
+  return value
+end
+
 -- What stands in the box, worked out from nothing but the reading and what the box says in this frame.
 local function wanted(reading, source, transform, decimals, unit, fahrenheit, feet)
   local value = reading
@@ -31,31 +40,40 @@ local function wanted(reading, source, transform, decimals, unit, fahrenheit, fe
     if type(value) == "number" then value = value * 3.28084 end
     unit, decimals = "ft", nil
   end
-  if type(value) == "number" then
-    if transform == "floor" then value = math.floor(value)
-    elseif transform == "ceil" then value = math.ceil(value)
-    elseif transform == "round" then value = math.floor(value + 0.5)
-    elseif type(transform) == "number" then value = value * transform end
-  end
+  value = moved(value, transform)
   local text
   if value == nil then text = "--"
   elseif type(value) ~= "number" then text = tostring(value)
   elseif decimals then text = string.format("%." .. decimals .. "f", value)
   else text = tostring(math.floor(value + 0.5)) end
-  return text .. (unit or ""), value
+  return text .. (unit or "")
 end
 
--- Moving, standing, gone, back at the same figure, back at another, and changes too small to show.
-local RUN = { 48.2, 48.2, 48.2, 48.4, 48.4, 51.7, nil, nil, 51.7, 51.7, 12, 12, 0, 0, nil, 0, -3.5, -3.5, 48.2, 95.5, 95.5, 120.25, 120.25, 48.2 }
-local LAST = 24
+-- Moving, standing, gone, back at the same figure, back at another, changes too small to show, and one that rounding takes to a limit.
+local RUN = { 48.2, 48.2, 48.2, 48.4, 48.4, 51.7, nil, nil, 51.7, 51.7, 12, 12, 0, 0, nil, 0, -3.5, -3.5, 48.2, 95.5, 95.5, 120.25, 120.25, 48.2, 50.2 }
+local LAST = 25
 local LIMITS = { { value = 50, textcolor = 11 }, { value = 100, textcolor = 22 }, { value = 1000, textcolor = 33 } }
+
+-- The first limit the reading does not pass, behind the transform. A temperature and its limits are in the unit of the settings,
+-- a height is in metres also where its text is in feet.
+local function wantedColour(reading, source, transform, fahrenheit)
+  if reading == nil then return WHITE end
+  local inF = fahrenheit and (source == "esc_temp" or source == "mcu_temp")
+  local value = moved(inF and reading * 9 / 5 + 32 or reading, transform)
+  for _, limit in ipairs(LIMITS) do
+    if value <= (inF and limit.value * 9 / 5 + 32 or limit.value) then return limit.textcolor end
+  end
+  return WHITE
+end
+eq(wantedColour(120.25, "rpm", 0.1, false), 11, "a tenth of 120.25 is under the first limit (control)")
+eq(wantedColour(120.25, "rpm", nil, false), 33, "and 120.25 itself is not (control)")
 
 local boxes, dynamic = 0, 0
 for _, fahrenheit in ipairs({ false, true }) do
   for _, feet in ipairs({ false, true }) do
     _G.rfsuite.preferences = { localizations = { temperature_unit = fahrenheit and 1 or 0, altitude_unit = feet and 1 or 0 } }
     for _, source in ipairs({ "voltage", "rpm", "esc_temp", "mcu_temp", "altitude", "TPWR" }) do
-      for t, transform in ipairs({ false, "floor", "ceil", "round", 0.1, "moving" }) do
+      for _, transform in ipairs({ false, "floor", "ceil", "round", 0.1, "moving" }) do
         for _, decimals in ipairs({ false, 0, 2, "moving" }) do
           for _, unit in ipairs({ false, "V", "moving" }) do
             for _, way in ipairs({ "plain", "function" }) do
@@ -87,21 +105,17 @@ for _, fahrenheit in ipairs({ false, true }) do
                 state.voltage, state.rpm, state.escTemp, state.mcuTemp = reading, reading, reading, reading
                 state.derived = { altitude = reading, TPWR = reading }
                 local from = way == "function" and box.source() or source
-                local text, shown = wanted(reading, from, transform == "moving" and part("transform") or transform, decimals == "moving" and part("decimals") or decimals or nil,
+                -- Written out: the part may answer nil.
+                local change = transform
+                if transform == "moving" then change = part("transform") end
+                local text = wanted(reading, from, change, decimals == "moving" and part("decimals") or decimals or nil,
                   unit == "moving" and part("unit") or unit or nil, fahrenheit, feet)
                 local label = string.format("%s%s%s, transform %s, decimals %s, unit %s, source %s, frame %d", source, fahrenheit and ", F" or "", feet and ", ft" or "",
                   tostring(transform), tostring(decimals), tostring(unit), way, i)
                 -- EdgeTX asks for the colour first, the text behind it, and either again in the next frame.
                 local colour = type(node.color) == "function" and node.color() or node.color
                 eq(type(node.text) == "function" and node.text() or node.text, text, label)
-                -- A limit is a figure in the unit the reading has, Celsius for a temperature and metres for a height.
-                local isTemp = from == "esc_temp" or from == "mcu_temp"
-                local plain = isTemp and fahrenheit and shown and (shown - 32) * 5 / 9 or shown
-                if from == "altitude" then plain = reading end
-                if t == 1 and way == "plain" then
-                  local expected = plain == nil and WHITE or plain < 50 and 11 or plain < 100 and 22 or 33
-                  eq(colour, expected, label .. ", colour")
-                end
+                eq(colour, wantedColour(reading, from, change, fahrenheit), label .. ", colour")
               end
             end
           end
