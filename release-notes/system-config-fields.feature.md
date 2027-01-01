@@ -1,0 +1,1 @@
+- **The System Status page shows the flight mode and what blocks the arming (`tools/diagnostics/system_status`)**

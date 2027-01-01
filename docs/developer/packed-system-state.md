@@ -20,6 +20,14 @@ integer, or `nil`. Flags decode to booleans; enums and the three profiles (one-b
 firmware sends them) to integers. Reserved bits are ignored. A word that is not a whole number
 from 0 to `0x7FFFFFFF` is refused (bit 31 is reserved in both words); a zero is valid data.
 
+`flight_mode` and `arming_block` of `system_config` are younger than the word. Firmware before them sends the
+same word under the same MSP API version, 12.10, with both at 0, and nothing in it says which firmware it is.
+So a value other than 0 is always reliable; a 0 means "acro" or "nothing blocks" only once either field has had
+another value from the same flight controller. The System Status page keeps that note for as long as it
+sees the word arrive, and drops it where its reads pause for more than 2 seconds (`fieldsSent` in its
+`page.lua`). `arming_block` is the number of the lowest set bit of the
+firmware's `armingDisableFlags_e`, plus 1, and 0 where none is set: one reason, not the list. The list is the sensor *Arming Disable Flags* (`ARMD`).
+
 `read(Sensors, source)` is `decode(source, Sensors.getLiveValue(source))`, and `nil` when the
 sensor module has no `getLiveValue`. Call it from a bounded wakeup pass and cache the result for
 reactive properties rather than calling it from a property.
