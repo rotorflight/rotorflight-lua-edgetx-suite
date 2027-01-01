@@ -23,27 +23,7 @@
 
 local M = {}
 
-local requireModule = (_G.rfsuite and _G.rfsuite.require)
-if not requireModule then
-  local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local rChunk = loadScript(_G.rfsuite.paths.core .. "/lib/require.lua", mode)
-  if rChunk then
-    local ok, res = pcall(rChunk)
-    if ok and type(res) == "function" then
-      requireModule = res
-    end
-  end
-end
-requireModule = requireModule or function(path)
-  local fullPath = string.sub(path, 1, 1) == "/" and path or (_G.rfsuite.paths.core .. "/" .. path)
-  local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local chunk = loadScript(fullPath, mode)
-  if chunk then
-    local ok, mod = pcall(chunk)
-    if ok and type(mod) == "table" then return mod end
-  end
-  return nil
-end
+local requireModule = _G.rfsuite.require
 
 local Functions = requireModule("widgets/dashboard/inflight/functions.lua")
 local Setup = requireModule("widgets/dashboard/inflight/setup.lua")

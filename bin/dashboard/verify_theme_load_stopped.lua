@@ -15,6 +15,8 @@ local USER = "/SCRIPTS/RFSUITE/user/dashboard/"
 -- whose search was stopped is searched again a few seconds later.
 local WATCHED, CHANGE_AT, PASSES = 8, 30, 60
 local EDGE = 40 -- the entry point's own first and last instructions, outside its pcall
+-- A theme's init.lua is some forty instructions, which the stops above can step over: those of a pilot's are stopped by themselves.
+local MANIFEST, IN_MANIFEST = "srb-rc/init.lua", 5
 local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 local say = print
@@ -77,8 +79,9 @@ end
 
 local pcall = pcall
 --- Switch the radio on with `theme`, change to `other` in refresh CHANGE_AT, and stop refresh `inCall` at its instruction
---- `stopAt`. `fault.text` is raised in every second half. Answers the picture, the cost of that refresh, and where it was stopped.
-local function run(theme, other, inCall, stopAt, fault)
+--- `stopAt`. `fault.text` is raised in every second half. With `only`, the instructions of that file alone are counted and stopped.
+--- Answers the picture, the cost of that refresh, and where it was stopped.
+local function run(theme, other, inCall, stopAt, fault, only)
   local clock = powerOn(theme)
   _G.print = function() end
   local main = assert(loadScript("/WIDGETS/rfsuite/main.lua"))()
@@ -111,6 +114,7 @@ local function run(theme, other, inCall, stopAt, fault)
       debug.sethook(function()
         local here = debug.getinfo(2, "S").source
         if not (string.find(here, "src/", 1, true) or string.find(here, "bin/themes/fixtures/", 1, true)) or string.find(here, "/i18n/en.lua", 1, true) then return end
+        if only and not string.find(here, only, 1, true) then return end
         cost = cost + 1
         if cost == stopAt then
           at = string.gsub(here, "^@?%./", "") .. ":" .. debug.getinfo(2, "l").currentline
@@ -139,10 +143,9 @@ for _, case in ipairs(CASES) do
     check(string.find(whole, "theme " .. shown .. " true " .. shown, 1, true) and not string.find(whole, "readings \n", 1, true)
       and string.find(whole, "a screen stands true", 1, true), name .. ": the undisturbed dashboard has its theme (control)")
     local stops, bad, first = 0, 0, nil
-    for call = from, from + WATCHED - 1 do
-      local _, cost = run(case[1], other, call)
-      for stopAt = EDGE, cost - EDGE, STRIDE do
-        local got, _, at = run(case[1], other, call, stopAt)
+    local function stopEach(call, firstAt, lastAt, step, only)
+      for stopAt = firstAt, lastAt, step do
+        local got, _, at = run(case[1], other, call, stopAt, nil, only)
         stops = stops + 1
         if got ~= whole then
           bad = bad + 1
@@ -154,9 +157,22 @@ for _, case in ipairs(CASES) do
         end
       end
     end
+    for call = from, from + WATCHED - 1 do
+      local _, cost = run(case[1], other, call)
+      stopEach(call, EDGE, cost - EDGE, STRIDE)
+    end
     check(stops * STRIDE > 40000, name .. ": enough stops (control), " .. stops)
     check(bad == 0, string.format("%s: %d stops, %d leave another dashboard%s", name, stops, bad, first and ("; first " .. first) or ""))
     say(string.format("%s: %d stops in %d refreshes, %d leave another dashboard", name, stops, WATCHED, bad))
+    if shown == "user/srb-rc" then
+      stops, bad, first = 0, 0, nil
+      for call = from, from + WATCHED - 1 do
+        local _, cost = run(case[1], other, call, nil, nil, MANIFEST)
+        stopEach(call, 1, cost, IN_MANIFEST, MANIFEST)
+      end
+      check(stops >= 5, name .. ": enough stops in its init.lua (control), " .. stops)
+      check(bad == 0, string.format("%s: %d stops in its init.lua, %d leave another dashboard%s", name, stops, bad, first and ("; first " .. first) or ""))
+    end
   end
   for text, times in pairs({ ["CPU limit"] = 3, ["a fault"] = 1 }) do
     local fault = { raised = 0, text = text }

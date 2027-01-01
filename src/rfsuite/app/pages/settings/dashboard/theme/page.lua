@@ -133,7 +133,8 @@ local function resolveSelections()
     local value = ui.config[key]
     local theme = nil
     if isSelection(value) then
-      theme = byPath[value] or false
+      -- One stored by the name of an entry that the shipped theme's stands for now (lib.lua, canonicalPath).
+      theme = byPath[value] or byPath[DashboardLib.canonicalPath(value)] or false
       if theme == false and noted[key] == nil then
         noted[key] = value
         newly = (newly and (newly .. ", ") or "") .. key .. "=" .. value
@@ -160,9 +161,9 @@ local function ensureLoaded(prefs)
   -- or not it is listed: the widget draws it then (runtime.lua resolveThemePathForState), so the
   -- page shows that and a Save for another reason stores that, never whichever folder the scan
   -- listed first.
-  ui.config.theme_preflight = isSelection(src.theme_preflight) and DashboardLib.canonicalPath(src.theme_preflight) or DEFAULT_THEME
-  ui.config.theme_inflight = DashboardLib.canonicalPath(src.theme_inflight) or "nil"
-  ui.config.theme_postflight = DashboardLib.canonicalPath(src.theme_postflight) or "nil"
+  ui.config.theme_preflight = isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME
+  ui.config.theme_inflight = src.theme_inflight or "nil"
+  ui.config.theme_postflight = src.theme_postflight or "nil"
   ui.config.theme_per_phase = src.theme_per_phase == true
   -- What the radio's switch shows is what the dashboard does with it (lib.lua overridesAllowed):
   -- an absent switch allows per-model settings. It is written only once the pilot changes it, so a

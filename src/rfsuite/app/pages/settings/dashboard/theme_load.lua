@@ -30,6 +30,7 @@ function M.ready(ui, lib, armed)
     ui.themes = ui.themeScan.themes
   end
   if not ui.themes then return false end
+  ui.themes = lib.currentThemes(ui.themes)
   ui.themeScan = nil
   return true
 end

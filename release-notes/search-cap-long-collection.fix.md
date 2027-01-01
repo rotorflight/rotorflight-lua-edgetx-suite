@@ -1,2 +1,0 @@
-- **The dashboard searches for few sensors at a time also behind a long memory collection (`tasks/events/runtime.lua`, `lib/sensors.lua`, `docs/developer/background-tasks.md`)**:
-  - Two seconds after the link is lost, and once a connect is through, the suite collects its memory. Where that takes longer than a second on a radio, a telemetry read behind it in the same pass could search for all sensors that were due in one go, instead of a few. That adds to a pass that EdgeTX stops at its instruction limit. The limit on searches now holds there too.

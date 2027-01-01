@@ -119,12 +119,12 @@ local function newWidget(theme, zone)
   w.preferences.dashboard = { theme_preflight = theme, standby_intro_seen = true }
   return w
 end
-local function pass(w, times)
+local function pass(w, times, event)
   for _ = 1, times or 1 do
     Stubs.tick()
     -- The dashboard works out the phase where a reading has moved: this one always does.
     Stubs.sensors["Curr"] = 3 + _G.getTime() % 7 / 10
-    w.refresh(w, nil, nil)
+    w.refresh(w, event, nil)
   end
 end
 -- Passes until the scene of `phase` stands.
@@ -786,6 +786,51 @@ local function newerChecks()
   settle(w, "armed")
   check(stands(w, 200) == 0, "not while the model is armed from the start")
 
+  -- Full screen opened between the pass that asks for it and the one that makes it: it waits for the zone, with all its time.
+  newWorld()
+  newerTheme(9)
+  w = newWidget("user/mine")
+  for _ = 1, 1200 do pass(w) if w._job and w._job.kind == "cells_notice" then break end end
+  check(w._job ~= nil and w._job.kind == "cells_notice", "control: it is asked for")
+  pass(w, 200, 0)
+  check(_G.rfsuite.newerThemes["user/mine"] == false and w._newerTheme ~= nil, "full screen opened as it is asked for: it is not taken for told")
+  shown = stands(w, 300)
+  check(shown > 900 and shown <= 1000, "and stands for its ten seconds behind that", shown)
+  -- A theme's own view for full screen that is called as the zone's scene is: the word does not wait for it, nor is the view built anew.
+  newWorld()
+  newerTheme(9)
+  put(USER .. "mine/init.lua", 'return { name = "Mine", contract = 9, fullscreen = "theme", preflight = "widget.lua", inflight = "flight.lua", postflight = "widget.lua", '
+    .. 'views = { { id = "scene", module = "view.lua", where = "fullscreen", openWhen = function() return true end } } }')
+  put(USER .. "mine/view.lua", 'return { build = function(children) _G.viewBuilt = (_G.viewBuilt or 0) + 1 children[#children + 1] = { type = "label", x = 0, y = 0, text = "the view" } end }')
+  w = newWidget("user/mine")
+  _G.viewBuilt = 0
+  pass(w, 300, 0)
+  check(shows("the view") and not shows(LONG) and _G.viewBuilt > 0 and _G.viewBuilt < 5 and w._newerTheme ~= nil, "under a view called \"scene\" the word waits, and the view stands",
+    _G.viewBuilt .. " " .. tostring(w._newerTheme))
+  _G.viewBuilt = nil
+  shown = stands(w, 300)
+  check(shown > 900 and shown <= 1000, "and is told in the zone behind it", shown)
+  -- Its making stopped once at the instruction limit, in the real dashboard: it comes behind that.
+  newWorld()
+  newerTheme(9)
+  w = newWidget("user/mine")
+  local plainLoad, stops = _G.loadScript, 0
+  _G.loadScript = function(path, ...)
+    if stops == 0 and string.find(path, "widgets/dashboard/notice.lua", 1, true) then
+      stops = 1
+      return function() error("CPU limit", 0) end
+    end
+    return plainLoad(path, ...)
+  end
+  local from, last = nil, nil
+  for _ = 1, 1500 do
+    pcall(pass, w)
+    if shows(LONG) then from, last = from or _G.getTime(), _G.getTime() end
+  end
+  _G.loadScript = plainLoad
+  check(stops == 1 and from ~= nil and last - from > 900 and last - from <= 1000 and w._cellsTile == nil, "stopped once as it is made, it is told all the same",
+    stops .. " " .. tostring(from and last - from))
+
   for _, contract in ipairs({ "2", "1", "nil", "'9'", "{}" }) do
     newWorld()
     newerTheme(contract)
@@ -961,6 +1006,98 @@ local function fitChecks()
   end
   check(made == 2 and tiny._cellsTile.nodes == nil, "two lines without room do not take turns", made)
   _G.rfsuite.clearModule, _G.rfsuite.tasks.savePipeline = plainClear, nil
+  -- Stopped at the instruction limit while it is made: made again in a later call, three times in all, whichever line it is.
+  local plainLoad, left, loads = _G.loadScript, 0, 0
+  _G.loadScript = function(path, ...)
+    if string.find(path, "widgets/dashboard/notice.lua", 1, true) then
+      loads = loads + 1
+      if left > 0 then left = left - 1 return function() error("CPU limit", 0) end end
+    end
+    return plainLoad(path, ...)
+  end
+  for label, kind in pairs({ ["the word on the theme"] = {}, ["the doubt about the count"] = { cellsUnclear = true }, ["the count"] = { cellsCounted = { cells = 6 } },
+      ["the cut save"] = { fblConnected = true } }) do
+    for stops = 1, 4 do
+      _G.rfsuite.newerThemes, left, loads = {}, stops, 0
+      _G.rfsuite.tasks.savePipeline = kind.fblConnected and { cutByArm = { result = { sentAny = true } } } or nil
+      local w, most = other(), 0
+      if next(kind) then w._newerTheme = nil end
+      for k, v in pairs(kind) do w.state[k] = v end
+      for _ = 1, 20 do
+        local at = loads
+        Notice.step(w)
+        -- As the dashboard does it: a job that raises is gone, and the scene is built anew.
+        if w._job then
+          local ok = pcall(w._job.step, w)
+          w._job = nil
+          if not ok and w._cellsTile then Notice.lay(w) end
+        end
+        most = math.max(most, loads - at)
+      end
+      local up = w._cellsTile ~= nil and w._cellsTile.nodes ~= nil
+      check(up == (stops < 3) and loads == math.min(stops + 1, 3) and most == 1, label .. ", stopped " .. stops .. " times", tostring(up) .. " " .. loads .. " " .. most)
+    end
+  end
+  -- A cut save stopped twice, and the arm state is read no more as its third try comes: the word on the theme has tries of its own.
+  _G.rfsuite.newerThemes, _G.rfsuite.tasks.savePipeline, left = {}, { cutByArm = { result = { sentAny = true } } }, 3
+  local turned = other()
+  turned.state.fblConnected = true
+  for i = 1, 6 do
+    current = i <= 3
+    Notice.step(turned)
+    current = i < 3
+    if turned._job then pcall(turned._job.step, turned) turned._job = nil end
+  end
+  current = true
+  check(left == 0 and _G.rfsuite.newerThemes["user/mine"] == true, "another line in the place of one stopped twice has its own tries", left)
+  _G.loadScript = plainLoad
+  -- Runs `fn` with a stop at its instruction `at`. False where it came to its end before; an error of its own is none of the stop's.
+  local function stoppedAt(at, fn)
+    local n, hit = 0, false
+    local ok, err = pcall(function()
+      debug.sethook(function() n = n + 1 if n == at then debug.sethook() hit = true error("CPU limit", 0) end end, "", 1)
+      fn()
+      debug.sethook()
+    end)
+    debug.sethook()
+    if not ok and not hit then error(err, 0) end
+    return hit
+  end
+  -- A cut save without room, stopped at each instruction of its making: the doubt about the count behind it still has its turn.
+  local stops, wrong, ended = 0, nil, false
+  for at = 1, 20000 do
+    _G.rfsuite.tasks.savePipeline = { cutByArm = { result = { sentAny = true } } }
+    local w = { zone = { w = 90, h = 30 }, preferences = {}, state = { fblConnected = true, armedTaken = true, cellsUnclear = true } }
+    ended = not stoppedAt(at, function() Notice.make(w) end)
+    if ended then break end
+    stops = stops + 1
+    local again = 0
+    for _ = 1, 20 do
+      Notice.step(w)
+      if w._job then w._job.step(w) w._job, again = nil, again + 1 end
+    end
+    if not w._cellsTile or w._cellsTile.what ~= "unclear" or again > 2 then wrong = wrong or at .. ", begun again " .. again end
+  end
+  check(ended and stops > 100 and wrong == nil, "a cut save without room, stopped anywhere: the next line has its turn", tostring(wrong) .. " of " .. stops)
+  -- A line taken off, stopped at each instruction: the next one comes, and nothing raises.
+  _G.rfsuite.tasks.savePipeline = nil
+  stops, wrong, ended = 0, nil, false
+  for at = 1, 20000 do
+    local w = other()
+    w._newerTheme, w.state.cellsCounted = nil, { cells = 6 }
+    step(w)
+    w.state.cellsCounted = nil
+    ended = not stoppedAt(at, function() Notice.step(w) end)
+    if ended then break end
+    stops = stops + 1
+    w.state.cellsUnclear = true
+    local ok, err = pcall(function()
+      if w._cellsTile then Notice.lay(w) end
+      for _ = 1, 3 do step(w) end
+    end)
+    if not ok or not w._cellsTile or w._cellsTile.what ~= "unclear" or not w._cellsTile.nodes then wrong = wrong or at .. ": " .. tostring(err) end
+  end
+  check(ended and stops > 20 and wrong == nil, "a line whose taking off is stopped anywhere: the next one stands", tostring(wrong) .. " of " .. stops)
   lcd.sizeText = plain
 end
 
@@ -1075,11 +1212,20 @@ if selfTest then
     { "fit", "whatever the arm state is", NOTICE, "state.armedTaken == true and state.armed ~= true and newer or nil", "newer" },
     { "newer", "without an end", NOTICE, "if newer.till and getTime() >= newer.till or", "if false or" },
     { "newer", "no line in the log", NOTICE, 'log("info", "%s is written', 'log("debug", "%s is written' },
+    { "newer", "the zone's scene known by its name", RUNTIME, "self.built and jobStep == sceneJobStep then", 'self.built and jobKind == "scene" then' },
+    { "newer", "made under full screen", RUNTIME, 'kind == "standby" or self._job.kind == "cells_notice")', 'kind == "standby")' },
     { "newer", "nobody asks", RUNTIME, "(saves and saves.cutByArm or self._newerTheme ~= nil) and", "(saves and saves.cutByArm) and" },
     { "fit", "the short words not tried", NOTICE, "short and Notice.append(nodes, x, 0, w, room, short, {}, colors)", "false" },
     { "fit", "ahead of a cut save", NOTICE, "  if cut then return cut end\n", "" },
     { "fit", "the file let go while a cut save waits", NOTICE, "if not (saves and saves.cutByArm) then _G", "if true then _G" },
     { "fit", "two lines without room in turns", NOTICE, "if cut then widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h } end", "widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h }" },
+    { "fit", "one that was stopped not made again", NOTICE, "current and not tile.nodes and tile.tries > 0", "false" },
+    { "fit", "made again without end", NOTICE, "(last and last.what == what and last.tries or TRIES) - 1", "TRIES" },
+    { "fit", "the tries of another line taken over", NOTICE, "last and last.what == what and last.tries", "last and last.tries" },
+    { "fit", "without room made again", NOTICE, "    tile.tries = 0\n", "" },
+    { "fit", "without room noted behind the tries", NOTICE, "    if cut then widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h } end\n    tile.tries = 0\n", "    tile.tries = 0\n    if cut then widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h } end\n" },
+    { "fit", "one half taken off raises", NOTICE, "if tile.what ~= nil then log(", "if true then log(" },
+    { "newer", "lost to one stop", NOTICE, "current and not tile.nodes and tile.tries > 0", "false" },
     { "fit", "ahead of the cell count", NOTICE, "if state.cellsCounted or newer == nil then", "if newer == nil then" },
     { "fit", "ahead of the warning", NOTICE, "  if state.cellsUnclear then return UNCLEAR end\n  if state.cellsCounted or newer == nil then return state.cellsCounted end", "  if newer == nil then return state.cellsUnclear and UNCLEAR or state.cellsCounted end" },
     { "chooser", "the version not kept in the list", "app/pages/settings/dashboard/lib.lua", "    contract = initTable.contract\n", "" },

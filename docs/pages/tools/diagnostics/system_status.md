@@ -9,7 +9,8 @@ sidebar_position: 57
 The two packed status sensors of the flight controller, decoded: *System Status* (CRSF `STAT`,
 S.Port `5140`) carries the live state -- armed, airborne, failsafe, rescue, governor state and
 more -- and *System Config* (CRSF `SCFG`, S.Port `5141`) the slower configuration -- the three
-profiles, unsaved changes, which sensors the board has, the governor mode. The page to open when a
+profiles, the flight mode, unsaved changes, which sensors the board has, the governor mode, and what
+blocks the arming. The page to open when a
 value the suite takes from these sensors looks wrong, or to see whether the two sensors arrive at
 all.
 
@@ -122,6 +123,7 @@ Configuration and hardware state, which changes rarely.
 | PID profile | 0-2 | number | The active PID profile, counted from 1. |
 | Rate profile | 3-5 | number | The active rate profile, counted from 1. |
 | Battery profile | 6-8 | number | The active battery profile, counted from 1. |
+| Flight mode | 9-10 | number | The flight mode in use, see below. |
 | Unsaved changes | 12 | flag | Settings were changed on the flight controller and not saved yet. |
 | Saving | 13 | flag | The flight controller is writing its settings right now. |
 | Reboot required | 14 | flag | A changed setting takes effect only after a reboot. |
@@ -131,8 +133,9 @@ Configuration and hardware state, which changes rarely.
 | Mag present | 18 | flag | The board has a magnetometer. |
 | GPS present | 19 | flag | A GPS is configured. |
 | Blackbox full | 21 | flag | The Blackbox storage is full. |
-| RPM source active | 22 | flag | Motor RPM telemetry is arriving at the flight controller. |
+| RPM source active | 22 | flag | An RPM source is configured for motor 1. It does not say that RPM is arriving. |
 | Governor mode | 23-25 | number | The configured governor mode, see below. Unlike the governor state, this is a setting. |
+| Arming blocked by | 26-30 | number | The most critical reason against arming, see below. |
 
 **Governor mode**
 
@@ -146,11 +149,71 @@ Configuration and hardware state, which changes rarely.
 
 What each governor mode does is in the Rotorflight documentation.
 
+**Flight mode**
+
+| Value | Shown as | Meaning |
+| --- | --- | --- |
+| 0 | Acro | None of the three modes below is in use. |
+| 1 | Angle | Angle mode. |
+| 2 | Horizon | Horizon mode. |
+| 3 | Trainer | Acro trainer. |
+
+Angle and Horizon count while the craft is disarmed or in the air: armed on the ground, neither is in use although
+its switch is on. Failsafe and rescue take over from the mode shown here.
+
+**Arming blocked by.** The flight controller keeps a list of reasons against arming, in the order of how critical
+they are, and sends the first one that applies. So there can be more behind it: when one is gone, the next one
+shows. The names are the ones the dashboard uses. What each flag
+means and what to do about it is in the Rotorflight documentation under
+[Arming disable flags](https://doc.rotorflight.org/stable/getting-started/arming/#arming-disable-flags). While the craft is armed, a reason counts for the next arming.
+
+| Value | Shown as | Flag |
+| --- | --- | --- |
+| 0 | Nothing | none set |
+| 1 | No Gyro | `NO_GYRO` |
+| 2 | Fail Safe | `FAILSAFE` |
+| 3 | RX Fail Safe | `RX_FAILSAFE` |
+| 4 | Bad RX Recovery | `BAD_RX_RECOVERY` |
+| 5 | Box Fail Safe | `BOXFAILSAFE` |
+| 6 | Governor | `GOVERNOR` |
+| 7 | RPM Signal | `RPM_SIGNAL` |
+| 8 | Throttle | `THROTTLE` |
+| 9 | Angle | `ANGLE` |
+| 10 | Boot Grace Time | `BOOT_GRACE_TIME` |
+| 11 | No Pre Arm | `NOPREARM` |
+| 12 | Load | `LOAD` |
+| 13 | Calibrating | `CALIBRATING` |
+| 14 | CLI | `CLI` |
+| 15 | CMS Menu | `CMS_MENU` |
+| 16 | BST | `BST` |
+| 17 | MSP | `MSP` |
+| 18 | Paralyze | `PARALYZE` |
+| 19 | GPS | `GPS` |
+| 20 | Resc | `RESC` |
+| 21 | RPM Filter | `RPMFILTER` |
+| 22 | Reboot Required | `REBOOT_REQ` |
+| 23 | DSHOT Bitbang | `DSHOT_BITBANG` |
+| 24 | Acc Calibration | `ACC_CALIB` |
+| 25 | Motor Protocol | `MOTOR_PROTO` |
+| 26 | Override | `OVERRIDE` |
+| 27 | Arm Switch | `ARM_SWITCH` |
+
+A reason that is not in this list is shown as its number.
+
+**"or not sent".** The first firmware versions with System Config do not send these two fields yet and leave
+both at 0, which is also the value for *Acro* and for *Nothing*. The page cannot tell the two cases apart at once,
+so it shows *Acro or not sent* and *Nothing or not sent* until one of the two fields has had another value. From
+then on this firmware is known to send them, and the page shows *Acro* and *Nothing*, for as long as it sees the
+sensor arrive: behind a lost link, a Reload or a pause of more than two seconds, as in a flight, it starts again. To see it, switch Angle mode or rescue on
+with the craft disarmed, where the model has a switch for it: firmware that sends the fields then names the mode or a
+reason.
+
 **An example.** A raw System Status value of `0x00000008` has only bit 3 set: *RX link up* is
 *Yes*, every other flag is *No*, and every number field is 0 -- failsafe *Idle*, GPS fix *None*,
 battery *OK*, rescue *Off*, governor *Off*.
 
-A field the firmware was built without (no GPS, no accelerometer) reads *No*, or its first value.
+A field the firmware was built without (no GPS, no accelerometer) reads *No*, or its first value. The flight mode
+and the arming block say so where that is possible, see above.
 
 **Shared fields.** Five fields are also sent as sensors of their own: arm state (`ARM`), governor
 state (`Gov`), PID profile (`PID#`), rate profile (`RTE#`) and battery profile (`BAT#`). Each is
@@ -174,8 +237,9 @@ the model's telemetry page; where it has both and nothing arrives, it says that 
   Config* on MSP API 12.10 and later.
 - **Reload looks for every sensor again**, after one was discovered or deleted while the page was
   open. A sensor the model does not have is otherwise looked for again every two seconds.
-- **Where the suite uses these sensors:** arm state, governor state, the rescue state and the three
-  profiles are read from their own sensors, and from the packed sensors only when the own sensor is missing.
+- **Where the suite uses these sensors:** governor state, the rescue state and the three profiles are read from
+  the packed sensors first, and from their own sensors where the packed one does not arrive. The craft counts as
+  armed when either says so. The flight mode and the arming block are shown on this page only.
   This page shows both for the five shared fields above, whichever the suite uses; the rescue state it shows
   from the packed sensor only.
 - **The field layout has one owner in the suite**, `lib/system_state.lua`, and this page decodes

@@ -1,1 +1,0 @@
-- **Deck shows MAIN POWER LOST and long German names in full, and Default draws 100 % link quality as large as its neighbours (`themes/deck`, `themes/default`)**

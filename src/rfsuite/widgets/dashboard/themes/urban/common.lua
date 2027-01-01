@@ -619,7 +619,7 @@ function M.fuelGauge(nodes, state, x, y, w, h)
     local top = i - 1
     local segY = innerY + top * (segH + segGap)
     local thisH = (i == segCount) and segLastH or segH
-    local color = segment(((segCount - top) / segCount) * 100)
+    local color, over = segment(((segCount - top) / segCount) * 100)
     local corner = (i == 1 or i == segCount) and segRounding or 0
     M.rect(nodes, innerX, segY, innerW, thisH, color, true, corner)
     if corner > 0 then
@@ -627,7 +627,7 @@ function M.fuelGauge(nodes, state, x, y, w, h)
       -- consecutive rows still tile into one column.
       local flatH = math.max(1, math.min(segRounding, thisH))
       local flatY = (i == 1) and (segY + thisH - flatH) or segY
-      M.rect(nodes, innerX, flatY, innerW, flatH, color, true, 0)
+      M.rect(nodes, innerX, flatY, innerW, flatH, over, true, 0)
     end
   end
 

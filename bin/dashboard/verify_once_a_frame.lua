@@ -1,10 +1,10 @@
--- What a screen of Deck, Grid or Urban works out once in a frame and shows in several places: the battery's level, which up to
--- twelve segments are coloured by, and the reasons that block arming, which take the place of the bar's other texts.
+-- What a screen of Deck, Grid or Urban works out once in a frame and shows in several places: the battery's level, which the
+-- ten segments of a gauge, drawn as twelve parts, are coloured by, and the reasons that block arming, which take the place of the bar's other texts.
 --   lua5.3 bin/dashboard/verify_once_a_frame.lua
 -- The nodes are asked as EdgeTX asks them (radio/src/lua/lua_lvgl_widget.cpp, callRefs): in the order they were made, first
 -- whether a node is visible, then its colour, then its text, and each one a first time while the page is built.
 --   the same frame  every segment and every text follows the state of the frame it is drawn in, never the one before;
---   once            the level is asked for by the first segment alone.
+--   once            a battery's segments work the level out once in a frame, in the battery view as well.
 local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 local say = print
@@ -42,10 +42,32 @@ local function newState(values)
   return state, held, reads
 end
 
+-- Counts how often the segments of a theme's batteries work the level out, and keeps the threshold each colour was made for.
+local function watchSegments(Common)
+  local seen = { asked = 0, thresholds = {} }
+  local level, segments, inside = Common.fuelLevel, Common.fuelSegments, false
+  Common.fuelLevel = function(...)
+    local read, mine = level(...), inside
+    return function() if mine then seen.asked = seen.asked + 1 end return read() end
+  end
+  Common.fuelSegments = function(...)
+    inside = true
+    local segment = segments(...)
+    inside = false
+    return function(threshold)
+      local color, over = segment(threshold)
+      seen.thresholds[color], seen.thresholds[over or color] = threshold, threshold
+      return color, over
+    end
+  end
+  return seen
+end
+
 local THEMES = { "urban", "grid", "deck" }
 for _, theme in ipairs(THEMES) do
   local Layout = _G.rfsuite.require("widgets/dashboard/themes/" .. theme .. "/layout.lua")
   local Common = _G.rfsuite.require("widgets/dashboard/themes/" .. theme .. "/common.lua")
+  local watched = watchSegments(Common)
 
   -- The battery of the flight screen, where the theme has one of segments.
   if Common.fuelGauge then
@@ -58,7 +80,7 @@ for _, theme in ipairs(THEMES) do
     local C, lit, dark, colours = Common.C, 0, 0, {}
     for n = 0, 400 do
       held.fuel, held.fuelTelemetrySeen, held.mainPowerLost, held.packNotFull = (n * 37) % 101, n % 11 ~= 0, n % 13 == 5, n % 5 < 2
-      reads.fuelTelemetrySeen = 0
+      reads.fuelTelemetrySeen, watched.asked = 0, 0
       local drawn = frame(nodes)
       -- Worked out here by itself: the fill's colour, and how many of ten steps are filled.
       local fuel = held.fuelTelemetrySeen and not held.mainPowerLost and held.fuel or nil
@@ -74,12 +96,40 @@ for _, theme in ipairs(THEMES) do
       local want = steps + (steps >= 10 and 1 or 0) + (steps >= 1 and 1 or 0)
       check(filled == want, theme .. ", frame " .. n .. ": as many segments as the level says", filled .. ", not " .. want .. " at " .. tostring(fuel))
       lit, dark = lit + (filled > 0 and 1 or 0), dark + (filled == 0 and 1 or 0)
-      -- The first segment is two nodes, and the figure over the battery looks at the level by itself.
-      check(reads.fuelTelemetrySeen <= 3, theme .. ", frame " .. n .. ": the level is asked for by the first segment alone", reads.fuelTelemetrySeen)
+      check(watched.asked == 1, theme .. ", frame " .. n .. ": the level is worked out once by the segments", watched.asked)
+      -- The figure over the battery looks at the level by itself.
+      check(reads.fuelTelemetrySeen <= 2, theme .. ", frame " .. n .. ": nothing else of the battery asks", reads.fuelTelemetrySeen)
     end
     local seen = 0
     for _ in pairs(colours) do seen = seen + 1 end
     check(lit > 100 and dark > 50 and seen == 4, theme .. ": filled, empty and in all four colours (control)", lit .. " " .. dark .. " " .. seen)
+  end
+
+  -- The battery view, whose cell bar above the battery has a colour of its own.
+  do
+    local View = _G.rfsuite.require("widgets/dashboard/themes/" .. theme .. "/battview.lua")
+    local state, held = newState({ themeConfig = {}, fuelLevels = { low = 30, critical = 15 }, fuel = 0, fuelTelemetrySeen = false, batteryCellCount = 6,
+      voltage = 22.2, derived = {}, flight = { current = {}, last = {} }, scheme = "light" })
+    local nodes, C, parts, lit = {}, Common.C, 0, 0
+    View.build(nodes, { x = 0, y = 0, w = 800, h = 480 }, state, { action = function() end })
+    for n = 0, 200 do
+      held.fuel, held.fuelTelemetrySeen, held.mainPowerLost, held.packNotFull = (n * 37) % 101, n % 11 ~= 0, n % 13 == 5, n % 5 < 2
+      watched.asked = 0
+      local drawn = frame(nodes)
+      check(watched.asked == 1, theme .. "'s battery view, frame " .. n .. ": the level is worked out once by the segments", watched.asked)
+      local fuel = held.fuelTelemetrySeen and not held.mainPowerLost and held.fuel or nil
+      local fill = fuel and (fuel <= 15 and C.bar_crit or fuel <= 30 and C.bar_low or held.packNotFull and C.bar_warn or C.bar_ok)
+      for i, node in ipairs(nodes) do
+        local threshold = watched.thresholds[node.color]
+        if threshold then
+          parts = parts + 1
+          local want = fuel and fuel >= threshold and fill or C.empty
+          if want ~= C.empty then lit = lit + 1 end
+          check(drawn[i].color == want, theme .. "'s battery view, frame " .. n .. ", node " .. i .. ": the frame's own colour", drawn[i].color)
+        end
+      end
+    end
+    check(parts == 201 * 12 and lit > 500, theme .. "'s battery view: ten segments and the two flat ends (control)", parts .. " " .. lit)
   end
 
   -- The bar whose texts give way to the reasons.

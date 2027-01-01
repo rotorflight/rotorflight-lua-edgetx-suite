@@ -3648,6 +3648,7 @@ function utils.themePath(which, path)
   return ThemeApi and ThemeApi[which](path) or path
 end
 
+-- Behind the table, or nil, the folder in its two parts; and whether the radio's instruction limit met the file.
 local function loadThemeInit(themePath)
   local source, folder = parseThemePath(themePath)
   local base = source == "user" and USER_THEME_BASE or SYSTEM_THEME_BASE
@@ -3666,9 +3667,16 @@ local function loadThemeInit(themePath)
         tostring(folder), tostring(initTable))
     end
     _G.rfsuite.notePartFailed()
-    return nil, base, folder
+    return nil, base, folder, not ok and isCpuLimitError(initTable)
   end
   return initTable, base, folder
+end
+
+-- The same for full screen, which reads it beside the load. Nil while one that was stopped is to be loaded again: that reads it later
+-- in this very call, and one without an end would meet no limit the second time. The module the load brings has the mode taken anew.
+function utils.fullscreenInit(self)
+  if self._themeInitStopped and (self._themeLoadTries or 3) < 3 then return nil end
+  return loadThemeInit(self.themePath)
 end
 
 -- The phases the widget computes, and for each one the phase it refines. A theme declares as
@@ -3764,13 +3772,13 @@ end
 -- reading init.lua off the card again: a phase that falls back to the module already on screen
 -- must not tear the scene down and build it again for no visible difference.
 --
--- `utils.themeStopped` says behind it that the radio's instruction limit met the phase module, which is then not a broken one:
--- reloadActiveTheme asks for it again on a later tick. Not here, since behind a stop the call runs on without a limit, and a
--- file of the pilot's may not end. Not for init.lua, which full screen reads as well: one without an end would run oftener there.
+-- `utils.themeStopped` says behind it that the radio's instruction limit met init.lua or the phase module, which is then not a
+-- broken one: reloadActiveTheme asks for the theme again on a later tick. Not here, since behind a stop the call runs on without
+-- a limit, and a file of the pilot's may not end.
 -- `again`: a stopped file is asked for once more, so an installed theme keeps the shipped one's place until then.
 local function loadThemeModuleForState(themePath, flightMode, again)
-  utils.themeStopped = nil
-  local initTable, base, folder = loadThemeInit(themePath)
+  local initTable, base, folder, stopped = loadThemeInit(themePath)
+  utils.themeStopped = stopped
   local stateKey = themeStateKey(initTable, flightMode)
 
   local stateScript = nil
@@ -3785,11 +3793,11 @@ local function loadThemeModuleForState(themePath, flightMode, again)
     scriptPath = base .. folder .. "/widget.lua"
   end
 
-  -- An installed theme in the place of a shipped one whose init.lua cannot be read or was stopped has no other file of it run:
-  -- it has nothing to say which, and a stop has spent the limit.
+  -- No other file is run of a theme whose init.lua was stopped, which has spent the limit, nor of an installed one in the place of
+  -- a shipped one whose init.lua cannot be read: it has nothing to say which.
   local inPlace = utils.themePath("canonical", themePath) ~= themePath
   local chunk, loadError = nil, "init.lua"
-  if initTable or not inPlace then chunk, loadError = loadScript(scriptPath, themeLoadMode(base)) end
+  if initTable or not (inPlace or stopped) then chunk, loadError = loadScript(scriptPath, themeLoadMode(base)) end
   if chunk then
     local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/")
     if ok and type(theme) == "table" and (
@@ -3923,7 +3931,7 @@ local DETAIL_VIEWS = { detail_battery = "battery", detail_link = "link", detail_
 --- cannot be read: the radio's instruction limit may have met it, and what it says is then not known; whoever asks next tries again.
 local function detailShared(self, registry)
   if registry.details ~= nil then return registry.details end
-  local init, base, folder = loadThemeInit(self.themePath)
+  local init, base, folder = utils.fullscreenInit(self)
   if init == nil then return nil end
   local set, state = {}, self.state
   local function look()
@@ -4061,7 +4069,7 @@ takeFullscreenMode = function(self)
     self._viewOnDemand, self._viewPage = detailView, detailPage
   end
   holder[1] = self.theme
-  local initTable, base, folder = loadThemeInit(self.themePath)
+  local initTable, base, folder = utils.fullscreenInit(self)
   local themeMode = type(initTable) == "table" and initTable.fullscreen == "theme"
   self._viewBase = themeMode and "theme" or nil
   self._declaredKeys = type(initTable) == "table" and initTable.keys or nil
@@ -5837,6 +5845,9 @@ function Runtime.new(zone, options)
     -- Default is in hand until the next tick, which asks for the path anew. None until then: full screen reads init.lua by it, at
     -- the top of a pass, and one that was stopped must not run again.
     if utils.themeGivenUp then self.themePath = nil end
+    -- Default stands in for a theme that was stopped, and the next tick asks for that one again.
+    local again = switching and utils.themeStopped and self._themeLoadTries < 3
+    self._themeInitStopped = again and declares == nil
     -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
@@ -5851,8 +5862,9 @@ function Runtime.new(zone, options)
       setmetatable(self.state, stateCompatMeta)
       self.flightCompat = true
     end
-    -- By the theme that was chosen, also where Default stands in for its module: its own views go on asking the state.
-    utils.themeReadsZero(self, selectedTheme, declares)
+    -- By the theme that was chosen, also where Default stands in for its module: its own views go on asking the state. Not before
+    -- the last try: the page that stands is the one before, and a stopped init.lua has not said which version it is written for.
+    if not again then utils.themeReadsZero(self, selectedTheme, declares) end
     self.theme, self.themeStateKey = module, stateKey
     if self._zoneViews ~= nil then utils.dropZonePages(self) end
     if module ~= nil then self._startLoad = nil end
@@ -5925,15 +5937,15 @@ function Runtime.new(zone, options)
     -- are read as well: the rest waits for the next logic tick, and refresh() queues no scene
     -- before it. A phase change within one theme loads its phase module alone, and runs through. An installed theme that has
     -- given its place back leaves the screen as it stands as well: the next tick loads the shipped one.
-    if staged and (switching or utils.themeGivenUp) then
+    if again or staged and (switching or utils.themeGivenUp) then
       self._themeSourcesPending = nextConfig
     else
       utils.asNext(self, finishThemeLoad, nextConfig)
     end
-    if switching and utils.themeStopped and self._themeLoadTries < 3 then
-      -- Default stands in for a theme whose file was stopped, and the next tick asks for that again instead of the second half,
-      -- before a scene is built: the count stands, so three times in all, and a change of folder is still one. Nothing is
-      -- raised, so no tick is lost to the widget's pause. A change of phase within one theme leaves Default: it may begin a flight.
+    if again then
+      -- The next tick loads the theme instead of running the second half, before a scene is built: the count stands, so three
+      -- times in all, and a change of folder is still one. Nothing is raised, so no tick is lost to the widget's pause. A change
+      -- of phase within one theme leaves Default: it may begin a flight.
       if self._shmOn then
         Log.emitf("rfsuite.widget.theme", "debug", "theme %s was stopped at the instruction limit, try %d of 3",
           tostring(selectedTheme), self._themeLoadTries)
@@ -6765,7 +6777,8 @@ function Runtime.new(zone, options)
       -- A standby build is queued one pass before it draws. Fullscreen may be closed between
       -- those passes without sending an event, so discard the stale job before it can put the
       -- fullscreen-only Suite control into a widget zone (or omit it after entering fullscreen).
-      if self._job.kind == "standby" and self._job.fullscreen ~= (event ~= nil) then
+      -- The line at the zone's lower edge (cells_notice.lua) would be noted as told, and the build of fullscreen takes it away.
+      if (self._job.kind == "standby" or self._job.kind == "cells_notice") and self._job.fullscreen ~= (event ~= nil) then
         self._job = nil
         self.built = false
         self.renderKey = nil
@@ -6831,8 +6844,9 @@ function Runtime.new(zone, options)
         end
       end
       local stepOk, stepDone = pcall(utils.asNext, self, job.step)
-      -- The scene has just been built, by whatever theme: the notice goes over it in the same pass.
-      if stepOk and stepDone and jobKind == "scene" and self._cellsTile ~= nil then
+      -- The scene has just been built, by whatever theme: the notice goes over it in the same pass. Asked by the step: a theme can
+      -- call a view for fullscreen "scene" as well.
+      if stepOk and stepDone and job.step == sceneJobStep and self._cellsTile ~= nil then
         local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
         if CellsNotice then stepOk, stepDone = pcall(CellsNotice.lay, self) end
       end
@@ -7348,7 +7362,7 @@ function Runtime.new(zone, options)
     local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
     if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil
         or (saves and saves.cutByArm or self._newerTheme ~= nil) and self.state.armed ~= true)
-        and self._job == nil and self.built and jobKind == "scene" then
+        and self._job == nil and self.built and jobStep == sceneJobStep then
       local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
       if CellsNotice then CellsNotice.step(self)
       else
