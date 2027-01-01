@@ -329,7 +329,7 @@ function M.build(children, zone, state, ctx)
   for i = 1, segCount do
     local segX = innerX + (i - 1) * (segW + segGap)
     local thisW = (i == segCount) and segLastW or segW
-    local color = segment((i / segCount) * 100)
+    local color, over = segment((i / segCount) * 100)
     local corner = (i == 1 or i == segCount) and segRounding or 0
     UD.rect(children, segX, innerY, thisW, innerH, color, true, corner)
     if corner > 0 then
@@ -337,7 +337,7 @@ function M.build(children, zone, state, ctx)
       -- still tile into one bar.
       local flatW = math.max(1, math.min(segRounding, thisW))
       local flatX = (i == 1) and (segX + thisW - flatW) or segX
-      UD.rect(children, flatX, innerY, flatW, innerH, color, true, 0)
+      UD.rect(children, flatX, innerY, flatW, innerH, over, true, 0)
     end
   end
 
