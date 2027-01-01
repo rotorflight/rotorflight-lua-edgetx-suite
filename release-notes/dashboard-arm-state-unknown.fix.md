@@ -1,1 +1,0 @@
-- **The dashboard shows a dash, not disarmed, safe or ready, until the arm state was read, and announces no governor state at connect (`widgets/dashboard`)** (#1552)

@@ -1,1 +1,0 @@
-- **Buttons of the full-screen dashboard also answer a press held longer than 0.4 seconds, the menu and tool controls a tap just beside them (`widgets/dashboard`)**

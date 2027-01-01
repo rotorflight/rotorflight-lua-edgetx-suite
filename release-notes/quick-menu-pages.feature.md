@@ -1,1 +1,0 @@
-- **The dashboard's quick menu can open pages of the suite, chosen by area and entry (`settings/dashboard/quick_menu`)**

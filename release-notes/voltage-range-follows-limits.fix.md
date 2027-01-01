@@ -1,1 +1,0 @@
-- **A voltage gauge follows the flight controller's cell voltages when they arrive after the first screen or are changed (`widgets/dashboard`)** (#1551, #1523)

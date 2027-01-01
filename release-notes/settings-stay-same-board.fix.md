@@ -1,1 +1,0 @@
-- **Armed again right after a landing with a loss of telemetry, the model now usually keeps its battery warnings and fuel reading** (`tasks/events/onconnect`) (#1446)
