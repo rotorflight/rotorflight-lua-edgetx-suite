@@ -112,12 +112,15 @@ local function runSecond(fn, ...)
 end
 
 -- Raw print on purpose: this is the module loader reporting that a load failed, and the logger may be the very module that
--- could not load. The log gets the line once per file, as a caller may ask again every pass and the ring holds sixty lines;
+-- could not load. The log gets one line for a fault of each file, as a caller may ask again every pass and the ring holds sixty lines;
 -- the console opted out there, as the print went to it. The file is marked behind the line: where the instruction limit stops
 -- the log, the next load of the file says it again, at worst a second time. `printOnce`: not printed again either once it is marked.
+-- A stop has one line of its own in front of that and marks the file for stops alone: a fault that it shows later is logged as well.
 local function reportFailure(fullPath, what, err, printOnce)
   local root = _G.rfsuite
   local said = root and root.requireFailures and root.requireFailures[fullPath]
+  local stop = isLimitStop(err)
+  if said == "stop" and not stop then said = nil end
   if said and printOnce then return end
   print("[require] " .. what .. " " .. tostring(fullPath) .. ": " .. tostring(err))
   local Log = root and root.Log
@@ -126,7 +129,7 @@ local function reportFailure(fullPath, what, err, printOnce)
     "error", false)
   if not ok and isLimitStop(why) then return end
   root.requireFailures = root.requireFailures or {}
-  root.requireFailures[fullPath] = true
+  root.requireFailures[fullPath] = stop and "stop" or true
 end
 
 -- What becomes of a chunk whose run ended in `err`; answers as pcall does. The radio's instruction limit is no fault of the file. It

@@ -391,6 +391,24 @@ do
   check(#logged == 1 and #printed == 3, "once in the log for both, on the console with each rfsuite.require", #logged .. ", " .. #printed)
 end
 
+-- A stop is said once by rfsuite.require and does not count as the fault of the file: one that the file shows later is in the log as well.
+for _, entry in ipairs({ "require", "loadForVisit" }) do
+  local OWN = "/SCRIPTS/RFSUITE/user/dashboard/mine/part.lua"
+  freshState()
+  local source = 'error("CPU limit", 0)'
+  planted({ [OWN] = "return outcome()" })
+  _G.outcome = function() return assert(_G.load(source))() end
+  for _ = 1, 3 do pcall(_G.rfsuite[entry], OWN) end
+  check(#logged == (entry == "require" and 1 or 0), entry .. ": a file stopped each time is in the log once at most", #logged)
+  local stops = #logged
+  source = 'error("a fault", 0)'
+  for _ = 1, 3 do pcall(_G.rfsuite[entry], OWN) end
+  check(#logged == stops + 1 and string.find(logged[#logged], "a fault", 1, true) ~= nil, entry .. ": a fault behind a stop is logged, once", logged[#logged])
+  source = 'error("CPU limit", 0)'
+  pcall(_G.rfsuite[entry], OWN)
+  check(#logged == stops + 1, entry .. ": and a stop behind it says nothing new", #logged)
+end
+
 do
   local entries = { "loadForVisit", "clearModule", "clearAllModules", "notePartFailed" }
   local function boot(stopAt)

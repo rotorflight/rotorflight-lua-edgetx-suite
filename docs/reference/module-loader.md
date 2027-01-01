@@ -137,6 +137,7 @@ other one, and was kept like that until the radio restarted.
 
 Only a file under the suite's code root is run again, and none whose path holds a `..`, which can lead out of it. One that a pilot wrote may not end, and nothing would stop it the second
 time. `rfsuite.require` answers it with nil and the error, as any file that raises; `rfsuite.loadForVisit` raises the stop on.
+`rfsuite.require` logs such a stop once for each file, unless a fault of the file is in the log already; a fault that the file shows later is logged as well.
 
 For the same reason neither entry starts a file from outside the code root while a file of the suite is being run again, wherever
 the stop fell. Whoever asks for one then has nil and the reason from `rfsuite.require` and the stop raised by
