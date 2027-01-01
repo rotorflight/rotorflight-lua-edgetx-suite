@@ -81,7 +81,7 @@ flight controller reports.
 | Restart the radio | That is through, and the link stays down until the radio has been restarted (see [What not to do](#what-not-to-do)). If copying your data to the new folder failed, the tool says so once when it opens (see [Configuration files](../reference/configuration-files.md#the-move-to-scriptsrfsuite)). |
 | Waiting for MSP link | No link to the flight controller yet: the receiver is off, not bound, or the telemetry link is down. |
 | Loading data... (n/m) | Linked; the connect chain is reading the flight controller's configuration, step *n* of *m*. |
-| No MSP reply | The link is up, but the flight controller did not answer an MSP request while the connect chain was running. |
+| No MSP reply | The link is up, but the flight controller did not answer an MSP request while the connect chain was running, or the chain finished with something missing. |
 | MSP API x.y not supported | The flight controller's firmware is older than RFSuite supports (see the requirements in the README). |
 | Connected | Linked, and the connect chain has finished. |
 
