@@ -42,6 +42,7 @@ function loadScript(path)
 end
 
 local GovernorApi = assert(loadfile(sourceRoot .. "tasks/msp/api/governor_config.lua"))()
+assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
 local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(sourceRoot .. "app/pages/setup/governor/filters/page.lua"))())
 
 -- The board's record, with Precomp Bandwidth above the old 25 Hz limit.

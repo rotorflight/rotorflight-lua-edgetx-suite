@@ -1,0 +1,7 @@
+{
+  "id": "esc-and-governor-pages-loads",
+  "name": "ESC and governor pages, stopped in what they load",
+  "commands": [
+    "lua5.3 bin/esc/verify_esc_and_governor_pages_loads.lua"
+  ]
+}

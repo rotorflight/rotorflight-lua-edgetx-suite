@@ -23,24 +23,14 @@ local M = {}
 
 local BASE = "app/pages/setup/esc_motors/esc_tools/"
 
-local function loadModule(path)
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/" .. path, "t")
-  -- Not caught here: a pass that is stopped in the file is begun again, a file that is taken for missing is not.
-  return type(chunk) == "function" and chunk() or nil
-end
-
-local function shared(path)
-  return (_G.rfsuite.require or loadModule)(path)
-end
-
-local Palette = _G.rfsuite.palette or shared("ui/palette.lua")
+local Palette = _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 local Common, Controls, Runtime, Reader, translate, ForwardProg = nil, nil, nil, nil, nil, nil
 
 --- The texts of a page: `local pageText = Esc.pageT("setup_esc_motors")`, in the page's own file, as the packager looks there.
 function M.pageT(pageId)
   return function(i18n, key, fallback)
     if not translate then
-      Common = Common or loadModule("app/pages/settings/common.lua")
+      Common = Common or assert(_G.rfsuite.require("app/pages/settings/common.lua"))
       translate = Common.pageT(pageId)
     end
     local text = translate(i18n, key, fallback)
@@ -71,7 +61,7 @@ end
 
 -- `mine` holds the message back once it is not wanted any more; without it, it goes in any case.
 local function selectEsc(queue, target, chain, mine, acknowledged, failed)
-  ForwardProg = ForwardProg or loadModule("tasks/msp/api/4wif_esc_fwd_prog.lua")
+  ForwardProg = ForwardProg or assert(_G.rfsuite.loadForVisit("tasks/msp/api/4wif_esc_fwd_prog.lua"))
   queue:add({
     command = ForwardProg.writeCommand,
     payload = ForwardProg.buildWritePayload({ target = target }),
@@ -101,7 +91,7 @@ function M.new(maker)
   function page.part(name)
     local parts = ui.runtime.parts or {}
     ui.runtime.parts = parts
-    parts[name] = parts[name] or loadModule(BASE .. "escmfg/" .. maker.id .. "/" .. name .. ".lua")
+    parts[name] = parts[name] or assert(_G.rfsuite.loadForVisit(BASE .. "escmfg/" .. maker.id .. "/" .. name .. ".lua"))
     return parts[name]
   end
 
@@ -141,7 +131,7 @@ function M.new(maker)
     local visit = ui.runtime
     local pending = maker.limit and visit.readPending
     if not pending or visit.observed == pending then return end
-    CurrentLimit = CurrentLimit or loadModule(BASE .. "esc_current_limit.lua")
+    CurrentLimit = CurrentLimit or assert(_G.rfsuite.loadForVisit(BASE .. "esc_current_limit.lua"))
     local link, on = Runtime.getState().link, visit.selectedOn
     visit.observation = (not maker.fourWay or on ~= nil and on.link == link and on.id == link.id)
       and CurrentLimit.captureRead(_G.rfsuite.session, Runtime)
@@ -156,7 +146,7 @@ function M.new(maker)
     -- Not for ever, where writing the file is more than one pass can do.
     read.tries = read.tries + 1
     if read.tries <= 2 then
-      CurrentLimit = CurrentLimit or loadModule(BASE .. "esc_current_limit.lua")
+      CurrentLimit = CurrentLimit or assert(_G.rfsuite.loadForVisit(BASE .. "esc_current_limit.lua"))
       local amps, session = maker.limit.amps(read.record), _G.rfsuite.session
       if amps and amps > 0 then CurrentLimit.remember(session, amps, maker.limit.origin, read.observation, read.message)
       elseif amps then CurrentLimit.forget(session, maker.limit.origin, read.observation, read.message) end
@@ -217,9 +207,9 @@ function M.new(maker)
   -- ---- how many ESCs there are ---------------------------------------------------------------------------------------------
   -- Asked once a session. Unknown, the page offers both.
   local function askMotorCount()
-    local MotorConfig, visit = loadModule("tasks/msp/api/motor_config.lua"), ui.runtime
+    local MotorConfig, visit = assert(_G.rfsuite.loadForVisit("tasks/msp/api/motor_config.lua")), ui.runtime
     local queue = Runtime.getState().queue
-    if not MotorConfig or not queue then return end
+    if not queue then return end
     queue:add({
       command = MotorConfig.command,
       isWrite = false,
@@ -285,10 +275,11 @@ function M.new(maker)
   end
 
   local function open()
-    Common = Common or loadModule("app/pages/settings/common.lua")
-    Controls = Controls or loadModule("ui/controls.lua")
-    Runtime = Runtime or shared("tasks/msp/runtime.lua")
-    Reader = Reader or shared("lib/settings_core/record_reader.lua")
+    -- Without one of them the page ends here, before an ESC is selected.
+    Common = Common or assert(_G.rfsuite.require("app/pages/settings/common.lua"))
+    Controls = Controls or assert(_G.rfsuite.require("ui/controls.lua"))
+    Runtime = Runtime or assert(_G.rfsuite.require("tasks/msp/runtime.lua"))
+    Reader = Reader or assert(_G.rfsuite.require("lib/settings_core/record_reader.lua"))
     if ui.beginning or not ui.runtime then restart(ui.beginning or { warn = true }) end
   end
 

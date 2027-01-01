@@ -1,4 +1,4 @@
-local Esc = loadScript(_G.rfsuite.paths.core .. "/app/pages/setup/esc_motors/esc_tools/esc_page.lua", "t")()
+local Esc = assert(_G.rfsuite.loadForVisit("app/pages/setup/esc_motors/esc_tools/esc_page.lua"))
 local pageText = Esc.pageT("setup_esc_motors")
 
 local M, ui
@@ -43,7 +43,7 @@ M, ui = Esc.new({
 })
 
 function M.onHelp(ctx)
-  local help = loadScript(_G.rfsuite.paths.core .. "/app/pages/setup/esc_motors/esc_tools/escmfg/bluejay/help.lua", "t")()
+  local help = assert(_G.rfsuite.loadForVisit("app/pages/setup/esc_motors/esc_tools/escmfg/bluejay/help.lua"))
   return help({ i18n = ctx and ctx.i18n, section = ui.currentSection })
 end
 

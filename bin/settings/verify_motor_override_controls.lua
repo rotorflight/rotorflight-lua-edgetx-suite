@@ -45,6 +45,7 @@ _G.loadScript = function(path)
 end
 local time = 100
 _G.getTime = function() return time end
+assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
 local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/esc_motors/motor_override/page.lua"))())
 local ctx = {children = {}, x = 0, y = 0, w = 400, h = 300, requestRebuild = function() end}
 local function drain()

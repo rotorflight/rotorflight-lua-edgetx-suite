@@ -1,7 +1,7 @@
 -- The page of OMP, XDFly and ZTW: one parameter block of 44 bytes and one set of settings, told apart by the signature the
 -- block begins with (tasks/msp/api/esc_parameters_*.lua). maker = { id, name, model }: its folder and API, its name, and the
 -- word its ESCs are called by in front of their rating.
-local Esc = loadScript(_G.rfsuite.paths.core .. "/app/pages/setup/esc_motors/esc_tools/esc_page.lua", "t")()
+local Esc = assert(_G.rfsuite.loadForVisit("app/pages/setup/esc_motors/esc_tools/esc_page.lua"))
 local pageText = Esc.pageT("setup_esc_motors")
 
 local RATINGS = { "RESERVED", "35A", "65A", "85A", "125A", "155A", "130A", "195A", "300A" }
