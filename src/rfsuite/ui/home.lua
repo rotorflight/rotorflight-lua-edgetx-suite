@@ -4690,8 +4690,11 @@ function M.run(event, touchState)
         end
       end
 
-      -- Run MSP ticks to process the queued packets during shutdown (ticks 1 to 15)
-      if state.closeTicks <= 15 then
+      -- Run MSP ticks to process the queued packets during shutdown (ticks 1 to 15). In the dashboard only until the MSP runtime
+      -- has taken the model as armed: it has emptied the queue then, and until the tool is gone the dashboard announces nothing
+      -- and does not open the flight's record.
+      if state.closeTicks <= 15
+          and not (state.hosted and state.closeTicks > 0 and MspRuntime and MspRuntime.getState().lastArmed == true) then
         if MspRuntime and type(MspRuntime.tick) == "function" then
           pcall(MspRuntime.tick)
         end
