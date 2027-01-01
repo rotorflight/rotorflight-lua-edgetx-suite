@@ -1,0 +1,5 @@
+{
+  "id": "asked-once",
+  "name": "Readings the connection has seen and alerts that have not spoken are not worked out again",
+  "commands": ["lua5.3 bin/dashboard/verify_asked_once.lua"]
+}

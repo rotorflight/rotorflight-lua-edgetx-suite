@@ -3024,17 +3024,14 @@ local function updateConnectionState(self)
       and (not runtimeState.unsupportedApi)
       and (type(runtimeState.values) == "table" and type(runtimeState.values.apiVersion) == "string" and runtimeState.values.apiVersion ~= "" and runtimeState.values.apiVersion ~= "0")
   end
-  local hasVoltage = type(self.state.voltage) == "number" and self.state.voltage > 0
-  -- The FLAG and not the value. readTelemetry sets `fuelTelemetrySeen` only once a fuel or
+  local state = self.state
+  -- The fuel's FLAG and not its value. readTelemetry sets `fuelTelemetrySeen` only once a fuel or
   -- smartfuel sensor has actually produced a number, while `state.fuel` is initialised to 0 in
   -- the widget's default state. Read off the value, the test was `0 >= 0` from the first pass,
   -- so `batteryReady` below was satisfied before any telemetry had arrived and the
   -- "waiting for battery telemetry" status line could never be reached.
-  local hasFuel = self.state.fuelTelemetrySeen == true
-  local hasLq = type(self.state.lq) == "number" and self.state.lq ~= 0
-  local hasRss1 = type(self.state.rss1) == "number" and self.state.rss1 ~= 0
-  local hasRss2 = type(self.state.rss2) == "number" and self.state.rss2 ~= 0
-  -- Latched, and four of the five tests above are why: they are instantaneous sensor reads, and a
+  --
+  -- Latched, and four of the five tests below are why: they are instantaneous sensor reads, and a
   -- telemetry value that has gone stale reads 0 rather than nil. `readTelemetry` writes `lq`
   -- straight from the sensor, `rss1`/`rss2` keep their previous value only when no source answers
   -- at all, and `voltage` is written whenever the read is a number -- so a value that is present
@@ -3050,11 +3047,20 @@ local function updateConnectionState(self)
   -- flight because the flight statistics own it; the gate's question is whether this session has
   -- ever had telemetry, so these two are cleared on the FBL DISCONNECT edge instead, and a new
   -- craft re-earns them. The two assignments below are what makes that safe: they run before the
-  -- reads, so the first pass of a returning session earns its latches from its own sensors.
-  if hasVoltage or hasFuel then self.state.batteryTelemetrySeen = true end
-  if hasLq or hasRss1 or hasRss2 then self.state.rfTelemetrySeen = true end
-  local batteryReady = self.state.batteryTelemetrySeen == true
-  local rfReady = self.state.rfTelemetrySeen == true
+  -- reads, so the first pass of a returning session earns its latches from its own sensors. The
+  -- tests are made only until the latch is set, since nothing else asks for their answers.
+  local batteryReady = state.batteryTelemetrySeen == true
+  if not batteryReady then
+    batteryReady = state.fuelTelemetrySeen == true or (type(state.voltage) == "number" and state.voltage > 0)
+    state.batteryTelemetrySeen = batteryReady
+  end
+  local rfReady = state.rfTelemetrySeen == true
+  if not rfReady then
+    rfReady = (type(state.lq) == "number" and state.lq ~= 0)
+      or (type(state.rss1) == "number" and state.rss1 ~= 0)
+      or (type(state.rss2) == "number" and state.rss2 ~= 0)
+    state.rfTelemetrySeen = rfReady
+  end
   
   local tasksDone = true
   if type(mspTotal) == "number" and type(mspDone) == "number" then
@@ -3355,7 +3361,7 @@ local function updateConnectionState(self)
 
   -- For a theme to judge how fresh its figures can be. Off the MSP runtime's own mark, which a loss between two
   -- of these ticks moves as well. First, so that a pass stopped here leaves no time standing beside a lost link.
-  local state, upAt = self.state, connected and runtimeState.linkUpAt
+  local upAt = connected and runtimeState.linkUpAt
   state.linkSeconds = upAt and (now - upAt) // 1 | 0 or nil
   state.rfConnected = connected
   state.fblConnected = fblConnected
