@@ -240,8 +240,9 @@ is let go once you leave the Helicopter Setup menu, not only when the tool close
 [Helicopter Setup](../pages/helicopter_setup.md)). The return key at the top of its menu closes
 it, and so does the return key on a page the quick menu opened it on. Arming the model closes it as well, because while it is open the dashboard does not run and
 nothing is announced. So does leaving full screen with a long press on the return key. In both
-cases the tool's own closing sequence runs, so a page's changes that were already sent still
-reach the flight controller. A save, or a **Restart FC** after a failed save, that is still running
+cases the tool's own closing sequence runs. Leaving full screen, it takes about a second, so a page's
+changes that were already sent still reach the flight controller. Over an armed model nothing is
+sent any more, so there the dashboard is back at once. A save, or a **Restart FC** after a failed save, that is still running
 when the tool closes is finished by the dashboard, and its outcome is shown the next time the tool
 opens; a save that gave up sends nothing more from the dashboard either (see
 [Saving configuration](../reference/saving.md)).

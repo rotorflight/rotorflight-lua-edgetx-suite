@@ -1,0 +1,1 @@
+- **Arming with the suite's tool open in the dashboard brings the dashboard back at once, so the flight is announced and logged from its start (`ui/home`)**
