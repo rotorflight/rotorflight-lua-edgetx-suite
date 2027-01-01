@@ -1,1 +1,1 @@
-- **A landing with many alerts switched on leaves more room under EdgeTX's instruction limit, so the dashboard stays on (`tasks/events`)**
+- **A landing with many alerts switched on leaves more room under EdgeTX's instruction limit (`tasks/events`)**
