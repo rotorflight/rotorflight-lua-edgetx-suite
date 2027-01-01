@@ -87,9 +87,29 @@ local function isLimitStop(err)
   return type(err) == "string" and string.find(err, "CPU limit", 1, true) ~= nil
 end
 
--- Stands in a stop that loadForVisit raises on. A suite file that loaded the stopped one while it was itself loading would else be
--- run again by its own loader, and the other file with it.
-local NOT_AGAIN = "not run again: "
+-- A file of the suite, and not one a pilot wrote, which may not end. A path with ".." is taken for one from outside, as it can leave the
+-- suite's folder: a theme's box names the file it is drawn by (widgets/dashboard/engine.lua).
+local function isOutside(fullPath)
+  return string.sub(fullPath, 1, #BASE_PATH) ~= BASE_PATH or string.find(fullPath, "..", 1, true) ~= nil
+end
+
+-- The reason while `rfsuite.secondRun` is set: something is run a second time, which the radio does without a limit. Until that is over no
+-- file from outside the suite's folder is started, whether it was the one that was stopped, had run before the stop or comes behind it:
+-- nothing would end it. The mark stands in the table all share, as each widget runs this file for itself.
+local NOT_NOW = "CPU limit: a file from outside the suite is not run in the rest of this call"
+
+local function refuseOutside()
+  notePartFailed()
+  return NOT_NOW
+end
+
+-- Runs `fn` the second time; answers as pcall does, with up to two results.
+local function runSecond(fn, ...)
+  _G.rfsuite.secondRun = true
+  local ok, result, second = pcall(fn, ...)
+  _G.rfsuite.secondRun = nil
+  return ok, result, second
+end
 
 -- Raw print on purpose: this is the module loader reporting that a load failed, and the logger may be the very module that
 -- could not load. The log gets the line once per file, as a caller may ask again every pass and the ring holds sixty lines;
@@ -113,17 +133,13 @@ end
 -- is raised once in a widget call, and the innermost pcall takes it, which is the loader's own; the rest of the call runs on
 -- without a limit. So the file is run again at once, whole. Answered with nil, whoever asked would go on without it: a module kept
 -- like that until the radio restarts, a save given up halfway, a flight not logged.
--- Only for files of the suite: one a pilot wrote may not end, and nothing would stop it the second time. A path with ".." is taken
--- for such a one, as it can leave the suite's folder: a theme's box names the file it is drawn by (widgets/dashboard/engine.lua).
+-- Only for files of the suite, and not inside a second run: there is no limit left that could have stopped the file.
 local function runAgain(fullPath, chunk, err, ...)
-  if not isLimitStop(err) or string.find(err, NOT_AGAIN, 1, true)
-    or string.sub(fullPath, 1, #BASE_PATH) ~= BASE_PATH or string.find(fullPath, "..", 1, true) then
-    return false, err
-  end
+  if _G.rfsuite.secondRun or not isLimitStop(err) or isOutside(fullPath) then return false, err end
   -- In which file a call was stopped. Behind the flag of the lines per load.
   local Logger = _G.rfsuite and _G.rfsuite.logModuleLoads and _G.rfsuite.Log
   if Logger then pcall(Logger.emitf, "rfsuite.require", "debug", "%s stopped at the instruction limit, run again", fullPath) end
-  return pcall(chunk, ...)
+  return runSecond(chunk, ...)
 end
 
 local function requireModule(path, forceReload)
@@ -138,10 +154,12 @@ local function requireModule(path, forceReload)
   -- its figure. The dashboard raises this flag some seconds after it starts (traceInstructionUsage),
   -- and not in its create or first pass, which load some twenty modules each in one call close to the
   -- instruction limit: a line per load there stopped the widget, at debug and trace only.
-  local Logger = _G.rfsuite and _G.rfsuite.logModuleLoads and _G.rfsuite.Log
+  local root = _G.rfsuite
+  local Logger = root.logModuleLoads and root.Log
   local luaBefore = Logger and math.floor(collectgarbage("count") + 0.5) or nil
 
-  local chunk, err = loadScript(fullPath, _G.rfsuite.loadMode)
+  if root.secondRun and isOutside(fullPath) then return nil, refuseOutside() end
+  local chunk, err = loadScript(fullPath, root.loadMode)
   if not chunk then
     notePartFailed()
     if type(err) == "string" then reportFailure(fullPath, "Failed to load", err) end
@@ -177,12 +195,15 @@ end
 --
 -- A file that is missing or broken answers nil and the reason, and is reported once (reportFailure). A file the instruction limit
 -- stops is run again at once (runAgain), so nobody has to know about the limit. A stop in a file from outside the suite's folder is
--- raised on, as that file may not end: the caller has to come back in a later call.
+-- raised on: the caller has to come back in a later call. A file of the suite that loads such a one while it is itself being loaded
+-- passes that on or goes on without it.
 local function loadForVisit(path, ...)
   local fullPath = normalizePath(path)
   if not fullPath then return nil end
 
-  local chunk, err = loadScript(fullPath, _G.rfsuite.loadMode)
+  local root = _G.rfsuite
+  if root.secondRun and isOutside(fullPath) then error(refuseOutside(), 0) end
+  local chunk, err = loadScript(fullPath, root.loadMode)
   if not chunk then
     notePartFailed()
     err = err or "no reason given"
@@ -194,7 +215,7 @@ local function loadForVisit(path, ...)
   if not ok then ok, result = runAgain(fullPath, chunk, result, ...) end
   if ok then return result end
   notePartFailed()
-  if isLimitStop(result) then error(string.find(result, NOT_AGAIN, 1, true) and result or NOT_AGAIN .. result, 0) end
+  if isLimitStop(result) then error(result, 0) end
   reportFailure(fullPath, "Error executing", result, true)
   return nil, result
 end

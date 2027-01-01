@@ -3,7 +3,8 @@
 --   1. every call runs the file, hands on the arguments and keeps nothing.
 --   2. a missing or broken file answers nil and the reason, and is reported once, however often it is asked for.
 --   3. a file of the suite that the instruction limit stops is run again at once, with its arguments, and is not reported; one
---      from outside the suite's folder is not, since it may not end: there the stop goes on to the caller.
+--      from outside the suite's folder is not, since it may not end: there the stop goes on to the caller. Nor is one started
+--      while a file of the suite is run again, wherever the stop fell and however the file that loads it passes the error on.
 --   4. the same at every point of the load of a real page module, which loads a shared one itself.
 --   5. the same at every point of a load that fails, the log's own lines among them; and lib/require.lua is whole wherever
 --      its own load is stopped.
@@ -59,12 +60,14 @@ local function planted(files)
 end
 
 -- One widget call: `fn` under a hook that counts the suite's own instructions and raises the limit once, at `stopAt`.
+local stopSpent = false
 local function call(stopAt, fn)
   local spent, raised = 0, false
+  stopSpent = false
   debug.sethook(function()
     if raised or not string.find(debug.getinfo(2, "S").source, "src/rfsuite/", 1, true) then return end
     spent = spent + 1
-    if spent == stopAt then raised = debug.traceback("", 2); error("CPU limit", 0) end
+    if spent == stopAt then raised = debug.traceback("", 2); stopSpent = true; error("CPU limit", 0) end
   end, "", 1)
   local ok, result = pcall(fn)
   debug.sethook()
@@ -154,7 +157,7 @@ do
     "a stop in a file it loads for itself is made good there, the outer file runs once", _G.outerRuns)
 
   local ok, err = pcall(visit, OWN)
-  check(not ok and err == "not run again: CPU limit" and _G.ownRuns == 1, "a pilot's file is not run again, the stop goes on to the caller", _G.ownRuns)
+  check(not ok and err == "CPU limit" and _G.ownRuns == 1, "a pilot's file is not run again, the stop goes on to the caller", _G.ownRuns)
   check(#printed + #logged == 0 and _G.rfsuite.requireFailures == nil, "and is not reported either", printed[1] or logged[1])
   -- The same file by a way that begins in the suite's folder, through both entries.
   for _, name in ipairs({ "../user/dashboard/mine/part.lua", "widgets/dashboard/objects/../../../../user/dashboard/mine/part.lua",
@@ -162,30 +165,10 @@ do
     planted({ [name] = 'wayRuns = (wayRuns or 0) + 1\nerror("CPU limit", 0)' })
     _G.wayRuns = nil
     ok, err = pcall(visit, name)
-    check(not ok and err == "not run again: CPU limit" and _G.wayRuns == 1, "nor by the way of " .. name, _G.wayRuns)
+    check(not ok and err == "CPU limit" and _G.wayRuns == 1, "nor by the way of " .. name, _G.wayRuns)
     _G.wayRuns = nil
     local kept, why = _G.rfsuite.require(name)
     check(kept == nil and why == "CPU limit" and _G.wayRuns == 1, "nor by rfsuite.require by the way of " .. name, _G.wayRuns)
-  end
-  -- Nor by a file of the suite that loads it while it is itself loading, one or two files up.
-  planted({ ["planted/holds.lua"] = 'holdsRuns = (holdsRuns or 0) + 1\nreturn { own = rfsuite.loadForVisit("' .. OWN .. '") }',
-    ["planted/above.lua"] = 'aboveRuns = (aboveRuns or 0) + 1\nreturn { holds = rfsuite.loadForVisit("planted/holds.lua") }',
-    -- One that takes the error and raises it again with its own line in front.
-    ["planted/wraps.lua"] = 'aboveRuns = (aboveRuns or 0) + 1\nlocal ok, why = pcall(rfsuite.loadForVisit, "planted/holds.lua")\nerror(why)',
-    [OWN] = 'ownRuns = ownRuns + 1\nerror("CPU limit", 0)' })
-  for _, name in ipairs({ "planted/holds.lua", "planted/above.lua", "planted/wraps.lua" }) do
-    local want = string.find(name, "wraps", 1, true) and "planted/wraps.lua:3: not run again: CPU limit" or "not run again: CPU limit"
-    local above = name ~= "planted/holds.lua" and 1 or nil
-    for _, entry in ipairs({ "loadForVisit", "require" }) do
-      _G.ownRuns, _G.holdsRuns, _G.aboveRuns = 0, nil, nil
-      local came, answer, why = pcall(_G.rfsuite[entry], name)
-      check(_G.ownRuns == 1 and _G.holdsRuns == 1 and _G.aboveRuns == above, entry .. " of " .. name .. " runs a pilot's file once", _G.ownRuns)
-      if entry == "require" then
-        check(came and answer == nil and string.sub(why, -#want) == want, "and rfsuite.require answers nil and the reason", why)
-      else
-        check(not came and string.sub(answer, -#want) == want, "and the stop goes on to the caller", answer)
-      end
-    end
   end
   planted({ [OWN] = "return { whole = true }" })
   printed, logged, _G.rfsuite.requireFailures = {}, {}, nil
@@ -203,6 +186,124 @@ do
     "with the lines per load on, the log names the stopped file", logged[1])
 end
 
+-- A pilot's file that a file of the suite loads while it is itself being loaded. One stop in the call, in the pilot's file, behind it or in
+-- front of it; the error is passed on in every way a file can. Wherever it falls, the pilot's file is started once at most and never
+-- behind the stop, where nothing would end it. The caller has a stop or a module that is whole, and the next call has it whole.
+do
+  local OWN = "/SCRIPTS/RFSUITE/user/dashboard/mine/part.lua"
+  local WAYS = {
+    { "assert", 'local part = assert(rfsuite.require("' .. OWN .. '"))' },
+    { "the reason raised", 'local part, why = rfsuite.require("' .. OWN .. '") if not part then error(why) end' },
+    { "handed up", 'local part = rfsuite.loadForVisit("' .. OWN .. '")' },
+    { "other words", 'local ok, part = pcall(rfsuite.loadForVisit, "' .. OWN .. '") if not ok then error("a part: CPU limit", 0) end' },
+    { "words without the limit", 'local ok, part = pcall(rfsuite.loadForVisit, "' .. OWN .. '") if not ok then error("no part", 0) end' },
+    -- Goes on without the part, which is its own matter.
+    { "swallowed", 'local ok, part = pcall(rfsuite.loadForVisit, "' .. OWN .. '") if not ok then part = nil end', true },
+    { "nil taken as it is", 'local part = rfsuite.require("' .. OWN .. '")', true },
+  }
+  for _, entry in ipairs({ "require", "loadForVisit" }) do
+    for _, way in ipairs(WAYS) do
+      for _, top in ipairs({ "planted/holds.lua", "planted/above.lua" }) do
+        for _, at in ipairs({ "in it", "behind it", "in front of it", "nowhere" }) do
+          freshState()
+          local spent, starts, late = false, 0, 0
+          _G.stopHere = function(place) if at == place and not spent then spent = true; error("CPU limit", 0) end end
+          _G.pilotStarts = function() starts = starts + 1; if spent then late = late + 1 end end
+          local files = {
+            [OWN] = 'pilotStarts() stopHere("in it") return { mine = true }',
+            ["planted/holds.lua"] = 'stopHere("in front of it")\n' .. way[2] .. '\nstopHere("behind it")\nreturn { part = part }',
+            ["planted/above.lua"] = 'local holds = rfsuite.require("planted/holds.lua") if not holds then error("CPU limit in holds", 0) end return holds',
+          }
+          planted(files)
+          local label = entry .. " of " .. top .. ", " .. way[1] .. ", stopped " .. at .. ": "
+          local failed = _G.rfsuite.partsFailed or 0
+          local ok, got, why = pcall(_G.rfsuite[entry], top)
+          check(starts <= 1 and late == 0, label .. "a pilot's file is never started behind the stop, nor twice", starts .. " starts, " .. late .. " behind it")
+          local whole = ok and type(got) == "table" and got.part ~= nil
+          if at == "nowhere" then
+            check(whole and starts == 1, label .. "it is there (control)", starts)
+          else
+            check(spent, label .. "the stop fell (control)")
+            if not ok then why = got end
+            check(whole or way[3] and ok or why == "no part" or string.find(tostring(why), "CPU limit", 1, true) ~= nil, label .. "a stop or a whole module", why)
+            check(whole or (_G.rfsuite.partsFailed or 0) > failed, label .. "what is missing is counted")
+            check(whole or way[3] or _G.rfsuite.modules[CORE .. top] == nil, label .. "and nothing is kept of it")
+            if not way[3] then
+              spent, late = true, 0
+              at = "nowhere"
+              _G.pilotStarts = function() end
+              ok, got = pcall(_G.rfsuite[entry], top)
+              check(ok and type(got) == "table" and got.part ~= nil, label .. "the next call has it whole", got)
+            end
+          end
+        end
+      end
+    end
+  end
+
+  -- A file that is run again loads another one that is refused the pilot's file, goes on, and asks for the pilot's file itself.
+  do
+    freshState()
+    local spent, late = false, 0
+    _G.stopHere = function() if not spent then spent = true; error("CPU limit", 0) end end
+    _G.pilotStarts = function() if spent then late = late + 1 end end
+    planted({ [OWN] = "pilotStarts() return { mine = true }", ["planted/holds.lua"] = 'return { part = rfsuite.loadForVisit("' .. OWN .. '") }',
+      ["planted/two.lua"] = 'stopHere()\npcall(rfsuite.loadForVisit, "planted/holds.lua")\nlocal ok, part = pcall(rfsuite.loadForVisit, "' .. OWN .. '")\nreturn { part = part }' })
+    local ok, got = pcall(_G.rfsuite.loadForVisit, "planted/two.lua")
+    check(spent and late == 0, "refused below a file that is run again, the pilot's file is refused behind that as well", late)
+    check(ok and type(got.part) == "string" and string.find(got.part, "CPU limit", 1, true) ~= nil, "with a stop each time", got)
+  end
+
+  -- Each widget runs lib/require.lua for itself, and a module keeps the entry it found as it was loaded: two loaders, one mark.
+  for _, held in ipairs({ "require", "loadForVisit" }) do
+    freshState()
+    local first = _G.rfsuite[held]
+    assert(loadScript(CORE .. "lib/require.lua"))()
+    check(first ~= _G.rfsuite[held], "a second widget brings a loader of its own (control)")
+    local spent, starts, late = false, 0, 0
+    _G.stopHere = function() if not spent then spent = true; error("CPU limit", 0) end end
+    _G.pilotStarts = function() starts = starts + 1; if spent then late = late + 1 end end
+    _G.helper = function() return pcall(first, OWN) end
+    _G.rfsuite.modules[OWN] = nil
+    planted({ [OWN] = "pilotStarts() return nil", ["planted/helped.lua"] = "helper()\nstopHere()\nhelper()\nreturn { done = true }" })
+    local got = _G.rfsuite.loadForVisit("planted/helped.lua")
+    check(got and got.done and starts == 1 and late == 0, "the first widget's " .. held .. " starts no pilot's file in the second one's second run", starts)
+  end
+
+  -- The same with the stop at every instruction, the loader's own among them.
+  for _, entry in ipairs({ "require", "loadForVisit" }) do
+    local late, starts = 0, 0
+    local function load(stopAt)
+      freshState()
+      _G.pilotStarts = function() starts = starts + 1; if stopSpent then late = late + 1 end end
+      planted({ [OWN] = "pilotStarts() local sum = 0 for i = 1, 5 do sum = sum + i end return { sum = sum }",
+        ["planted/holds.lua"] = 'local before = { 1, 2 }\nlocal part = rfsuite.' .. entry .. '("' .. OWN .. '")\nif not part then error("CPU limit", 0) end\n'
+          .. "local after = #before\nreturn { part = part, after = after }" })
+      starts = 0
+      return call(stopAt, function() return _G.rfsuite[entry]("planted/holds.lua") end)
+    end
+    local _, whole, cost = load(nil)
+    check(type(whole) == "table" and whole.part.sum == 15 and starts == 1, entry .. ": undisturbed, both are there (control)", starts)
+    local stops, twice, holed, after = 0, 0, 0, 0
+    for at = 1, cost do
+      local ok, got, _, raised = load(at)
+      if raised then
+        stops = stops + 1
+        if starts > 1 then twice = twice + 1 end
+        if ok and got ~= nil and not (type(got) == "table" and got.part and got.after == 2) then holed = holed + 1 end
+        if not ok and not string.find(got, "CPU limit", 1, true) then holed = holed + 1 end
+        stopSpent = false
+        local again, next = pcall(_G.rfsuite[entry], "planted/holds.lua")
+        if not again or type(next) ~= "table" or not next.part then after = after + 1 end
+      end
+    end
+    check(stops > 50, entry .. ": stopped at many points (control)", stops)
+    check(late == 0 and twice == 0, entry .. ": a pilot's file is never started behind the stop, nor twice", late .. " and " .. twice .. " of " .. stops)
+    check(holed == 0, entry .. ": a stop or a whole module", holed .. " of " .. stops)
+    check(after == 0, entry .. ": the next call has both", after .. " of " .. stops)
+  end
+end
+
 -- 4. a real page module, stopped at every instruction of its load. It takes ui/palette.lua through rfsuite.require.
 do
   local PAGE = "app/pages/setup/esc_motors/esc_tools/esc_page.lua"
@@ -212,7 +313,7 @@ do
   local visit = freshState()
   local _, module, cost = call(nil, function() return visit(PAGE) end)
   check(whole(module) and _G.rfsuite.palette ~= nil, "undisturbed, the page module and its shared one are there (control)")
-  local stops, up, inPage, holed, spoke, after = 0, 0, 0, 0, 0, 0
+  local stops, up, inPage, holed, spoke, alone, after = 0, 0, 0, 0, 0, 0, 0
   for at = 1, cost do
     visit = freshState()
     local ok, got, _, raised = call(at, function() return visit(PAGE) end)
@@ -222,6 +323,8 @@ do
       if not ok and string.find(raised, PAGE, 1, true) then inPage = inPage + 1 end
       if not ok and got == "CPU limit" then up = up + 1 elseif not (ok and whole(got)) then holed = holed + 1 end
       if #printed + #logged > 0 or _G.rfsuite.requireFailures ~= nil then spoke = spoke + 1 end
+      -- Looked at before the next call, which would load it if the page had gone on without it.
+      if ok and (_G.rfsuite.palette or {}).scheme == nil then alone = alone + 1 end
       if not whole(visit(PAGE)) or _G.rfsuite.palette == nil then after = after + 1 end
     end
   end
@@ -229,6 +332,7 @@ do
   check(inPage == 0, "a stop in the page's file or in one it loads never reaches the caller", inPage .. " of " .. stops)
   check(up * 4 < stops, "few stops land in the loader itself", up .. " of " .. stops)
   check(holed == 0, "a stopped load is a stop or a whole module, never nil", holed .. " of " .. stops)
+  check(alone == 0, "a page module that is handed out has the shared one it asks for", alone .. " of " .. stops)
   check(spoke == 0, "and is not reported", spoke .. " of " .. stops)
   check(after == 0, "the next call has the page module and the shared one", after .. " of " .. stops)
 end
@@ -327,7 +431,7 @@ for _, entry in ipairs({ "require", "loadForVisit" }) do
     local n, ok, got, why = moved(path)
     check(n == 1, entry .. ": a failed load counts once: " .. path, n)
     if path == own and entry == "loadForVisit" then
-      check(not ok and got == "not run again: CPU limit", "loadForVisit: the stop goes on, counted", got)
+      check(not ok and got == "CPU limit", "loadForVisit: the stop goes on, counted", got)
     else
       check(ok and got == nil and why == case[2], entry .. ": and answers nil and the reason: " .. path, why)
     end

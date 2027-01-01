@@ -88,11 +88,9 @@ and it goes with the caller. What the file itself puts elsewhere, or loads throu
 
 So a page, a task or a save need not know about the limit. A file from outside the suite's folder is
 the exception: it is not run again, and the stop is raised on to the caller, who has to come back in
-a later call. A file of the suite that loads such a one while it is itself being loaded is not run
-again either, as that would run the other one twice: there `rfsuite.require` answers nil and the
-reason, and `rfsuite.loadForVisit` raises the stop on. Whoever takes that error and raises it again
-keeps its text, which holds the mark the loader looks for. The pages that run a pilot's own theme file handle that themselves
-(`app/pages/settings/dashboard/`).
+a later call. A file of the suite may load such a one while it is itself being loaded. If the suite's file is
+run again then, the other one is not started during that second run (see *A load the instruction limit stops*).
+The pages that run a pilot's own theme file handle that themselves (`app/pages/settings/dashboard/`).
 
 Both entries count a load that failed in `rfsuite.partsFailed`, whoever asked. The dashboard compares that figure to load its
 theme again at the start of a flight where a part may have failed. A file that was only stopped and came through the second time is not counted.
@@ -139,6 +137,13 @@ other one, and was kept like that until the radio restarted.
 
 Only a file under the suite's code root is run again, and none whose path holds a `..`, which can lead out of it. One that a pilot wrote may not end, and nothing would stop it the second
 time. `rfsuite.require` answers it with nil and the error, as any file that raises; `rfsuite.loadForVisit` raises the stop on.
+
+For the same reason neither entry starts a file from outside the code root while a file of the suite is being run again, wherever
+the stop fell. Whoever asks for one then has nil and the reason from `rfsuite.require` and the stop raised by
+`rfsuite.loadForVisit`, and the refusal is counted as a failed load. A file that needs the other one raises, as with a file that is
+missing, and the next call loads both. One that goes on without it is handed out and kept like that. A module that is already in
+the cache is answered from there as always. A refusal itself is not reported. The mark is `rfsuite.secondRun`, in the table all share, as each widget runs `lib/require.lua` for
+itself. Behind the second run the call goes on without a limit, as it does behind every stop that is caught.
 
 A file is therefore run twice after a stop, the first time in part. So what it does at file level must be harmless the second
 time: it fills its own locals and returns them. A file that counts, registers or sends something when it is loaded does not fit.
