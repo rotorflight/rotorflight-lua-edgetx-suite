@@ -61,6 +61,8 @@ local function newPage(spec, start)
     return answersProfile(relative, assert(loadfile(source .. relative)))
   end
   pipeline = assert(loadfile(source .. "tasks/msp/save_pipeline.lua"))()
+  -- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+  assert(loadfile("src/rfsuite/lib/require.lua"))()
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source .. "app/pages/flight_tuning/" .. spec.path .. "/page.lua"))())
   local ui
   for i = 1, 20 do local n, v = debug.getupvalue(page.hasUnsavedChanges, i); if n == "ui" then ui = v; break end end

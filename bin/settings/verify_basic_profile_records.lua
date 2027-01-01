@@ -44,6 +44,8 @@ local function newPage(spec)
     return answersProfile(relative, assert(loadfile(source .. relative)))
   end
   pipeline = assert(loadfile(source .. "tasks/msp/save_pipeline.lua"))()
+  -- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+  assert(loadfile("src/rfsuite/lib/require.lua"))()
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source .. "app/pages/flight_tuning/" .. spec.name .. "/page.lua"))())
   local ui
   for i = 1, 20 do local n, v = debug.getupvalue(page.hasUnsavedChanges, i); if n == "ui" then ui = v; break end end
@@ -53,7 +55,11 @@ local function newPage(spec)
   page.wakeup(ctx)
   return { page = page, ui = ui, api = api, queue = queue, state = state, pipeline = pipeline, ctx = ctx,
     accepted = accepted, spec = spec, wakeup = function() ticks = ticks + 1; pipeline.wakeup() end,
-    setProfile = function(n) profile = n end, refuse = function(module) refused = module end,
+    setProfile = function(n) profile = n end, refuse = function(module)
+      refused = module
+      -- Held already, it would not be asked for.
+      if module then _G.rfsuite.clearModule(module) end
+    end,
     editor = function()
       ctx.children = {}; page.build(ctx)
       for _, node in ipairs(ctx.children) do if node.type == "numberEdit" then return node end end

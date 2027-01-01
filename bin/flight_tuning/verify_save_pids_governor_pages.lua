@@ -62,6 +62,8 @@ local function newPage(spec)
   end
   -- The host and page load separate instances; their public views must share the run.
   local pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
+  -- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+  assert(loadfile("src/rfsuite/lib/require.lua"))()
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/" .. base .. spec.name .. "/page.lua"))())
   equal(page.eepromWrite, nil, spec.name .. " leaves EEPROM commit to the pipeline")
   local ui

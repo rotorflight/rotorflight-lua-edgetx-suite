@@ -21,6 +21,8 @@ local function newContext(reports)
   }
 end
 
+-- What the card answers for the dialog's file, in place of the stand-in.
+local questionFile
 local function newPage(spec)
   -- Module handles, the queue and the pipeline's shared state belong to one scenario.
   _G.rfsuite = { palette = {}, session = {} }
@@ -64,10 +66,13 @@ local function newPage(spec)
       return answersProfile(relative, assert(loadfile("src/rfsuite/" .. relative)))
     end
     assert(modules[relative], "unexpected module: " .. tostring(path))
+    if questionFile and relative == "ui/confirm_dialog.lua" then return questionFile(modules[relative]) end
     return function() return modules[relative] end
   end
   -- The host and page load separate instances; their public views must share the run.
   local pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
+  -- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+  assert(loadfile("src/rfsuite/lib/require.lua"))()
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/" .. base .. spec.path .. "/page.lua"))())
   local ui
   for i = 1, 20 do
@@ -511,6 +516,51 @@ runScenario(tableSpec, "PROFILE CHANGE AT CONFIRM", function(h, eq)
   eq(countCommand(h, h.api.writeCommand), 0, "profile switch while modal open sends no write")
   eq(h.ui.runtime.resetRates, true, "refusal keeps the reset request")
   eq(h.page.hasUnsavedChanges(), true, "refusal keeps unsaved type selection")
+end)
+
+-- The dialog's file is stopped by the instruction limit as it is loaded: the question is asked all the same.
+runScenario(tableSpec, "QUESTION STOPPED", function(h, eq)
+  loadAndEdit(h, eq)
+  local stopped = false
+  questionFile = function(dialog)
+    return function()
+      if not stopped then stopped = true; error("CPU limit", 0) end
+      return dialog
+    end
+  end
+  local ok = h.page.onSave(h.ctx)
+  questionFile = nil
+  eq(stopped, true, "the dialog's file was stopped (control)")
+  eq(ok, true, "the save waits for the answer")
+  eq(#h.dialogs, 1, "the question is asked")
+  eq(countCommand(h, h.api.writeCommand), 0, "nothing is written before it is answered")
+  eq(h.pipeline.isActive(), false, "no save runs before it is answered")
+end)
+
+-- Without the dialog's file there is no question, and the pilot's rates stay.
+runScenario(tableSpec, "QUESTION MISSING", function(h, eq)
+  loadAndEdit(h, eq)
+  questionFile = function() return nil end
+  local ok, why = h.page.onSave(h.ctx)
+  questionFile = nil
+  eq(ok, false, "the save is refused")
+  eq(why, "write_not_sent", "and says why")
+  h.wakeup()
+  eq(h.pipeline.isActive(), false, "no save runs")
+  eq(countCommand(h, h.api.writeCommand), 0, "nothing is written")
+  eq(h.ui.runtime.resetRates, true, "the reset is still owed")
+end)
+
+-- The radio cannot put the dialog up: the same.
+runScenario(tableSpec, "QUESTION NOT SHOWN", function(h, eq)
+  loadAndEdit(h, eq)
+  questionFile = function() return function() return { show = function() return false end } end end
+  local ok, why = h.page.onSave(h.ctx)
+  questionFile = nil
+  eq(ok, false, "the save is refused")
+  eq(why, "write_not_sent", "and says why")
+  eq(h.pipeline.isActive(), false, "no save runs")
+  eq(h.ui.runtime.resetRates, true, "the reset is still owed")
 end)
 
 runScenario(tableSpec, "CANCEL", function(h, eq)

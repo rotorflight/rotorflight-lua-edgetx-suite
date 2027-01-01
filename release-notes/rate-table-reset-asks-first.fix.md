@@ -1,0 +1,1 @@
+- **Rate Table: the defaults of a newly chosen rates type are never saved without their question (`flight_tuning/advanced/rates_advanced/table`)** (#1649)

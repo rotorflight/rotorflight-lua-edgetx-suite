@@ -1,14 +1,5 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 local Controls = nil
 local Common = nil
 local t = nil
@@ -88,9 +79,9 @@ local ui = {
 }
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  if not Reader then Reader = _G.rfsuite.require("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("flight_tuning_rates") or nil end
   
   if Common then
@@ -221,9 +212,9 @@ function M.onSave(ctx)
   local ready, why = M.canSave()
   if not ready then return false, why or "loaded_data_missing" end
   if ui.runtime.resetRates then
-    local ConfirmDialog = loadModule("ui/confirm_dialog.lua")
+    local ConfirmDialog = _G.rfsuite.require("ui/confirm_dialog.lua")
     if ConfirmDialog and type(ConfirmDialog.show) == "function" then
-      ConfirmDialog.show({
+      local shown = ConfirmDialog.show({
         title = pageText(ctx and ctx.i18n, "warning_title", "@i18n(app.pages.flight_tuning_rates.warning_title)@"),
         message = pageText(ctx and ctx.i18n, "msg_reset_to_defaults", "@i18n(app.pages.flight_tuning_rates.msg_reset_to_defaults)@"),
         onConfirm = function()
@@ -239,11 +230,12 @@ function M.onSave(ctx)
           if not ok and ctx and ctx.reportSave then ctx.reportSave({ ok = false, reason = err or "write_failed" }) end
         end
       })
-      return true
+      if shown then return true end
     end
+    -- The defaults do not go over the pilot's rates without the question.
+    return false, "write_not_sent"
   end
 
-  applyReset()
   return Reader.saveRecord(ui, RECORD, mergeConfig)
 end
 

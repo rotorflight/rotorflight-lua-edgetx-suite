@@ -131,6 +131,10 @@ function Rig.new(opts)
       return modules[path]
     end,
   }
+  -- The loader's other entries are the real ones; the shared modules stay this rig's.
+  local shared = _G.rfsuite.require
+  assert(loadfile(ROOT .. "lib/require.lua"))()
+  _G.rfsuite.require = shared
   if opts.apiVersion == false then _G.rfsuite.session.apiVersion = nil end
   h.session = _G.rfsuite.session
   _G.__rfsuite_events_module = nil

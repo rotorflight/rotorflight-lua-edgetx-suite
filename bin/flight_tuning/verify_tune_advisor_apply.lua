@@ -117,6 +117,7 @@ _G.rfsuite = { palette = { text = 0, border = 0 }, session = { mcu_id = MCU } }
 _G.rfsuite.paths = dofile(ROOT .. "lib/paths.lua")
 
 local clearLink = { up = true, cleaned = true }
+local identityStops = false -- the file it is loaded from is stopped
 local clearRuntime = { getState = function()
   clearLink.id = _G.rfsuite.session.mcu_id
   return { queue = queue, link = clearLink, values = {mcuId = clearLink.id},
@@ -154,7 +155,10 @@ local stubs = {
     getActiveRateProfile = function(default) return profiles.rate or default end
   },
   ["tasks/msp/runtime.lua"] = { getState = function() return mspState end,
-    pageIdentity = function() return clearIdentity end, linkNow = function() return clearLink end },
+    pageIdentity = function()
+      if identityStops then error("CPU limit", 0) end
+      return clearIdentity
+    end, linkNow = function() return clearLink end },
   ["tasks/msp/cache.lua"] = { clear = function() end },
   ["lib/armed.lua"] = { isArmed = function() return mspState.lastArmed == true end },
   ["lib/log.lua"] = { emit = function() end, emitf = function() end },
@@ -195,7 +199,8 @@ function loadScript(path)
     return mod
   end
 end
-
+-- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+assert(loadfile(ROOT .. "lib/require.lua"))()
 
 local Api = assert(loadfile(ROOT .. "tasks/msp/api/tune_advisor.lua"))()
 local TuneHistory = assert(loadfile(ROOT .. "lib/tune_history.lua"))()
@@ -682,6 +687,28 @@ do
   check("a short read writes nothing", changedFields(before) == "" and not has(sent, codecs.tuning.writeCommand),
     table.concat(sent, ","))
   check("a short read is reported as a failed read", lastReport().message == T().readFailed, lastReport().message)
+end
+
+print("A Save that is stopped while it loads leaves the page ready for the next one")
+do
+  resetFc()
+  openPage()
+  local before = snapshot()
+  local realLoadScript = loadScript
+  -- The stop falls into the function that reads the file, so no loader catches it.
+  loadScript = function(path, ...)
+    if string.find(path, "tasks/msp/api/pid_profile.lua", 1, true) then error("CPU limit", 0) end
+    return realLoadScript(path, ...)
+  end
+  Page.getSaveConfirm(ctx)
+  local ok, err = pcall(Page.onSave, ctx)
+  loadScript = realLoadScript
+  pump()
+  check("(control) the stop goes on to whoever pressed Save, and nothing is written",
+    not ok and string.find(tostring(err), "CPU limit", 1, true) ~= nil and changedFields(before) == "", err)
+  check("the next Save is offered", canSave(), select(2, Page.canSave()))
+  applyNow()
+  check("and writes the changes", changedFields(before) ~= "", lastReport().message)
 end
 
 print("Ethos suite: A failed write is never committed")
@@ -1899,6 +1926,13 @@ do
   pump()
   check("a flight saved while open is read in", shown("4m 54s, 2/5 flights"))
   _G.rfsuite.session.tuneCapture = nil
+
+  -- Stopped while it loads what it asks the flight controller with, Clear has erased nothing yet.
+  Page.onStar(ctx)
+  identityStops = true
+  local cleared = pcall(assert(dialogs[#dialogs], "clear confirmation missing").onConfirm)
+  identityStops = false
+  check("a Clear that is stopped as it loads leaves the saved flights", not cleared and files[TuneHistory.path(MCU)] ~= nil)
 
   Page.onStar(ctx)
   assert(dialogs[#dialogs], "clear confirmation missing").onConfirm()

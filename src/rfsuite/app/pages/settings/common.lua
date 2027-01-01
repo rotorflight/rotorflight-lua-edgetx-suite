@@ -216,20 +216,9 @@ end
 local Profile = nil
 
 local function loadProfile()
-  if Profile == nil then
-    if _G.rfsuite and _G.rfsuite.require then
-      Profile = _G.rfsuite.require("lib/profile.lua") or false
-    else
-      local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/profile.lua", "t")
-      if type(chunk) == "function" then
-        local ok, mod = pcall(chunk)
-        Profile = (ok and mod) or false
-      else
-        Profile = false
-      end
-    end
-  end
-  return (Profile ~= false and Profile) or nil
+  -- A load that failed is not remembered: the pages share this instance, and the next one asks again.
+  if Profile == nil then Profile = _G.rfsuite.require("lib/profile.lua") end
+  return Profile
 end
 
 function M.createProfileAwareRuntime(options)

@@ -1,0 +1,7 @@
+{
+  "id": "flight-tuning-pages-loads",
+  "name": "Flight Tuning pages, stopped in what they load",
+  "commands": [
+    "lua5.3 bin/flight_tuning/verify_flight_tuning_pages_loads.lua"
+  ]
+}

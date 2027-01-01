@@ -11,20 +11,9 @@ local function getSession()
 end
 
 local function loadSensors()
-  if Sensors == nil then
-    if _G.rfsuite and _G.rfsuite.require then
-      Sensors = _G.rfsuite.require("lib/sensors.lua") or false
-    else
-      local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/sensors.lua", "t")
-      if type(chunk) == "function" then
-        local ok, mod = pcall(chunk)
-        Sensors = (ok and mod) or false
-      else
-        Sensors = false
-      end
-    end
-  end
-  return (Sensors ~= false and Sensors) or nil
+  -- A load that failed is not remembered: this instance is shared, and stays with the dashboard when the tool closes.
+  if Sensors == nil then Sensors = _G.rfsuite.require("lib/sensors.lua") end
+  return Sensors
 end
 
 --- The profile the telemetry reports right now (1-indexed), or nil without a reading.
