@@ -123,7 +123,11 @@ stands down.
 Add **RFSuite Service** instead — this is recommended. Place it in a small zone on a screen you
 do not use; it only draws a small status tile. Without it, the link to the flight controller
 stops as soon as the tool is closed, and no flight is recorded. Of the voice announcements it
-speaks only those for adjustments; the others need the dashboard.
+speaks only those for adjustments, if *Adjustment Announcements* is on; the others need the
+dashboard.
+
+Both widgets write the flight log only while
+[*Write a flight log*](docs/pages/tools/flight_log.md#settings) is on. It is off by default.
 
 After the first install or an update, restart the radio when the suite asks for it; until then
 the widgets do not connect. What runs the background work, what each of the two widgets gives you,
@@ -145,9 +149,9 @@ Two widgets come with the installation:
 - **RFSuite** — the dashboard. It renders a theme built from live telemetry, and switches
   between separate preflight, inflight and postflight layouts as the flight progresses.
 - **RFSuite Service** — a background service for a model without the dashboard. It keeps the link
-  to the flight controller, the custom sensors and the flight recording running when the
-  configuration tool is not open. It draws nothing worth looking at, so it belongs in a small
-  zone on a screen you do not use.
+  to the flight controller and the custom sensors running when the configuration tool is not open,
+  and writes the flight log if that is switched on. It draws nothing worth looking at, so it belongs
+  in a small zone on a screen you do not use.
 
 
 ## Features
@@ -186,7 +190,7 @@ and in [docs/features.md](docs/features.md). In short:
   controller's adjustment functions from the dashboard
 * Diagnostics: flight controller status, RF status, ELRS link, sensor validation, SmartFuel,
   CRSF sensors, System Status, session logs and system information
-* Flight Log: one line per flight with its model, pack, armed time and telemetry extremes,
+* Flight Log (off by default): one line per flight with its model, pack, armed time and telemetry extremes,
   browsable by flight, model and pack; a battery registry that counts each pack's cycles, the
   pack picked on the dashboard after connecting, and optionally the matching battery profile
   set on the flight controller

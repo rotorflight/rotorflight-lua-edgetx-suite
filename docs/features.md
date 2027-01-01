@@ -60,7 +60,8 @@ the details.
   connection, and every change of the governor state and the ESC's verdict, with the radio's
   time.
 - Without the dashboard, the [*RFSuite Service* widget](dashboard/service-widget.md) keeps the
-  link, the custom sensors and the flight recording running while the tool is closed.
+  link and the custom sensors running while the tool is closed, and writes the flight log if
+  [*Write a flight log*](pages/tools/flight_log.md#settings) is on.
 
 ## Voice announcements
 

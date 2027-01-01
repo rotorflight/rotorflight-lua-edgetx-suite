@@ -20,7 +20,7 @@ is not looked for.
 The suite can move that work into a small script the radio runs outside the widgets:
 `SCRIPTS/FUNCTIONS/rfsbg.lua`. A call there is paused and continued on the next turn instead of
 being cut off, so it decodes every frame it takes. The same script also makes the adjustment
-announcements, at the level set under *Settings* → *Audio* → *Volume*, while *Adjustment events* is
+announcements, at the level set under *Settings* → *Audio* → *Volume*, while *Adjustment Announcements* is
 on (*System* → *Settings* → *Audio* → *Events*). It takes them from the frames it decodes, and with the setting
 off it does not load the part that speaks them at all; switched on in the tool, it picks the change
 up with its next reading of the settings.

@@ -29,7 +29,7 @@ nothing is read from the flight controller at connect, and no flight is recorded
 A fourth part does a share of the work without a widget: the
 [background decoder](../reference/background-decoder.md), a small script in the model's special
 functions. Where the model runs it, the custom sensors are decoded and the adjustment announcements
-are spoken, also with no widget on the model and the tool closed. It is no replacement for a widget:
+are spoken, if they are switched on, also with no widget on the model and the tool closed. It is no replacement for a widget:
 it keeps no link to the flight controller, and a widget is what adds it to the model, at a connect.
 
 Which part of the suite is decoding at a given moment -- the dashboard's script, the
@@ -68,9 +68,9 @@ sensors. After the five-second hold, those radio readings can also show the disa
 | [Flight log](../pages/tools/flight_log.md), once *Write a flight log* is on | Yes | Yes, against the pack last chosen for the model |
 | Saving flights for the [Tune Advisor](../pages/flight_tuning/tune_advisor.md), where the flight controller's firmware supports it | Yes | Yes |
 | [Flight statistics](../reference/flight-statistics.md) | Recorded and shown after the flight | Recorded for the flight log, not shown |
-| Adjustment announcements, once [*Adjustment events*](../audio/events.md#7-adjustments) is on | Yes | Yes |
+| Adjustment announcements, once [*Adjustment Announcements*](../audio/events.md#7-adjustments) is on | Yes | Yes |
 | All other [announcements](../audio/events.md): connect, arming, governor, voltage, profiles, temperatures, SmartFuel, link quality, rescue | Yes | No |
-| Choosing the pack [after connecting](../pages/tools/flight_log.md#the-prompt-on-connect) | Yes | No |
+| Choosing the pack [after connecting](../pages/tools/flight_log.md#the-prompt-on-connect), once *Write a flight log* is on | Yes | No |
 | The [themes](themes.md) with their screens before, during and after the flight, the [quick menu](quick-menu.md) and [in-flight tuning](inflight-tuning.md) | Yes | No |
 
 ### With the dashboard

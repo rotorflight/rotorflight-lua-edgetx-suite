@@ -12,7 +12,7 @@ The suite provides spoken voice alerts and tone callouts for flight telemetry, b
 
 The dashboard widget speaks them, and so does the configuration tool while it is open from the
 radio's *Tools* menu. On a model without the dashboard, with the tool closed, only the
-[adjustment announcements](#7-adjustments) are spoken, by the
+[adjustment announcements](#7-adjustments) are spoken, if they are switched on, by the
 [service widget](../dashboard/service-widget.md) or the
 [background decoder](../reference/background-decoder.md).
 
@@ -208,14 +208,14 @@ the levels reach 200 %.
 
 | Setting | Switch / Key | Default | Scope | Description |
 | --- | --- | --- | --- | --- |
-| Adjustment events | `adjustment_events` | Off | Radio | Audio feedback when adjusting tuning parameters via in-flight switches or rotary knobs. |
+| Adjustment Announcements | `adjustment_events` | Off | Radio | Audio feedback when adjusting tuning parameters via in-flight switches or rotary knobs. |
 
 #### What an Adjustment Announcement Says
 The new value, preceded by the name of the adjustment function whenever the pilot moves on to a different function than the last one adjusted, and on the first adjustment after a connect, unless that one gives another value to the very function the announcements had last taken up, that function was still being reported when the link went, and the flight controller has not reported in between that nothing is being adjusted. The name is one recording per function, `inflight/fn/<id>.wav`, worded as the Rotorflight Configurator names the function in that language (for example *Pitch RC Expo*, *Governor Idle Throttle*); the two function ids without a recording (30 and 31, which newer firmware has dropped) are spoken from the words in `adj/`. Every adjustment function the firmware defines is named this way except the four profile switches (rate, PID, LED and OSD profile) and the battery profile, which the adjustment announcement does not speak at all. A rate or PID profile change is announced under *Profiles* and a battery profile change under *On Connect* (*Battery Capacity*), so announcing them here as well would say the same event twice; with those announcements switched off, such an adjustment is not spoken.
 
-The flight controller reports an adjustment for three seconds after it was made, and nothing tells how long ago that was. So an adjustment still being reported when the announcements start is not announced: this happens when the configuration tool is opened, when the background decoder starts or the dashboard takes over from it -- where the part that stood before has usually announced it already -- when *Adjustment events* is switched on for the first time since the model was loaded, and usually for an adjustment made while the dashboard is still connecting.
+The flight controller reports an adjustment for three seconds after it was made, and nothing tells how long ago that was. So an adjustment still being reported when the announcements start is not announced: this happens when the configuration tool is opened, when the background decoder starts or the dashboard takes over from it -- where the part that stood before has usually announced it already -- when *Adjustment Announcements* is switched on for the first time since the model was loaded, and usually for an adjustment made while the dashboard is still connecting.
 
-The suite takes the adjustment from the flight controller's telemetry as it decodes it, so the announcement does not depend on the `AdjF` and `AdjV` sensors being on the model's telemetry page; the suite still fills them for the in-flight tuning overlay and for your own screens. While *Adjustment events* is off, the background decoder and the dashboard do not load the part of the suite that makes these announcements; only opening the in-flight tuning overlay does, for its own speech.
+The suite takes the adjustment from the flight controller's telemetry as it decodes it, so the announcement does not depend on the `AdjF` and `AdjV` sensors being on the model's telemetry page; the suite still fills them for the in-flight tuning overlay and for your own screens. While *Adjustment Announcements* is off, the background decoder and the dashboard do not load the part of the suite that makes these announcements; only opening the in-flight tuning overlay does, for its own speech.
 
 The grouped tuning overlay shares this radio-wide switch and the critical-alarm quiet period;
 per-model `audio_events` entries do not override `adjustment_events`. On its ground surface,
