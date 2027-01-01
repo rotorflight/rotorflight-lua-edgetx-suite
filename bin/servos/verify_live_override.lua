@@ -194,6 +194,7 @@ local function open(name)
   saveRequest = nil
   savePhase = nil
   asked = nil
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/servos/" .. name .. "/page.lua"))())
   page.wakeup(ctx)
   answerReads()
@@ -209,6 +210,8 @@ for _, name in ipairs({ "pwm", "bus" }) do
 
   do
     loads["app/pages/lib/live_override.lua"] = nil
+    -- Nothing of the other page is held, as in a tool just opened. In front of the first page there is no loader yet.
+    if _G.rfsuite and _G.rfsuite.clearAllModules then _G.rfsuite.clearAllModules() end
     local page = open(name)
     equal(page.canSave(), true, name .. ": the read completes")
     equal(page.getHeaderActions().help, true, name .. ": the header offers ?")

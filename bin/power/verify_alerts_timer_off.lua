@@ -109,6 +109,7 @@ local function openPage(battery, pageSource, reuse)
     assert(mod, "unexpected module: " .. tostring(path))
     return function() return mod end
   end
+  assert(loadfile(SUITE .. "/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = reuse
   if page then
     -- the same module, opened again
@@ -444,6 +445,7 @@ local function drivePage(pageSource)
     assert(mod, "unexpected module: " .. tostring(path))
     return function() return mod end
   end
+  assert(loadfile(SUITE .. "/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = pageSource and assert(load(pageSource, "@" .. PAGE_PATH))() or assert(loadfile(PAGE_PATH))()
   local ctx = { requestRebuild = function() d.rebuilds = d.rebuilds + 1 end }
   getVersion = function() return "2.12.6", "stub", 2, 12, 6 end

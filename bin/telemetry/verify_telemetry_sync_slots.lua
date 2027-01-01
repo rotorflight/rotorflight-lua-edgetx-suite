@@ -80,6 +80,7 @@ local function runCase(closeBeforeSaved, eq)
     return function() return mod end
   end
 
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/telemetry/page.lua"))())
   page.wakeup({})
   eq(#reads, 1, "telemetry read queued first")

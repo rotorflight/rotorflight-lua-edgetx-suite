@@ -1,0 +1,7 @@
+{
+  "id": "setup-pages-loads",
+  "name": "Setup pages, stopped in what they load",
+  "commands": [
+    "lua5.3 bin/setup/verify_setup_pages_loads.lua"
+  ]
+}

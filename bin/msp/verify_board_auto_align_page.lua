@@ -131,6 +131,7 @@ end
 _G.rfsuite = { session = newSession("board-a", "12.10") }
 _G.rfsuite.paths = dofile("src/rfsuite/lib/paths.lua")
 
+assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
 local Page = assert(loadfile("src/rfsuite/app/pages/setup/alignment/page.lua"))()
 local wakeContext = { requestRebuild = function() rebuilds = rebuilds + 1 end }
 local function wake() Page.wakeup(wakeContext) end
@@ -390,12 +391,13 @@ equal(Page.canSave(), false, "busy-queue start locks save")
 do
   local asked = nil
   Page.onClose(); clearQueue(); _G.rfsuite.session = newSession("board-shared-armed", "12.10")
+  local suiteRequire = _G.rfsuite.require
   _G.rfsuite.require = function(path)
     if path == "lib/armed.lua" then asked = path; return Armed end
     return assert(loadScript(_G.rfsuite.paths.core .. "/" .. path))()
   end
   wake()
-  _G.rfsuite.require = nil
+  _G.rfsuite.require = suiteRequire
   equal(asked, "lib/armed.lua", "page took the shared lib/armed.lua")
 end
 

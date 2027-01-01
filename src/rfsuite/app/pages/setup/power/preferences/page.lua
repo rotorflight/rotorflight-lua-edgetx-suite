@@ -1,14 +1,5 @@
 local M = {}
 
-local function loadModule(path, ...)
-	local fullPath = _G.rfsuite.paths.core .. "/" .. path
-	local chunk = loadScript(fullPath, "t")
-	if type(chunk) ~= "function" then return nil end
-	local ok, mod = pcall(chunk, ...)
-	if not ok then return nil end
-	return mod
-end
-
 local Controls = nil
 local Common = nil
 local ModelPageTarget = nil
@@ -72,9 +63,9 @@ local function ensureRuntime()
 end
 
 local function ensureDeps()
-	if not Common then Common = loadModule("app/pages/settings/common.lua") end
-	if not Controls then Controls = loadModule("ui/controls.lua") end
-	if not ModelPageTarget then ModelPageTarget = loadModule("lib/settings_core/model_page_target.lua") end
+	if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+	if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+	if not ModelPageTarget then ModelPageTarget = _G.rfsuite.loadForVisit("lib/settings_core/model_page_target.lua") end
 	if not t then t = Common and Common.pageT("setup_power_preferences") or nil end
 end
 
@@ -302,7 +293,7 @@ function M.onSave()
 	end
 
 	local session = getSession()
-	local ModelPageChanges = loadModule("lib/settings_core/model_page_changes.lua", ModelPageTarget)
+	local ModelPageChanges = _G.rfsuite.loadForVisit("lib/settings_core/model_page_changes.lua", ModelPageTarget)
 	if not ModelPageChanges or not getBatteryPrefs(session) then
 		return false, "unread", "model"
 	end

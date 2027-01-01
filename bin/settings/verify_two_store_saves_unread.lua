@@ -121,6 +121,7 @@ local function setupModelLeg(marked, answer)
   _G.rfsuite = { palette = {}, session = {}, paths = dofile("src/rfsuite/lib/paths.lua") }
   local radio = { general = {} }
   if marked then radio.loadError = "the file could not be read" end
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/model/page.lua"))())
   page.getHeaderActions()
   local pagePrefs = assert(find(page.onSave, "prefs"), "Setup > Model holds no radio part")

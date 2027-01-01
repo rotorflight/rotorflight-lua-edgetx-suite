@@ -49,6 +49,7 @@ local function world()
     if modules[relative] then return function() return modules[relative] end end
     return assert(loadfile("src/rfsuite/" .. relative))
   end
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/mixer/swash/page.lua"))())
   ctx = { children = {}, x = 0, y = 0, w = 800, h = 480, requestRebuild = function() end }
   page.wakeup(ctx)

@@ -1,7 +1,7 @@
 -- What Setup > Servos > PWM Output and BUS Output have in common: how a servo is read, saved and moved live. The pages draw the
 -- values and say which servos are theirs.
 --
---   local Servos = loadModule("app/pages/setup/servos/servo_records.lua")(ui, {
+--   local Servos = rfsuite.loadForVisit("app/pages/setup/servos/servo_records.lua")(ui, {
 --     name = "pwm",               -- of the session's record, the save and the log
 --     first = 0,                  -- the raw index of the page's first servo
 --     packed = function(outputs, index) ... end,   -- the index MSP_SET_SERVO_CONFIGURATION takes for servo `index` of the page
@@ -34,16 +34,9 @@ local LIVE_INTERVAL = 0.20
 -- The function bits of a port that carries servos, FBUS and SBUS.
 local BUS_PORTS = { [524288] = true, [262144] = true }
 
-local function loadModule(path)
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/" .. path, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  return ok and mod or nil
-end
-
 return function(ui, page)
   local M = {}
-  local Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua")
+  local Reader = _G.rfsuite.require("lib/settings_core/record_reader.lua")
   local LiveOverride = nil
 
   -- Reached through the global lib/log.lua publishes; absent logger, absent lines.
@@ -141,7 +134,7 @@ return function(ui, page)
 
   --- The page's *: `text(on)` and `uncertainText` as in app/pages/lib/live_override.lua, which is loaded here.
   function M.press(text, uncertainText)
-    if not LiveOverride then LiveOverride = loadModule("app/pages/lib/live_override.lua") end
+    if not LiveOverride then LiveOverride = _G.rfsuite.require("app/pages/lib/live_override.lua") end
     return LiveOverride ~= nil and LiveOverride.press(ui, LIVE, text, uncertainText)
   end
 

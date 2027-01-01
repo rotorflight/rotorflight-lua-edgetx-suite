@@ -1,0 +1,1 @@
+- **Setup pages for accelerometer, alignment, configuration, GPS, mixer, model, ports, power, radio configuration, servos and telemetry: a module that the radio stops as it starts is started again at once and no longer taken for missing (`setup`)**

@@ -155,6 +155,7 @@ function loadScript(path)
   if real[relative] then return assert(loadfile("src/rfsuite/" .. relative)) end
   error("unexpected loadScript path: " .. tostring(path))
 end
+assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
 
 -- MIXER_CONFIG: main_rotor_dir, tail_rotor_mode, tail_motor_idle, tail_center_trim (S16), ...
 local function mixerConfig(tailMode, trimRaw)
@@ -510,6 +511,7 @@ end
 
 do
   loads["app/pages/lib/live_override.lua"] = nil
+  _G.rfsuite.clearAllModules() -- nothing of the pages before is held, as in a tool just opened
   local page = openGeometry()
   equal(page.getHeaderActions().help, true, "geometry: the header offers ?")
   equal(loads["app/pages/lib/live_override.lua"], nil, "geometry: the override helper is not loaded before *")

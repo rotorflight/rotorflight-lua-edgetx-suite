@@ -1,14 +1,5 @@
 local M = {}
 
-local function loadModule(path)
-	local fullPath = _G.rfsuite.paths.core .. "/" .. path
-	local chunk = loadScript(fullPath, "t")
-	if type(chunk) ~= "function" then return nil end
-	local ok, mod = pcall(chunk)
-	if not ok then return nil end
-	return mod
-end
-
 local Controls = nil
 local Common = nil
 local PowerCardPart = nil
@@ -92,18 +83,18 @@ end
 
 local function ensureDeps()
 	if not PowerFields then
-		PowerFields = loadModule("lib/power_fields.lua")
+		PowerFields = _G.rfsuite.loadForVisit("lib/power_fields.lua")
 		CAPACITY_MIN, CAPACITY_MAX = PowerFields.capacity.min, PowerFields.capacity.max
 		CELL_COUNT_MIN, CELL_COUNT_MAX = PowerFields.cellCount.min, PowerFields.cellCount.max
 		CELL_LIMITS.batteryCellCount = { CELL_COUNT_MIN, CELL_COUNT_MAX, 0 }
 	end
-	if not Common then Common = loadModule("app/pages/settings/common.lua") end
-	if not Controls then Controls = loadModule("ui/controls.lua") end
-	if not PowerCardPart then PowerCardPart = loadModule("app/pages/setup/power/card_part.lua") end
-	if not MspRuntime then MspRuntime = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua") end
-	if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
-	if not Sensors then Sensors = (_G.rfsuite.require or loadModule)("lib/sensors.lua") end
-	if not SmartFuelReserve then SmartFuelReserve = (_G.rfsuite.require or loadModule)("lib/smartfuel_reserve.lua") end
+	if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+	if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+	if not PowerCardPart then PowerCardPart = _G.rfsuite.loadForVisit("app/pages/setup/power/card_part.lua") end
+	if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+	if not Reader then Reader = _G.rfsuite.require("lib/settings_core/record_reader.lua") end
+	if not Sensors then Sensors = _G.rfsuite.require("lib/sensors.lua") end
+	if not SmartFuelReserve then SmartFuelReserve = _G.rfsuite.require("lib/smartfuel_reserve.lua") end
 	if not t then t = Common and Common.pageT("setup_power_battery") or nil end
 	if type(ui.runtime) ~= "table" then ui.runtime = {} end
 end
@@ -275,7 +266,7 @@ local function smartfuelSupported()
 	if not rawApiVersion or rawApiVersion == "" or tostring(rawApiVersion) == "0" then
 		return true
 	end
-	if not ApiVersion then ApiVersion = (_G.rfsuite.require or loadModule)("lib/api_version.lua") end
+	if not ApiVersion then ApiVersion = _G.rfsuite.require("lib/api_version.lua") end
 	return ApiVersion ~= nil and ApiVersion.isAtLeast ~= nil and ApiVersion.isAtLeast(rawApiVersion, { 12, 0, 9 }) == true
 end
 
@@ -444,7 +435,7 @@ function M.onSave(ctx)
 	local ready, why = M.canSave()
 	if not ready then return false, why or "loaded_data_missing" end
 	-- Asked before the model's file is written: the flight controller's half could not follow.
-	if (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua").isActive() then return false, "busy" end
+	if _G.rfsuite.require("tasks/msp/save_pipeline.lua").isActive() then return false, "busy" end
 
 	local session, batteryConfig = getSession(), {}
 	for key, value in pairs(ui.runtime.record) do batteryConfig[key] = value end

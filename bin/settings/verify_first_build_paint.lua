@@ -41,6 +41,8 @@ for _, name in ipairs(pages) do
     if loaded[path] == nil then loaded[path] = assert(loadScript("/SCRIPTS/RFSUITE/core/" .. path), path)() end
     return loaded[path]
   end }
+  -- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+  assert(loadfile("src/rfsuite/lib/require.lua"))()
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source .. "app/pages/" .. name .. "/page.lua"))())
   local function rebuild() rebuilds = rebuilds + 1 end
   page.build({ children = {}, x = 0, y = 0, w = 480, h = 272, requestRebuild = rebuild })

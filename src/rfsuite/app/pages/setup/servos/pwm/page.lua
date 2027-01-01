@@ -1,14 +1,5 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 local Controls = nil
 local Servos = nil
 local Common = nil
@@ -45,13 +36,13 @@ local SERVOS = {
 }
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
   if not t then t = Common and Common.pageT("setup_servos") or nil end
 
   if type(ui.runtime) ~= "table" then ui.runtime = {} end
   if not Servos then
-    local new = loadModule("app/pages/setup/servos/servo_records.lua")
+    local new = _G.rfsuite.loadForVisit("app/pages/setup/servos/servo_records.lua")
     Servos = new and new(ui, SERVOS) or nil
   end
 end
@@ -155,7 +146,7 @@ function M.build(ctx)
     cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
   end
 
-  local Palette = _G.rfsuite and _G.rfsuite.palette or loadModule("ui/palette.lua")
+  local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
   local rowH = Controls.ROW_H or 40
   local valueX = x + math.floor(w * 0.6)
   -- A setting the override holds still: its label and value as text, nothing that takes the focus.
