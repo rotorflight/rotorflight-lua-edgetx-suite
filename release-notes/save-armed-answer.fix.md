@@ -1,1 +1,1 @@
-- **A save into the active PID or rate profile writes nothing once the flight controller itself says that it is armed (`tasks/msp/save_pipeline`)**
+- **A page whose values belong to the active PID or rate profile sends no further write once the flight controller itself says that it is armed (`tasks/msp/save_pipeline`)**
