@@ -1,4 +1,4 @@
--- A model that arms while the suite's tool is open in the dashboard gets its dashboard back at once. Offline:
+-- A model that arms while the suite's tool is open in the dashboard gets its dashboard back soon. Offline:
 --
 --   lua5.3 bin/dashboard/verify_tool_closes_at_arming.lua
 --   lua5.3 bin/dashboard/verify_tool_closes_at_arming.lua --verbose
@@ -12,8 +12,8 @@
 -- in the very moment of the arming:
 --   control  without a tool the flight's record opens within a few passes;
 --   gone     the tool is gone, and the record open, a few passes later than that at most;
---   release  the pages are let go in a pass of their own, with a tick of the MSP queue behind it, also where
---            the MSP runtime knew of the arming before the tool did;
+--   release  where the MSP runtime knew of the arming before the tool did, the tool still takes three passes,
+--            with one tick of the MSP queue in the one that lets the pages go;
 --   ground   control: closed disarmed, the tool still waits its fifteen passes.
 -- That nothing of a save goes out to an armed model meanwhile: bin/msp/verify_armed_while_closing.lua.
 -- Passes are counted, no time is measured. Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
@@ -167,7 +167,7 @@ for _, theme in ipairs({ "system/default", "system/urban" }) do
   local tick, ticked = Runtime.tick, {}
   Runtime.tick = function(...) ticked[#ticked + 1] = true return tick(...) end
   pass(2)
-  check(widget._toolHost ~= nil and #ticked == 1, theme .. ", the MSP runtime knows first: the pages go in a pass of their own, one tick behind",
+  check(widget._toolHost ~= nil and #ticked == 1, theme .. ", the MSP runtime knows first: one tick of the queue before the end",
     #ticked)
   pass()
   check(widget._toolHost == nil, theme .. ", the MSP runtime knows first: then the tool is gone")
