@@ -285,11 +285,17 @@ local GATING = { ["Link Quality"] = true, ["Telemetry Lost"] = true, ["Telemetry
   ["TX Power"] = true, ["RSSI"] = true, ["Downlink"] = true, ["SNR"] = true, ["Downlink SNR"] = true }
 do
   local body = open("settings_audio_events_link_page")
-  local gating, plain, wrong = 0, 0, {}
+  local gating, plain, wrong, shipped = 0, 0, {}, {}
   for _, entry in ipairs(controls(body, "toggle")) do
+    local on = entry.node.get()
     local asked = flip(entry)
     if GATING[entry.label] then
       gating = gating + 1
+      -- One that is on as shipped goes off and on again, so that all of them are on behind this.
+      if on == true or on == 1 then
+        shipped[#shipped + 1] = entry.label
+        asked = flip(entry) and asked
+      end
       if not asked then wrong[#wrong + 1] = tostring(entry.label) .. " did not rebuild" end
     else
       plain = plain + 1
@@ -298,6 +304,7 @@ do
   end
   equal(gating, 8, "Link: the eight alert switches are built (control)")
   equal(plain >= 2, true, "Link: switches no row is drawn under are built (control)")
+  equal(table.concat(shipped, ", "), "Telemetry Lost", "Link: the alert that is on as shipped")
   equal(table.concat(wrong, "; "), "", "Link: only the switches rows are drawn under rebuild")
   -- With the alerts on, their Raise Volume switches are drawn; none of them rebuilds.
   body = open("settings_audio_events_link_page")

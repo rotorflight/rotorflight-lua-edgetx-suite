@@ -1,6 +1,6 @@
 -- Step "Link" of the alerts setup: the radio link and the telemetry over it.
 -- Every key is a row of Settings > Audio > Events > Link (category_page.lua, section "link").
--- `why` is the one sentence an alarm that is off from the factory gets on the switches card.
+-- `why` is the one sentence an alarm gets on the switches card.
 return {
   -- The texts below resolve in the assistant's own block of the translations.
   keyPrefix = "app.pages.alerts_setup",
@@ -8,7 +8,7 @@ return {
     { section = "link", key = "lq_alert",
       why = { labelKey = "why_lq_alert", labelFallback = "Speaks the link quality in percent when it falls to your levels." } },
     { section = "link", key = "telemetry_lost",
-      why = { labelKey = "why_telemetry_lost", labelFallback = "While armed: tells you when the flight controller stops sending while the radio link is still up." } },
+      why = { labelKey = "why_telemetry_lost", labelFallback = "While armed: tells you when the radio link is lost or the flight controller stops sending, and when the flight goes on." } },
     { section = "link", key = "dropouts_alert",
       why = { labelKey = "why_dropouts_alert", labelFallback = "While armed: tells you when the flight controller's telemetry frames go missing too often." } },
     { section = "link", key = "tpwr_alert",

@@ -1,0 +1,1 @@
+- **Telemetry Lost also announces a radio link lost in flight and is now on, unless you saved it off (`app/pages/settings/audio/events`)**

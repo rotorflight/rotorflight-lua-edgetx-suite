@@ -20,11 +20,15 @@ Before the dialog asks anything, the model already has:
 - **Six function switches** SW1 to SW6, on radios that have them: two-position, off at power-on,
   red while on.
 - **Switch warnings** for SA to SF, all expected up at power-on. The throttle warning is off.
-- **The radio's telemetry alarms are off.** That silences two EdgeTX warnings: *sensor lost* and
-  the low and critical RSSI alarms. RFSuite's own link announcements are off too until you switch
-  them on, under *System* → *Settings* → *Audio* → *Events* → *Link*. Until you do, the model
-  warns you about nothing on the link. To get the radio's alarms back, untick *Disable telemetry
-  alarms* on the model's telemetry page.
+- **The radio's telemetry alarms are off.** That silences these EdgeTX announcements: *sensor
+  lost*, the low and critical RSSI alarms, and *telemetry lost* and *telemetry back*. A link lost
+  in flight is announced by RFSuite instead, with
+  [*Telemetry Lost*](../audio/events.md#what-telemetry-lost-covers), which is on as shipped; it
+  needs the dashboard widget or the tool running, and says nothing where the model was armed for
+  less than 10 seconds. RFSuite's other link announcements, such as the
+  link quality, are off until you switch them on, under *System* → *Settings* → *Audio* →
+  *Events* → *Link*. To get the radio's alarms back, untick *Disable telemetry alarms* on the
+  model's telemetry page; you can then hear a lost link from both.
 - **CH9 Blackbox and CH10 Backup**, held at the bottom of their travel (source `MIN`) until the
   dialog gives them a switch.
 - **CH11 and CH12, set up for in-flight tuning.** Each has one mixer line, `MAX` at the weight of a

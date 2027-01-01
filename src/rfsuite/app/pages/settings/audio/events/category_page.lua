@@ -91,7 +91,7 @@ local CONFIG_SCHEMA = {
   { key = "lq_alert",          type = "bool", default = false, section = "link" },
   { key = "lq_warn",           type = "number", default = 70, min = 1, max = 100, section = "link" },
   { key = "lq_critical",       type = "number", default = 50, min = 1, max = 100, section = "link" },
-  { key = "telemetry_lost",    type = "bool", default = false, section = "link" },
+  { key = "telemetry_lost",    type = "bool", default = true,  section = "link" },
   -- The TX power alert: the transmitter's power as a share of its maximum, which rises as the link
   -- weakens, so its levels are lines the share climbs to and the critical one is the higher. The
   -- maximum is the module's own Max Power, read from the module; `tpwr_limit` puts `tpwr_max` in its

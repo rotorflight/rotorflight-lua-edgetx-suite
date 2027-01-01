@@ -36,6 +36,10 @@ local S = {
   -- When the Alert Level ends, on this Lua state's clock (nowSeconds); before it, every refresh of
   -- the master volume asks for the Alert Level. 0 until the first critical announcement.
   boostUntil = 0,
+  -- Until when the words of a connection lost in flight, or of its return, hold the volume settings as with the link up,
+  -- although *Connected only* has given the volume back to the radio (lib/audio.lua). Set right before the file is handed
+  -- over; a later refresh gives the volume back again.
+  lossUntil = 0,
   -- When the alarm window that keeps adjustment names and values quiet ends.
   quietUntil = 0,
 }
