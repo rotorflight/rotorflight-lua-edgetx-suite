@@ -1101,12 +1101,15 @@ function Events.wakeup(carry)
     -- calls come half a second or more apart, the dashboard's telemetry read and its announcements are in
     -- this call too, and the tasks' code loaded beside them brought it to the instruction limit. The flight
     -- log is written as early as before: it is the first of the tasks, and the record is closed already.
-    -- Asked once more as the tasks start, for a call that was stopped: a closed record stays as it is.
+    -- Made again at once where it was stopped, and asked once more as the tasks start: a closed record stays as it is.
     if state.edgeStarts and state.edgeRunner == "ondisarm" and context == "widget" then
       -- A record whose first load failed here can have been opened by the arming's task since.
       FlightRecord = FlightRecord or loadModule("tasks/events/telemetry/flight_record.lua") or false
       local ok, err = true, nil
-      if FlightRecord and type(FlightRecord.close) == "function" then ok, err = pcall(FlightRecord.close) end
+      if FlightRecord and type(FlightRecord.close) == "function" then
+        ok, err = pcall(FlightRecord.close)
+        if not ok then ok, err = pcall(FlightRecord.close) end
+      end
       if not ok and Log and type(Log.emit) == "function" then
         pcall(Log.emit, "rfsuite.events", "flight_record.close error: " .. tostring(err), "error")
       end

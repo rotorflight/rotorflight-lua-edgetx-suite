@@ -20,9 +20,11 @@
 --             its own, and it is logged at its own disarm; armed again one call later, both flights are logged. The
 --             second disarm finds its tasks loaded and done from the first one and runs them all again;
 --   lost      with the link gone right behind the disarm the line is written all the same;
---   stopped   a close that is stopped in the call of the disarm is made up for in the next one, before the log is written;
---             stopped at any single instruction and made again, it leaves the whole flight in `last`; and a start of the
---             tasks that is stopped still runs them;
+--   stopped   a close that is stopped in the call of the disarm is made again in that same call, and one that raises
+--             there twice in the next one, before the log is written;
+--             stopped at any single instruction and made again, it leaves the whole flight in `last`, and the next flight
+--             tells the number of flights and their time with it in them, once; and a start of the tasks that is stopped
+--             still runs them;
 --   unloaded  where the event runtime could not load the flight record at its first try, a flight that was opened later is
 --             closed at its disarm all the same.
 -- Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
@@ -281,10 +283,11 @@ do
   end
   w.disarm()
   w.seen(false)
-  check(stops == 1 and w.flight().armed == true, "control -- the close is stopped in the call of the disarm", tostring(stops))
+  check(stops == 2 and w.flight().armed == false and w.flight().last.maxCurrent == 31,
+    "stopped -- a close that is stopped in the call of the disarm is made again in that same call", tostring(stops))
   w.call()
   check(w.flight().armed == false and w.flight().last.maxCurrent == 31 and #w.lines() == 1 and w.column("curr_max") == 31,
-    "stopped -- the next call closes the flight and then logs it with its values", w.lines()[1] or "no line")
+    "stopped -- the next call logs the flight with its values", w.lines()[1] or "no line")
   Record.close = close
   w.finish()
 
@@ -309,27 +312,59 @@ do
   local whole, how = w.finish()
   check(whole, "stopped -- and its other tasks run to the end", how)
 
-  -- The close alone, stopped at each of its instructions in turn and made again.
-  local at, lost = 0, {}
-  while true do
-    at = at + 1
+  -- The close alone, stopped at each of its instructions in turn and made again, for a flight that counts and for one too short
+  -- to. What it counted is read in the next flight, without a count of the flight controller's.
+  local session = _G.rfsuite.session
+  local function nextFlight()
+    session.flightcount, session.totalflighttime = nil, nil
     Record.open()
-    local flight = w.flight()
-    flight.current.maxCurrent, flight.seconds = at, 100 + at
-    local n, stopped = 0, false
-    debug.sethook(function()
-      if stopped or not string.find(debug.getinfo(2, "S").source, "telemetry/flight_record.lua", 1, true) then return end
-      n = n + 1
-      if n == at then stopped = true error("CPU limit", 0) end
-    end, "", 1)
-    pcall(close)
-    debug.sethook()
-    if not stopped then break end
-    close()
-    if flight.armed ~= false or flight.last.maxCurrent ~= at or flight.lastSeconds ~= 100 + at then lost[#lost + 1] = at end
+    Record.wakeup(true, true)
+    return w.flight()
   end
-  check(at > 20, "control -- the close was stopped at every one of its instructions", tostring(at - 1))
-  check(#lost == 0, "stopped -- wherever the close is stopped, the second one leaves the whole flight", table.concat(lost, " "))
+  for seconds, counts in pairs({ [100] = 1, [0.5] = 0 }) do
+    local at, lost = 0, {}
+    local flight = nextFlight()
+    while true do
+      at = at + 1
+      local record, count, total = { maxCurrent = at }, flight.flights, flight.totalSeconds
+      flight.current, flight.seconds = record, seconds
+      local n, stopped = 0, false
+      debug.sethook(function()
+        if stopped or not string.find(debug.getinfo(2, "S").source, "telemetry/flight_record.lua", 1, true) then return end
+        n = n + 1
+        if n == at then stopped = true error("CPU limit", 0) end
+      end, "", 1)
+      local ok, err = pcall(close)
+      debug.sethook()
+      if not stopped then
+        check(ok and at > 20, "control -- the close was stopped at every one of its instructions", tostring(at - 1) .. " " .. tostring(err))
+        break
+      end
+      close()
+      local whole = flight.armed == false and flight.last == record and flight.lastSeconds == seconds and flight.lastCells == 6
+        and flight.current ~= record and next(flight.current) == nil and flight.seconds == 0
+      flight = nextFlight()
+      if not whole or flight.flights ~= count + counts or flight.totalSeconds ~= total + seconds then lost[#lost + 1] = at end
+    end
+    check(#lost == 0, "stopped -- wherever the close is stopped, a flight of " .. seconds .. " s is whole and counted once", table.concat(lost, " "))
+  end
+end
+
+do
+  local w = flying(5, 0)
+  local Record = _G.rfsuite.require("tasks/events/telemetry/flight_record.lua")
+  local close, calls = Record.close, 0
+  Record.close = function(...)
+    calls = calls + 1
+    if calls <= 2 then error("a fault", 0) end
+    return close(...)
+  end
+  w.disarm()
+  w.seen(false)
+  check(calls == 2 and w.flight().armed == true, "control -- the close raises twice in the call of the disarm", tostring(calls))
+  w.call()
+  check(calls == 3 and w.flight().armed == false and w.flight().last.maxCurrent == 31 and #w.lines() == 1 and w.column("curr_max") == 31,
+    "raised -- the next call closes the flight and then logs it with its values", w.lines()[1] or "no line")
 end
 
 do

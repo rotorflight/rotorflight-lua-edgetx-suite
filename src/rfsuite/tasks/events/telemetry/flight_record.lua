@@ -816,9 +816,13 @@ local function publishTotals(flight, session)
   flight.totalSeconds = total + (flight.armed and flight.seconds or 0)
 end
 
+-- What a flight being closed comes to, from the moment it is settled until the record says so in every field.
+local closing = nil
+
 --- Open a record. The arm edge of the event runtime, through the onarm manifest.
 function Record.open()
   local flight = ensureFlight()
+  closing = nil
   flight.current = {}
   flight.seconds = 0
   flight.armed = true
@@ -833,21 +837,29 @@ end
 --- The disarm edge of the event runtime (tasks/events/runtime.lua), in the call that sees it, so the
 --- tasks that follow read the finished flight rather than a record still open.
 ---
---- Only an open record is closed. The event runtime asks a second time as the disarm's tasks start, for
---- a call that was stopped, and a second close would put the empty record in place of the flight. So the
---- record counts as open until `last` holds the whole flight, and nothing of the flight is cleared before
---- that: a close stopped anywhere in between is made again from the start.
+--- Only an open record is closed: the event runtime asks a second time, at once where the close was
+--- stopped and as the disarm's tasks start, and the empty record must not take the place of the flight.
+---
+--- The instruction limit can stop this at any instruction. So what the flight comes to is settled in one
+--- assignment, and what stands behind it only writes that down and may be done twice. The record is marked
+--- as closed behind all of it.
 function Record.close()
   local flight = ensureFlight()
-  if flight.armed ~= true then return end
-  flight.last = flight.current
-  flight.lastSeconds = flight.seconds
-  flight.lastCells = values.packCells
-  flight.armed = false
-  if flight.seconds >= 1 then
-    closedFlights = closedFlights + 1
+  if closing == nil then
+    if flight.armed ~= true then return end
+    closing = {
+      record = flight.current,
+      seconds = flight.seconds,
+      cells = values.packCells,
+      flights = closedFlights + (flight.seconds >= 1 and 1 or 0),
+      total = closedSeconds + flight.seconds
+    }
   end
-  closedSeconds = closedSeconds + flight.seconds
+  flight.last = closing.record
+  flight.lastSeconds = closing.seconds
+  flight.lastCells = closing.cells
+  closedFlights = closing.flights
+  closedSeconds = closing.total
   flight.current = {}
   flight.seconds = 0
   values.fuelSeen = false
@@ -855,6 +867,8 @@ function Record.close()
   resetSagDetector()
   lastSampleAt = nil
   lastTickAt = nil
+  flight.armed = false
+  closing = nil
 end
 
 --- One wakeup of the record. Called from the event runtime in the widget context.
@@ -924,6 +938,7 @@ end
 --- pack is unplugged and the post-flight read-out has to outlive that.
 function Record.reset()
   local flight = ensureFlight()
+  closing = nil
   closedFlights = 0
   closedSeconds = 0
   lastCount = nil
