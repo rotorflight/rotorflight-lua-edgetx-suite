@@ -1,0 +1,5 @@
+{
+  "id": "theme-release",
+  "name": "What the load of a theme lets go of, and what the first one leaves to the next call",
+  "commands": ["lua5.3 bin/dashboard/verify_theme_release.lua"]
+}

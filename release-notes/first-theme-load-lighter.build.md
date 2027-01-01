@@ -1,0 +1,1 @@
+- **Starting with a model, the dashboard has more room under EdgeTX's instruction limit in the call that loads its theme (`widgets/dashboard`)**
