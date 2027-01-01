@@ -670,15 +670,22 @@ do
           Stubs.sensors["Capa"] = nil
           _G.rfsuite.session.smartfuel = { consumption = 77 }
         end
-        local had, count, fell = {}, 0, nil
+        local had, count, fell, counted, last = {}, 0, nil, 0, 0
         for _ = 1, 150 do
           pass()
+          -- Another flight controller behind a short gap begins the connection anew once it has given its id: counted from there.
+          local link = _G.rfsuite.require("tasks/msp/runtime.lua").getState().link
+          local between = board == 1 and seconds < 2 and (link.id == nil or _G.rfsuite.session.isConnected ~= true)
+          counted = counted + 1
+          if between then had, count, fell, counted = {}, 0, nil, 0 end
           if shift % 2 == 1 then _G.rfsuite.session.smartfuel = { consumption = 77 } end
           -- No sensor gives the power: it is voltage times current.
           for field, want in pairs({ rpm = 333, current = 7, bec_voltage = 8.4, escTemp = 33, mcuTemp = 34, throttlePercent = 9, altitude = 3.3,
             consumedMah = 77, voltage = 24.1, lq = 77, rss1 = -71, rss2 = -72, watts = 24.1 * 7 }) do
-            if rawget(w.widget.state, field) == want then
-              if not had[field] then had[field], count = true, count + 1 end
+            if between then
+              -- not counted
+            elseif rawget(w.widget.state, field) == want then
+              if not had[field] then had[field], count, last = true, count + 1, counted end
             elseif had[field] then
               fell = field .. " " .. tostring(rawget(w.widget.state, field))
             end
@@ -686,6 +693,7 @@ do
         end
         local where = string.format("back: %.1f s without a link, %s helicopter, %d passes in", seconds, board == 0 and "the same" or "another", shift)
         expect(count == 13, "control: " .. where .. ": all are read", count)
+        expect(counted - last >= 50, "control: " .. where .. ": and looked at for five more seconds", counted - last)
         expect(fell == nil, where, fell)
       end
     end

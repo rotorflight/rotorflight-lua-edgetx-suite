@@ -909,6 +909,9 @@ function Events.wakeup(carry)
       state.reaskLinkEnded = true
       state.linkStableUp = false
       publishConnected(false)
+      -- The connect tasks are reset, so the next id is compared with nothing. Last: a call stopped above leaves the
+      -- comparison, and with it a clean start for another flight controller.
+      if mspState.link then mspState.link.dataOf = nil end
       publishedDown = true
     end
     if state.reaskLinkEnded and state.lastArmed ~= true then dropReaskedConfig() end

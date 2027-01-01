@@ -4,7 +4,8 @@
 --   while the link is away, with a change on the page: the same entries, the same one shown, the same rows
 --   an entry picked before, during and behind the loss, and in a list window that was open before it: its own number is saved
 --   without a change on the page nothing is taken, and the row goes on showing what it showed
---   another flight controller comes back: no list, Save is refused, and nothing picked for the first one reaches it
+--   another flight controller comes back: its id closes the page; without one Save is refused. Nothing picked for the first
+--   one reaches it
 --   a read whose end was stopped, and is made good without a link: the list of the flight controller that answered
 -- Offline, from the repository root:
 --   lua5.3 bin/esc/verify_protocol_after_link_loss.lua [--verbose]
@@ -171,7 +172,7 @@ for _, version in ipairs({ "12.09", "12.10" }) do
       check(control.values[control.get()] == shown, label .. ": and the row does not show it", control.values[control.get()])
     end
 
-    -- Another flight controller, with the other API version.
+    -- Another flight controller, with the other API version. Its id begins the connection anew, which closes the page.
     do
       local ui, Api = open(page, version)
       change(page, ui)
@@ -181,10 +182,24 @@ for _, version in ipairs({ "12.09", "12.10" }) do
       FC.replies[API_VERSION] = REPLY[OTHER[version]]
       back("B")
       run(200)
+      check(not samePage(), label .. ": on another one the page is closed")
+      check(written("B", from, Api) == nil, label .. ": and nothing is written to it", written("B", from, Api))
+    end
+
+    -- The same, and it never gives its id: the page stays up.
+    do
+      local ui, Api = open(page, version)
+      change(page, ui)
+      loseLink(ui)
+      pick(page.picks[1])
+      local from = w.cycle
+      FC.replies[API_VERSION] = REPLY[OTHER[version]]
+      back("B")
+      w.mute[UID] = true
+      run(200)
       check(tostring(_G.rfsuite.session.apiVersion) == OTHER[version], label .. ": the other one is on the link (control)",
         _G.rfsuite.session.apiVersion)
-      check(ui.runtime.readFailed == true and w.page.getViewState(ui.runtime.requestRebuild) == "failed",
-        label .. ": on another one the page shows no list", w.page.getViewState(ui.runtime.requestRebuild))
+      check(samePage(), label .. ": without an id the page is still up (control)")
       save()
       run(80)
       local text = find(hidden("checkPageSaveReady"), "SAVE_TEXT")
