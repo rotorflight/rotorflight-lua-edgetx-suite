@@ -21,6 +21,8 @@
 --   * the decoder's name index is built over several passes after the first read asks for it: reads
 --     in between come from the sensors, and once it is complete from the decoder (a partial index
 --     answering "not a custom sensor" would keep the sensors for good);
+--   * a decoded source is read without looking its name up; in the simulator the sensor tool's file answers,
+--     also with a decoder at work;
 --   * at most three plans are worked out per widget pass, also when the clock ticks inside the pass,
 --     and a state no widget marks keeps one quota per clock tick.
 -- Exit status: 0 green, 1 a FAIL line was printed.
@@ -201,6 +203,7 @@ scenario("remote_and_takeover", function()
   W.payload = { u16(0x1011, 2240) }
   seconds(1)
   local S = W.sensors
+  check(near(S.getValue("voltage"), 22.4), "remote: read from the decoder before (control)", S.getValue("voltage"))
   W.remote = true
   seconds(1)
   -- The other state publishes a new value meanwhile; the radio's row moves, this state's does not.
@@ -318,6 +321,43 @@ scenario("index_window", function()
   pass(10)
   check(near(S.getValue("voltage"), 22.4), "index_window: the decoded value once the index is complete",
     S.getValue("voltage"))
+end)
+
+-- The dashboard asks for some 25 sources in one read, beside much else in one call: the way through the decoder is short.
+scenario("short_way", function()
+  newWorld()
+  W.payload = { u16(0x1011, 2240) }
+  seconds(1)
+  local S = W.sensors
+  S.getValue("voltage")
+  local resolve, simulator, asked = S.resolveName, S.isSimulator, 0
+  S.resolveName = function(...) asked = asked + 1 return resolve(...) end
+  S.isSimulator = function(...) asked = asked + 1 return simulator(...) end
+  check(near(S.getValue("voltage"), 22.4) and asked == 0, "short_way: neither the name nor the simulator is asked for a decoded source", asked)
+  check(S.getValue(nil) == nil and S.getValue(7) == nil, "short_way: what is no name has no value")
+  _G.rfsuite.telemetryDecoder = nil
+  check(S.getValue(nil) == nil, "short_way: nor without a decoder")
+  S.getValue("voltage")
+  check(asked >= 2, "short_way: both are without a decoder (control)", asked)
+end)
+
+-- The simulator with a decoder at work: the file of the sensor tool stands before anything decoded.
+scenario("simulator", function()
+  newWorld()
+  W.payload = { u16(0x1011, 2240) }
+  seconds(1)
+  getVersion = function() return "2.12.5", "tx16s-simu", 2, 12, 5 end
+  local open, close, load = io.open, io.close, loadScript
+  local function sensorFile(path) return string.find(path, "/sim/sensors/Vbat.lua", 1, true) ~= nil end
+  io.open = function(path, mode) if sensorFile(path) then return {} end return open(path, mode) end
+  io.close = function(f) if type(f) == "table" then return true end return close(f) end
+  loadScript = function(path, mode) if sensorFile(path) then return function() return 19.5 end end return load(path, mode) end
+  local first, later = W.sensors.getValue("voltage"), nil
+  pass(5)
+  later = W.sensors.getValue("voltage")
+  io.open, io.close, loadScript = open, close, load
+  check(W.sensors.isSimulator() == true and _G.rfsuite.telemetryDecoder.directValues() ~= nil, "simulator: with a decoder at work (control)")
+  check(near(first, 19.5) and near(later, 19.5), "simulator: the sensor tool's file answers", tostring(first) .. " " .. tostring(later))
 end)
 
 -- 9. The plans a read works out are capped per widget pass, and a pass can span several clock ticks:
