@@ -83,13 +83,18 @@ local function newPage(spec, start, unidentified)
     return assert(loadfile(source .. relative))
   end
   pipeline = assert(loadfile(source .. "tasks/msp/save_pipeline.lua"))()
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source .. "app/pages/setup/controls/blackbox/" .. spec.name .. "/page.lua"))())
   local ui
   for i = 1, 20 do local n, v = debug.getupvalue(page.hasUnsavedChanges, i); if n == "ui" then ui = v; break end end
   assert(ui, "Blackbox UI state missing")
   local ctx = { children = {}, x = 0, y = 0, w = 480, h = 320, requestRebuild = function() end, reportSave = function() end }
   local h = { page = page, ui = ui, queue = queue, state = state, pipeline = pipeline, accepted = accepted, ctx = ctx, spec = spec,
-    refuse = function(module) refused = module end,
+    refuse = function(module)
+      refused = module
+      -- Held already, it would not be asked for.
+      if module then _G.rfsuite.clearModule(module) end
+    end,
     wakePipeline = function() ticks = ticks + 1; pipeline.wakeup() end }
   function h.wakeup() h.wakePipeline(); page.wakeup(ctx) end
   function h.editor()

@@ -208,11 +208,13 @@ do
   local file = assert(io.open("src/rfsuite/app/pages/init.lua", "rb"))
   local released = assert(string.match(file:read("a"), "SHARED_RECORDS = (%b{})"), "the list of shared records")
   file:close()
-  local found, list = 0, io.popen("grep -rhoE 'rfsuite.require or loadModule\\)\\(\"lib/settings_core/[a-z_]+' src/rfsuite/app/pages")
+  -- Held by more than the pages, so it stays.
+  local STAYS = { model_target = true }
+  local found, list = 0, io.popen("grep -rhoE 'rfsuite.require( or loadModule\\))?\\(\"lib/settings_core/[a-z_]+' src/rfsuite/app/pages")
   for line in list:lines() do
     local name = string.match(line, "([a-z_]+)$")
     found = found + 1
-    check(string.find(released, '"' .. name .. '"', 1, true) ~= nil, name .. " is released with its page")
+    check(STAYS[name] or string.find(released, '"' .. name .. '"', 1, true) ~= nil, name .. " is released with its page")
   end
   list:close()
   check(found >= 30, "the pages that load a shared record were read", found)
