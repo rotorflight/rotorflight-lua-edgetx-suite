@@ -244,6 +244,18 @@ local function refreshPreferences(self, force)
     return false
   end
 
+  -- Settings marked as not read (lib/preferences.lua): those in hand stay, marked as well, since the file can hold newer ones.
+  -- Neither look is kept, not even an earlier one, which may be what the card answers again next time. So the next interval
+  -- reads the file, whatever they say.
+  if prefs.loadError ~= nil then
+    self._lastPreferencesStamp, self._lastReloadSeqs = nil, nil
+    if self.preferences ~= nil then
+      self.preferences.loadError = self.preferences.loadError or "older than the file"
+      return true
+    end
+    stamp, seqs = nil, nil
+  end
+
   self.preferences = prefs
   _G.rfsuite = _G.rfsuite or {}
   _G.rfsuite.preferences = prefs

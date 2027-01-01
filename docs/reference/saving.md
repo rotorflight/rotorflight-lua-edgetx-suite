@@ -543,11 +543,14 @@ the radio's Tools menu takes such a card for one that does not answer, and refus
 
 The dashboard widget reads the radio's file again when it changes -- a Save of the radio's settings in
 the tool does that; a Save of a model's own settings usually reads only that model's file -- or when it starts
-again. Settings it could not read at its start refuse its own saves until then. Settings it had read
-before and keeps after a read the card did not answer are not refused: they are what the file held.
+again. After a read the card did not answer, it tries the file again every 30 seconds, while it is on
+screen and the model is not armed, and takes the settings over once the card gives them. Settings it had
+read before it keeps meanwhile. Until then its own saves are refused: the settings it holds are the defaults,
+or can be older than those in the file.
 Where it found no settings file at all, it reads the file once as soon as the card lists one. The
-service widget reads the file again with its next change. The tool reads it when it is closed and opened
-again, and a change refused there has to be made again.
+service widget looks for a change every 30 seconds while the model is not armed, and reads the file at each
+look for as long as the card does not give it; it keeps the settings it had read before as well. The tool
+reads it when it is closed and opened again, and a change refused there has to be made again.
 
 ## When the profile changes under an open page
 

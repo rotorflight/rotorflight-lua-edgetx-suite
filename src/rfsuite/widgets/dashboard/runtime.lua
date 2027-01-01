@@ -2642,11 +2642,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
 
     -- Settings read where no file was found are read again once, when the card starts listing the
     -- radio's file (or the former one) with content; a file listed empty is the card's answer.
-    -- Settings marked as not read (lib/preferences.lua) are not read again on their own: that would be
-    -- a reload and a theme rebuild at every look for as long as the card does not give the file. They
-    -- are read again when the radio's file changes -- a save of the radio's settings in the tool; a save
-    -- of a model's settings alone usually reads only that model's file -- or when the widget starts again; until
-    -- then their save is refused.
+    -- After a read that failed (`_settingsUnread`) the file is tried again below.
     local held = self.preferences
     if not signalReload and PreferencesModule and type(held) == "table" then
       if held.absentAtLoad then
@@ -2678,7 +2674,14 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
     self._pendingSeqs = currentSeqs
   end
 
-  if not force and not signalReload and not self._reloadPending then
+  -- 30 s behind a read of the radio's settings that failed, the service widget's interval. Only behind a look that found
+  -- no change, so that what is adopted is what the card answered ahead of this read, and not in the call that takes in an arm.
+  local retry = self._settingsUnread and self._lastPrefsStatAt == now and not signalReload and now - self._settingsUnread >= 30
+  if retry and MspRuntime and MspRuntime.passNews then
+    local _, _, armed = MspRuntime.passNews()
+    retry = not armed
+  end
+  if not force and not signalReload and not self._reloadPending and not retry then
     return
   end
 
@@ -2724,6 +2727,20 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
       logGv("reloadPreferencesIfNeeded: deferred due to background pass (pending=%s)", tostring(self._reloadPending))
     end
     return
+  end
+
+  -- Read ahead of everything below: a reload at each try would drop the theme and build the screen again for as long as the
+  -- card does not give the file. Once it does, this goes on as the reload, with these settings and without the model's file.
+  local settingsRead = nil
+  if retry and not force and not self._reloadPending then
+    self._settingsUnread, self._reloadDeferral = now, nil
+    settingsRead = loadPreferences()
+    -- No file found is no answer here either: the card held one when the read failed.
+    if type(settingsRead) ~= "table" or settingsRead.loadError ~= nil or settingsRead.absentAtLoad then
+      logGv("reloadPreferencesIfNeeded: the radio's file tried again, not read")
+      return
+    end
+    halves = { global = true, model = false }
   end
 
   -- A change found on an earlier pass and deferred since: this pass did not stat, so which files
@@ -2807,7 +2824,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
 
   local loaded = false
 
-  local prefs = doGlobal and loadPreferences() or nil
+  local prefs = doGlobal and (settingsRead or loadPreferences()) or nil
   -- A radio file asked for and not read -- the load raised, or answered settings marked as not read
   -- (lib/preferences.lua): the settings in hand stay, read or marked themselves, rather than give way
   -- to such an answer; only a table without its sections takes the declared defaults it carries. The
@@ -2873,7 +2890,12 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   end
 
   -- Adopt both the stamp and sequences together when reloading succeeds so their baselines advance synchronously.
-  if unread then logGv("reloadPreferencesIfNeeded: the radio's file was not read, the settings in hand stay") end
+  if unread then
+    logGv("reloadPreferencesIfNeeded: the radio's file was not read, the settings in hand stay")
+    -- The file can hold newer ones, so those in hand are not saved over it until it has been read (lib/preferences.lua).
+    self.preferences.loadError = self.preferences.loadError or "older than the file"
+  end
+  if doGlobal then self._settingsUnread = unread and now or nil end
   if currentStamp then
     self._lastPrefsStamp = currentStamp
   else
@@ -5239,8 +5261,8 @@ function Runtime.new(zone, options)
   local dashboardEngine = loadDashboardEngine()
   local prefs = loadPreferences()
   if prefs == nil then
-    -- Not read: the declared defaults, marked so that no save writes them over the file. They are
-    -- read again with the next change of the files (reloadPreferencesIfNeeded) or the next start.
+    -- Not read: the declared defaults, marked so that no save writes them over the file. The file is tried
+    -- again every 30 seconds (reloadPreferencesIfNeeded).
     local okDefaults, marked = false, nil
     if PreferencesModule and type(PreferencesModule.unreadDefaults) == "function" then
       okDefaults, marked = pcall(PreferencesModule.unreadDefaults, "not read")
@@ -5257,6 +5279,8 @@ function Runtime.new(zone, options)
     dashboardEngine = dashboardEngine,
     preferences = prefs,
     preferencesLastLoadedAt = 0,
+    -- When the radio's settings were last tried, while the read of them has failed.
+    _settingsUnread = prefs.loadError ~= nil and nowSeconds() or nil,
     -- Instruction-budget reporting, see traceInstructionUsage above. The object count starts at
     -- 0 rather than at "unknown": before the first build this widget has put nothing on screen,
     -- so 0 is what the reactive sweep walks and the honest thing to print.
