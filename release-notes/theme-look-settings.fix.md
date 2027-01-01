@@ -1,0 +1,1 @@
+- **@AERC, @AERC Nitro and @SRB-RC: every setting on Look has an effect, and Look takes no range that would empty a gauge (`widgets/dashboard/themes`)** (#289)

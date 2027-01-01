@@ -60,8 +60,10 @@ Theme.boxes = {
     title = "@i18n(widgets.dashboard.bec_voltage):upper()@",
     titlepos = "bottom",
     min = function(_, state) return cfgValue("bec_min", 3.0, state) end,
-    max = function(_, state) return cfgValue("bec_max", 13.0, state) end,
-    -- `bec_min` and `bec_max` are the scale, above; `bec_warn` is the one of the three that is
+    -- The scale ends at `bec_max`, or at 0.101 above `bec_min` where that is more: objects/gauge.lua draws
+    -- no arc on a span under 0.1, and the difference of two limits one tenth apart can come out just under.
+    max = function(_, state) return math.max(cfgValue("bec_max", 13.0, state), cfgValue("bec_min", 3.0, state) + 0.101) end,
+    -- `bec_min` and `bec_max` set the scale, above; `bec_warn` is the one of the three that is
     -- a warning level, so it is the one the fill colour is keyed on. Without a threshold list
     -- the arc falls into the generic fill.
     thresholds = {

@@ -15,8 +15,6 @@ local FieldsForm = loadModule("app/pages/settings/dashboard/fields_form.lua")
 local THEME_PATH = "system/@srb-rc"
 local THEME_DEFAULTS = {
   bec_warn = 6.5,
-  esctemp_warn = 90,
-  esctemp_max = 200,
 }
 
 -- The pages init.lua declares beside Look: what the tiles of each phase show, and the keys.
@@ -29,8 +27,6 @@ local ui = {
   form = nil,
   config = {
     bec_warn_tenths = 65,
-    esctemp_warn = 90,
-    esctemp_max = 200,
   }
 }
 
@@ -47,12 +43,8 @@ local function loadConfig(prefs)
   ui.cfg = cfg
 
   ui.config.bec_warn_tenths = math.floor(((tonumber(cfg.bec_warn) or THEME_DEFAULTS.bec_warn) * 10) + 0.5)
-  ui.config.esctemp_warn = tonumber(cfg.esctemp_warn) or THEME_DEFAULTS.esctemp_warn
-  ui.config.esctemp_max = tonumber(cfg.esctemp_max) or THEME_DEFAULTS.esctemp_max
 
   ui.config.bec_warn_tenths = clamp(ui.config.bec_warn_tenths, 50, 150)
-  ui.config.esctemp_max = clamp(ui.config.esctemp_max, 1, 200)
-  ui.config.esctemp_warn = clamp(ui.config.esctemp_warn, 0, ui.config.esctemp_max - 1)
 
   ui.loaded = true
 end
@@ -65,8 +57,6 @@ local function saveConfig(ctx)
   else
     return ThemeSettings.save(DashboardLib, ctx, THEME_PATH, ui, {
       bec_warn = (tonumber(ui.config.bec_warn_tenths) or 65) / 10,
-      esctemp_warn = tonumber(ui.config.esctemp_warn) or THEME_DEFAULTS.esctemp_warn,
-      esctemp_max = tonumber(ui.config.esctemp_max) or THEME_DEFAULTS.esctemp_max,
     })
   end
 end
@@ -77,26 +67,6 @@ end
 
 local function setBecWarn(value)
   ui.config.bec_warn_tenths = clamp(tonumber(value) or 65, 50, 150)
-end
-
-local function getEscWarn()
-  local maxAllowed = (tonumber(ui.config.esctemp_max) or 200) - 1
-  return clamp(tonumber(ui.config.esctemp_warn) or 90, 0, maxAllowed)
-end
-
-local function setEscWarn(value)
-  local maxAllowed = (tonumber(ui.config.esctemp_max) or 200) - 1
-  ui.config.esctemp_warn = clamp(tonumber(value) or 90, 0, maxAllowed)
-end
-
-local function getEscMax()
-  local minAllowed = (tonumber(ui.config.esctemp_warn) or 90) + 1
-  return clamp(tonumber(ui.config.esctemp_max) or 200, minAllowed, 200)
-end
-
-local function setEscMax(value)
-  local minAllowed = (tonumber(ui.config.esctemp_warn) or 90) + 1
-  ui.config.esctemp_max = clamp(tonumber(value) or 200, minAllowed, 200)
 end
 
 local M = {}
@@ -133,20 +103,10 @@ function M.build(ctx)
 
   local i18n = ctx.i18n
   local becWarnLabel = "BEC Warning"
-  local escWarnLabel = "ESC Warning"
-  local escMaxLabel = "ESC Max"
   if i18n and i18n.t then
     local becWarnTranslated = i18n.t("widgets.dashboard.bec_warning")
     if becWarnTranslated and becWarnTranslated ~= "widgets.dashboard.bec_warning" and becWarnTranslated ~= "" then
       becWarnLabel = becWarnTranslated
-    end
-    local escWarnTranslated = i18n.t("widgets.dashboard.esc_warning")
-    if escWarnTranslated and escWarnTranslated ~= "widgets.dashboard.esc_warning" and escWarnTranslated ~= "" then
-      escWarnLabel = escWarnTranslated
-    end
-    local escMaxTranslated = i18n.t("widgets.dashboard.esc_max")
-    if escMaxTranslated and escMaxTranslated ~= "widgets.dashboard.esc_max" and escMaxTranslated ~= "" then
-      escMaxLabel = escMaxTranslated
     end
   end
 
@@ -160,26 +120,6 @@ function M.build(ctx)
     set = setBecWarn,
     display = function(value)
       return string.format("%.1fV", (tonumber(value) or 65) / 10)
-    end
-  })
-
-  cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w, escWarnLabel, {
-    min = 0,
-    max = 199,
-    get = getEscWarn,
-    set = setEscWarn,
-    display = function(value)
-      return string.format("%d°C", tonumber(value) or 90)
-    end
-  })
-
-  cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w, escMaxLabel, {
-    min = 1,
-    max = 200,
-    get = getEscMax,
-    set = setEscMax,
-    display = function(value)
-      return string.format("%d°C", tonumber(value) or 200)
     end
   })
 end

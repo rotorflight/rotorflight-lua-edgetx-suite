@@ -91,7 +91,11 @@ Theme.boxes = {
     arcmax = true,
     title = "@i18n(widgets.dashboard.headspeed):upper()@",
     titlepos = "bottom",
-    min = 0,
+    -- From 0 where the stored minimum is not at least 1 rpm below the maximum, as Look keeps it.
+    min = function(_, state)
+      local low = cfgValue("rpm_min", 0, state)
+      return cfgValue("rpm_max", 3000, state) - low >= 1 and low or 0
+    end,
     max = function(_, state) return cfgValue("rpm_max", 3000, state) end,
     transform = "floor",
     maxtextcolor = "orange",

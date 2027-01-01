@@ -406,6 +406,8 @@ local function sectionWorld(theme, live, width, size)
   end
   -- Fill larger stores with the settings the bundled themes' actual forms save. Capture the
   -- values at the library boundary so this does not change either the radio or model store.
+  -- What they are short of comes from a theme of the pilot's own, so that the size does not hang on
+  -- how many settings the bundled ones have.
   if size > 44 then
     local core, plain = _G.rfsuite.paths.core, _G.loadScript
     local extra = {}
@@ -447,7 +449,11 @@ local function sectionWorld(theme, live, width, size)
     local keys = {}
     for key in pairs(extra) do if dash[key] == nil then keys[#keys + 1] = key end end
     table.sort(keys)
-    assert(#keys >= size - 44, "too few bundled settings to fill the store")
+    assert(#keys > 0, "no bundled settings")
+    for i = #keys + 1, size - 44 do
+      keys[i] = string.format("cfg_user_pilot_option_%03d", i)
+      extra[keys[i]] = i
+    end
     for i = 1, size - 44 do dash[keys[i]] = extra[keys[i]] end
   end
   dash.overrides, dash.model_theme_preflight = true, "system/" .. theme

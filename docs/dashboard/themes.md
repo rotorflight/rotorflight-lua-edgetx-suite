@@ -249,8 +249,10 @@ lost head speed signal is red there too, for the moment until the page in flight
 has no governor state.
 
 Like Default, @AERC takes the full screen with the same layouts and the same controls, and
-its settings open the same six pages: **Look** (its head speed, BEC and ESC temperature ranges), **Before flight**, **In
-flight**, **Statistics**, **Info bar** and **Keys**, as described for [Default](#default).
+its settings open the same six pages: **Look** (its head speed, BEC and ESC temperature ranges and the BEC and ESC
+warnings), **Before flight**, **In flight**, **Statistics**, **Info bar** and **Keys**, as described for
+[Default](#default). Look keeps the minimum of a range below its maximum. The ESC temperature gauge starts at 20 °C,
+so its maximum cannot be set below 21 °C.
 
 ![@AERC before, during and after the flight](../images/dashboard/themes/aerc.png)
 
@@ -266,8 +268,9 @@ and highest head speed, voltage and lowest voltage, total time, flight count, hi
 and highest altitude.
 
 Like Default, @AERC Nitro takes the full screen with the same layouts and the same controls, and
-its settings open the same six pages: **Look** (its head speed, BEC and ESC temperature ranges), **Before flight**, **In
-flight**, **Statistics**, **Info bar** and **Keys**, as described for [Default](#default).
+its settings open the same six pages: **Look** (its head speed and BEC ranges and the BEC warning, the red
+level of its voltage bar), **Before flight**, **In flight**, **Statistics**, **Info bar** and **Keys**, as described for
+[Default](#default). Look keeps the minimum of a range below its maximum.
 
 ![@AERC Nitro during and after the flight](../images/dashboard/themes/aerc-n.png)
 
@@ -313,7 +316,7 @@ highest ESC temperature, voltage at the end of the flight, flight count, lowest 
 voltage per cell at the end of the flight (V/CELL).
 
 Like Default, @SRB-RC takes the full screen with the same layouts and the same controls, and
-its settings open the same six pages: **Look** (its BEC and ESC temperature warnings), **Before flight**, **In
+its settings open the same six pages: **Look** (its BEC warning), **Before flight**, **In
 flight**, **Statistics**, **Info bar** and **Keys**, as described for [Default](#default).
 
 ![@SRB-RC before, during and after the flight](../images/dashboard/themes/srb-rc.png)

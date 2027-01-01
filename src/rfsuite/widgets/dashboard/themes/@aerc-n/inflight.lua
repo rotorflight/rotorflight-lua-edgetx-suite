@@ -120,7 +120,7 @@ Theme.boxes = {
     min = function(_, state) return cfgValue("bec_min", 3.0, state) end,
     max = function(_, state) return cfgValue("bec_max", 13.0, state) end,
     thresholds = {
-      { value = 6.0, fillcolor = RED },
+      { value = function(_, state) return cfgValue("bec_warn", 6.0, state) end, fillcolor = RED },
       { value = 8.0, fillcolor = YELLOW },
       { value = 1000, fillcolor = GREEN }
     }

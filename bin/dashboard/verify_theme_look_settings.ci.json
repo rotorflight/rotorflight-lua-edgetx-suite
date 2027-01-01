@@ -1,0 +1,8 @@
+{
+  "id": "dashboard-theme-look-settings",
+  "name": "Dashboard theme Look settings",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_look_settings.lua"
+  ],
+  "step": "Check that every Look setting of @AERC, @AERC Nitro and @SRB-RC is read, and that no pair of limits empties a gauge"
+}
