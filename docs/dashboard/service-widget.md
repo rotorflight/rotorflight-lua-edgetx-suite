@@ -8,13 +8,14 @@ sidebar_label: Service widget
 Much of what RFSuite does happens in the background, not on a page: it keeps the MSP link to
 the flight controller, runs the connect chain that reads the flight controller's configuration
 when the link comes up, decodes the custom telemetry sensors, runs the events on arming and
-disarming, and speaks the voice announcements. That work only advances while something on the
-radio calls into it. This page explains what does, which widget to put on a model, and what to
+disarming, and speaks the adjustment announcements. That work only advances while something on
+the radio calls into it. This page explains what does, which widget to put on a model, and what to
 avoid.
 
 ## What runs the background work
 
-Three things can, and at least one of them has to be running:
+Three things can, and for the link to the flight controller at least one of them has to be running.
+What belongs to a flight, the work at arming and disarming, is done by the two widgets only:
 
 | What | When it runs the background work |
 | --- | --- |
@@ -22,8 +23,14 @@ Three things can, and at least one of them has to be running:
 | The **RFSuite** dashboard widget | Whenever it is on one of the model's screens, also while that screen is not the one shown. EdgeTX calls every widget of the model on each refresh, visible or not, and the dashboard does the same background work in both cases. |
 | The **RFSuite Service** widget | Whenever it is on one of the model's screens, visible or not, and the dashboard is not running on the same model (see [Both widgets on one model](#both-widgets-on-one-model)). It does nothing else besides drawing a small status tile. |
 
-With none of them running — no widget on the model and the tool closed — there is no link: the
-custom sensors are not decoded, no connect events run, and no announcements are spoken.
+With none of them running — no widget on the model and the tool closed — there is no link:
+nothing is read from the flight controller at connect, and no flight is recorded.
+
+A fourth part does a share of the work without a widget: the
+[background decoder](../reference/background-decoder.md), a small script in the model's special
+functions. Where the model runs it, the custom sensors are decoded and the adjustment announcements
+are spoken, also with no widget on the model and the tool closed. It is no replacement for a widget:
+it keeps no link to the flight controller, and a widget is what adds it to the model, at a connect.
 
 Which part of the suite is decoding at a given moment -- the dashboard's script, the
 [background decoder](../reference/background-decoder.md) or the tool -- and when one stands aside for
@@ -50,7 +57,21 @@ sensors. After the five-second hold, those radio readings can also show the disa
 | --- | --- | --- |
 | The dashboard | **RFSuite** on a screen of the model | None. The dashboard runs it. *RFSuite Service* is not needed as well. |
 | No dashboard | **RFSuite Service** on a screen of the model (recommended) | None beyond placing the widget. |
-| Neither | — | The link, the sensors and the announcements only work while the tool is open. |
+| Neither | — | The link only works while the tool is open. The custom sensors and the adjustment announcements go on with the tool closed only where the model runs the [background decoder](../reference/background-decoder.md). |
+
+### What each of them gives you
+
+| | **RFSuite** (dashboard) | **RFSuite Service** alone |
+| --- | --- | --- |
+| The link, and what is done at connect: the flight controller's clock is set and, where switched on, [the craft name, timers and global variables](../pages/setup/model.md) are taken over | Yes | Yes |
+| The custom telemetry sensors, and the suite's own [SmartFuel sensors](../pages/setup/power/preferences.md) | Yes | Yes |
+| [Flight log](../pages/tools/flight_log.md), once *Write a flight log* is on | Yes | Yes, against the pack last chosen for the model |
+| Saving flights for the [Tune Advisor](../pages/flight_tuning/tune_advisor.md), where the flight controller's firmware supports it | Yes | Yes |
+| [Flight statistics](../reference/flight-statistics.md) | Recorded and shown after the flight | Recorded for the flight log, not shown |
+| Adjustment announcements, once [*Adjustment events*](../audio/events.md#7-adjustments) is on | Yes | Yes |
+| All other [announcements](../audio/events.md): connect, arming, governor, voltage, profiles, temperatures, SmartFuel, link quality, rescue | Yes | No |
+| Choosing the pack [after connecting](../pages/tools/flight_log.md#the-prompt-on-connect) | Yes | No |
+| The [themes](themes.md) with their screens before, during and after the flight, the [quick menu](quick-menu.md) and [in-flight tuning](inflight-tuning.md) | Yes | No |
 
 ### With the dashboard
 
@@ -66,14 +87,14 @@ Nothing else needs to be set up for the background work.
 1. In the model's screen setup, pick a small zone on a screen you do not otherwise use.
 2. Choose **RFSuite Service** as the widget for it.
 
-The widget has no options. Its settings — which announcements are spoken, for example — are the
+The widget has no options. Its settings — whether adjustments are announced, for example — are the
 suite's own and are changed in the tool; the widget picks up a change within about 30 seconds,
 and not while the model is armed.
 
 ## What the service tile shows
 
-The tile carries the title *SERVICE*, one status line and, once it is known, the model name the
-flight controller reports.
+The tile carries the title *SERVICE*, one status line and, once it is known and where the zone is
+high enough, the model name the flight controller reports.
 
 | Status | Meaning |
 | --- | --- |
@@ -104,8 +125,11 @@ tool was closed, also keeps progressing while the service widget drives the back
 
 ## What not to do
 
-- **Do not rely on the tool alone if you want announcements or the custom sensors in flight.**
-  Without one of the two widgets, everything stops when the tool is closed.
+- **Do not rely on the tool alone in flight.** Without one of the two widgets, the link stops when
+  the tool is closed and no flight is recorded.
+- **Do not expect the spoken warnings from the service widget.** Voltage, temperature, link quality
+  and the other announcements need the dashboard on the model; the service widget speaks only the
+  adjustments.
 - **Do not keep a background job of the earlier Rotorflight Lua scripts in the model.** With an active `rf2bg` entry in the model's special functions the suite adds no [background decoder](../reference/background-decoder.md), and the dashboard and `rf2bg` then write the same sensors, some of them with another scale. The dashboard's [waiting screen](standby-screen.md) asks to remove such an entry. An entry that is switched off neither runs nor holds the suite's back. Remove an active entry; the suite adds its own `rfsbg` at the next connect where a slot is free, it runs from the next model load, and that one stays.
 - **Do not skip the restart after an install or an update.** The first start compiles the
   installed files; afterwards the dashboard and the service widget do not connect until the
@@ -119,4 +143,4 @@ tool was closed, also keeps progressing while the service widget drives the back
 - [Standby screen](standby-screen.md) — what the dashboard shows while it waits for the flight
   controller.
 
-*Documented against RFSuite 0.2.2.*
+*Documented against RFSuite 0.4.1.*

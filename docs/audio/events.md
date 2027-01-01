@@ -10,6 +10,12 @@ The suite provides spoken voice alerts and tone callouts for flight telemetry, b
 
 *System* → *Settings* → *Audio* → *Events*
 
+The dashboard widget speaks them, and so does the configuration tool while it is open from the
+radio's *Tools* menu. On a model without the dashboard, with the tool closed, only the
+[adjustment announcements](#7-adjustments) are spoken, by the
+[service widget](../dashboard/service-widget.md) or the
+[background decoder](../reference/background-decoder.md).
+
 Most of these rows can be set by topic with the [Alerts Setup](../pages/alerts_setup.md) under
 *Configuration* → *Wizards*: it draws these pages' rows and saves them with these pages' own save. The
 *Raise Volume* rows are not among them.

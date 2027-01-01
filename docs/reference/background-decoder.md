@@ -7,7 +7,9 @@ sidebar_label: Background decoder
 
 Rotorflight sends its own telemetry values in a custom frame that EdgeTX does not decode by
 itself, so something on the radio has to unpack it and hand the values to the sensors. The
-dashboard does that on its own, in the widget, and it works — but a widget call is stopped at a
+suite's widget on the model — the dashboard, or the
+[service widget](../dashboard/service-widget.md) where there is no dashboard — does that on its
+own, and it works — but a widget call is stopped at a
 fixed instruction count, so when frames arrive faster than the widget can decode them the older
 part of the backlog is dropped. One value is kept even then: for three seconds after an in-flight
 tuning step, the flight controller's answer to that step is looked for in the dropped frames, so
@@ -27,7 +29,8 @@ up with its next reading of the settings.
 
 *Model* → *Special Functions*, as an entry named `rfsbg` on the always-on switch.
 
-The suite adds that entry itself, once, the first time a model connects to a flight controller.
+The suite's widget adds that entry itself the first time a model connects to a flight controller,
+where a special-function slot is free.
 It takes effect the next time the model is loaded, because the radio reads a model's special
 functions when it loads it. Nothing is asked of you and there is nothing to confirm.
 
@@ -39,8 +42,8 @@ ticked or not, so it stays off.
 Deleting the entry instead frees the script slot, and the suite adds it again on the next
 connect — deleting is not how to switch it off.
 
-Without the script, the dashboard decodes for itself exactly as it did before. Nothing is lost
-and nothing needs to be configured. While the dashboard's connect sequence is still reading the
+Without the script, the widget decodes for itself exactly as it did before. Nothing
+needs to be configured. While the widget's connect sequence is still reading the
 flight controller's configuration -- and before it, while the suite waits for the armed state
 before sending anything -- it decodes only the armed state (the arming flags, or the System Status
 word), so it can see an armed model and send it nothing; the other values follow once the sequence
@@ -56,17 +59,16 @@ just added.
   earlier Lua scripts install `rf2bg`, which reads the same frames. Every special-function
   script on a radio shares one telemetry queue, so whichever runs first takes the frames and a
   second decoder receives nothing at all. Where the suite sees such an entry on the model it
-  installs nothing and writes the reason to the log. The dashboard then decodes for itself, from
+  installs nothing and writes the reason to the log. The widget then decodes for itself, from
   its own copy of the frames, so it and `rf2bg` both write the same sensors, and the two do not
   agree on all of them: the GPS distance and direction differ by a factor of ten, and so does the
   GPS altitude below MSP API 12.10. Such a sensor shows whatever was written last. Remove the
   entry; the dashboard's [waiting screen](../dashboard/standby-screen.md) asks for it as long as
   it is active, and the suite adds its own at the next connect.
-- **Opening a tool pauses it**, together with every other permanent script, for as long as the
-  tool is open. Whoever is running then decodes for itself: the dashboard notices within a
-  second and takes the decoding back, and the tool decodes from its own first pass -- including
-  while it is still reading the flight controller's configuration, which is when it has to be
-  able to see the model arm.
+- **Opening a tool from the radio's *Tools* menu pauses it**, together with every other permanent
+  script and the widgets, for as long as the tool is open. The suite's tool then decodes for
+  itself, also while it is still reading the flight controller's configuration, which is when it has
+  to be able to see the model arm.
 - **A setting changed in the tool reaches it within about 30 seconds** of the tool being closed
   (the tool pauses it, above), for example switching the adjustment announcements on or off.
   Every 30 seconds it looks at the settings file and at the `reload.req` beside it, and reads
@@ -78,7 +80,7 @@ just added.
   on the next cycle, and a start that failed, or a decoder, a logger or a settings module that did
   not load, is tried again at most once a second. A settings store that is still missing at the
   fourth attempt is given up, and the settings stay at their defaults for that session. While the decoding
-  fails, the dashboard takes it over within a second, as it does when the script is not there. With the
+  fails, the widget takes it over within about a second, as it does when the script is not there. With the
   log level at *WARN* or above the log carries one line when
   a part starts failing, and from *INFO* up one more when it works again -- except for a start that
   failed before the log was open, which leaves no line.
@@ -101,14 +103,14 @@ just added.
   last drawn cycle cost. A dashboard on another screen page or behind one of the radio's menu pages
   is still called by the radio and still does its work, so it is not reported. A model without this script has nothing
   that can report that.
-- **While it runs, the dashboard reads the radio's sensors.** Without it, the dashboard decodes
+- **While it decodes, the dashboard reads the radio's sensors.** Without it, the dashboard decodes
   for itself and reads its values straight from its own decoder, as the flight controller sends
   them; see [sensor selection](sensor-selection.md). A correction made on the radio's sensor page
   therefore reaches a value the dashboard reads from its decoder only while this script runs.
 - **Its decoding can be followed in the log.** From *DEBUG* up, the decoder's lines (tag
-  `rfsuite.decoder`) start with `bg` when this script decodes and with `dash` or `tool` when the
-  dashboard or the tool does, so a log shows when the dashboard stood aside for it and when it took
-  over; at *TRACE* each decoded frame is listed with the values that changed. Its state line, like
+  `rfsuite.decoder`) start with `bg` when this script decodes, with `dash` when the dashboard or the
+  service widget does and with `tool` when the tool does, so a log shows when the widget stood aside
+  for it and when it took over; at *TRACE* each decoded frame is listed with the values that changed. Its state line, like
   the dashboard's and the tool's, says whether that part decoded since its last one and with how
   many frames and gaps, or that it stood aside for another part (`decoder elsewhere`). See
   [collecting logs](../troubleshooting/collecting-logs.md).
