@@ -251,6 +251,24 @@ is waiting for -- *Restarting the flight controller...*, *Waiting for the flight
 If the radio cuts a save off before anything was sent, the notice says *Not saved* and Save can be
 pressed again.
 
+## A flight controller that restarts during a save
+
+What a save sends is in the flight controller's working memory until it is stored. A flight controller that restarts in
+between, by a short loss of its supply for example, has lost it, and a receiver that stays connected does not show that.
+So the pages that save with the notice above look at the flight controller's clock, which a restart clears: if it was set as
+the save began and is not any more right before the store, the store is not sent. The notice then does not say that the
+settings were saved. Where it offers a restart of the flight controller, that brings back what the flight controller has
+stored. Those can be the new settings already, if the store had gone out once before and its answer was lost: the notice is
+titled *Save not confirmed* then. Check the values behind the restart.
+
+The same is done where the profile of a picked battery, the setup of in-flight tuning or the flight controller's side of the
+ELRS link is stored. It is not done for changes that are applied without being stored, as on Select Profile, nor by the
+helicopter setup as it stores its own steps.
+
+Not every restart is seen: not where the flight controller's clock was not set as the save began or could not be asked for,
+not where something else has set it again in the meantime, a GPS for example, and not in the moment between the last look and
+the store. A save that sends no value and only stores cannot see one from before it began.
+
 ## A save that restarts the flight controller
 
 A save on Configuration, Alignment, GPS, Ports, Radio Config, Setup > Telemetry, and ESC/Motors
@@ -451,7 +469,7 @@ Leave a helicopter off for a few seconds before connecting the next.
 **Closing the tool that was opened from the radio's Tools page** ends its connection to the flight controller too. It
 therefore stays behind *Closing RFSuite...* until what its pages took back as they were left has been sent, the values tried
 live and the release of an override, and until a save that is still running has sent everything, the restart of the flight
-controller included where the page asks for one. That takes as long as before, or up to five seconds more on a slow link.
+controller included where the page asks for one. On a slow link that can take some seconds more.
 
 If something is still waiting then, or was given up while the tool closed because the link was lost or no answer came, or if the
 save failed or its restart was not sent, the tool says so for three seconds and closes; after the first second any key ends it.

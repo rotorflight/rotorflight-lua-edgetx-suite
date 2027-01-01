@@ -1,0 +1,7 @@
+{
+  "id": "restart-before-store",
+  "name": "Flight controller restarts during a save",
+  "commands": [
+    "lua5.3 bin/msp/verify_restart_before_store.lua"
+  ]
+}

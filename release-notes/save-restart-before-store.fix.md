@@ -1,0 +1,1 @@
+- **A save stops before it stores when the flight controller has lost its clock, and with it the new settings, by a restart (`tasks/msp/save_pipeline`)**
