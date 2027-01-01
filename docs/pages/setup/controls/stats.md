@@ -12,6 +12,7 @@ Update the flight statistics recorded by the flight controller.
 
 *Configuration* → *Setup* → *Controls* → *Stats*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed. Editing and saving require MSP API 12.09 or later.
 
 ## Settings

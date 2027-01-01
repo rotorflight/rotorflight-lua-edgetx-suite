@@ -431,9 +431,9 @@ local function loadTexts(i18n)
     whyJournalUnread = pageText(i18n, "why_journal_unread",
       "The change journal could not be read, so P is not raised and FF is not changed."),
     whyFBelowFmt = pageText(i18n, "why_f_below_fmt",
-      "FF is already %d%% below your setting. Set it on the %s page to go further."),
+      "FF is already %d%% below your setting. Set it on the %s page (from user level Intermediate) to go further."),
     whyFAboveFmt = pageText(i18n, "why_f_above_fmt",
-      "FF is already %d%% above your setting. Set it on the %s page to go further."),
+      "FF is already %d%% above your setting. Set it on the %s page (from user level Intermediate) to go further."),
     whyRatesBelowFmt = pageText(i18n, "why_rates_below_fmt",
       "The rates are already %d%% below your setting. Set them on the %s page to go further."),
     whyRatesAboveFmt = pageText(i18n, "why_rates_above_fmt",
@@ -481,14 +481,14 @@ local function addSaveTexts(T, i18n)
   T.saved = pageText(i18n, "save_done", "Saved: %d change(s) written and read back.")
   T.differs = pageText(i18n, "save_differs", "Saved, but the read-back differs: %s")
   T.commitUnconfirmed = pageText(i18n, "save_commit_unconfirmed",
-    "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.") -- luacheck: ignore 631
+    "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller (user level Advanced).") -- luacheck: ignore 631
   T.writeFailed = pageText(i18n, "save_write_failed",
     "Writing failed. Nothing was changed on the flight controller.")
   T.profileMoved = pageText(i18n, "save_profile_moved", "The profile changed during the save. Check both profiles.")
   T.profileStopped = pageText(i18n, "save_profile_stopped",
     "The profile changed during the save, so it stopped. Nothing was saved: restart the flight controller to undo any part already sent.") -- luacheck: ignore 631
   T.unverified = pageText(i18n, "save_unverified",
-    "Saved, but reading back did not confirm it. Check the settings on PIDs, Rates and PID Controller.")
+    "Saved, but reading back did not confirm it. Check the settings on PIDs, Rates and PID Controller (user level Advanced).")
   T.journalFailed = pageText(i18n, "journal_failed", "The change journal could not be written.")
 end
 

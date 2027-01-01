@@ -14,6 +14,7 @@ serial number (shown as S/N with plain digits), and offers its settings in three
 
 *Configuration* → *Setup* → *ESC & Motors* → *ESC Tools* → *YGE*
 
+In the menu from user level *Advanced*.
 Lit only while the flight controller reports the OpenYGE ESC telemetry protocol. Read-only
 while the model is armed.
 

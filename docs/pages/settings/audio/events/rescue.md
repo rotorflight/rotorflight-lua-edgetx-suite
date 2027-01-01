@@ -13,6 +13,7 @@ vibration. Both announcements are off until switched on here.
 
 *System* → *Settings* → *Audio* → *Events* → *Rescue*
 
+In the menu from user level *Intermediate*.
 Always available.
 
 ## Settings

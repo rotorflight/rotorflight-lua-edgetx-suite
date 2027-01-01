@@ -12,6 +12,7 @@ Sets the overall PID-loop bandwidth and the D-term and B-term cutoff frequencies
 
 *Configuration* → *Flight Tuning* → *Advanced* → *PID Bandwidth*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

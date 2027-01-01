@@ -13,6 +13,7 @@ How fast the governor ramps the throttle in each situation. Every time is the ti
 
 *Configuration* → *Setup* → *Governor* → *Ramp Time*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings

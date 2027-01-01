@@ -155,6 +155,8 @@ local function boot(before)
   Home.init({})
   for _ = 1, 40 do Stubs.tick(); Home.run(0) end
   state = assert(find(Home.run, "state"), "home state missing")
+  -- The pages under test are not all in the menu of a new pilot.
+  state.menu.setUserLevel(3)
   buildUI = assert(find(Home.run, "M")).buildUI
   reportSave = assert(find(buildUI, "reportSaveOutcome"), "home reportSaveOutcome missing")
   pipeline = assert(find(Home.run, "SavePipeline"), "home save pipeline missing")

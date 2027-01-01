@@ -14,6 +14,7 @@ arm.
 
 *Configuration* → *Setup* → *Servos* → *BUS Output*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed. Save and `*` are offered once the selected servo has been
 read.
 

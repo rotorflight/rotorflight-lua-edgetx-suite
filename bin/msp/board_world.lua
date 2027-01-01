@@ -230,6 +230,8 @@ local function reopenPage(menuId, standing, leaveReadPending)
   assert(run(60, function() return w.widget._toolHost and w.widget._toolHost.phase == "run" end), "the tool did not open")
   w.home = w.widget._toolHost.home
   w.state = find(w.home.run, "state")
+  -- The pages under test are not all in the menu of a new pilot.
+  w.state.menu.setUserLevel(3)
   w.page = hidden("getActivePageModule")()
   assert(w.state.menu.getCurrentMenuId() == menuId, menuId .. " is not up, but " .. tostring(w.state.menu.getCurrentMenuId()))
   if not leaveReadPending then

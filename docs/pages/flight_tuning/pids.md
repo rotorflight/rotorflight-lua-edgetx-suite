@@ -13,6 +13,7 @@ shows the profile number; each row is an axis and each column is a gain.
 
 *Configuration* → *Flight Tuning* → *PIDs*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings

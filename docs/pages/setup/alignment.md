@@ -14,6 +14,7 @@ the board's attitude.
 
 *Configuration* → *Setup* → *Alignment*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings

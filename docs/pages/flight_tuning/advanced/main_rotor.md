@@ -12,6 +12,7 @@ Sets collective-to-pitch compensation and cyclic cross-coupling compensation in 
 
 *Configuration* → *Flight Tuning* → *Advanced* → *Main Rotor*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

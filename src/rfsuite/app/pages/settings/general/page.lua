@@ -22,6 +22,7 @@ local Common = nil
 -- table. The comment those two carry -- "no manual field list" -- is true of them and was not
 -- true of the page, because the page had a second list.
 local CONFIG_SCHEMA = {
+  { key = "user_level",                   type = "string", lower = true, default = "beginner" },
   { key = "save_confirm",                 type = "bool",   default = true   },
   { key = "save_armed_warning",           type = "bool",   default = true   },
   { key = "reload_confirm",               type = "bool",   default = true   },
@@ -82,6 +83,10 @@ end
 -- Loads all settings from preferences using the schema — no manual field list.
 local function copyFromPrefs(prefs)
   Common.readSettings(prefs, "general", CONFIG_SCHEMA, ui.config)
+  -- Settings that were not read, or a broken file: shown as the menu takes it (lib/preferences.lua).
+  if type(prefs) == "table" and prefs.levelUnknown and (type(prefs.general) ~= "table" or prefs.general.user_level == nil) then
+    ui.config.user_level = "advanced"
+  end
 end
 
 local function ensureLoaded(prefs)
@@ -111,6 +116,25 @@ local function getValueSetter(key)
   end
   ui.runtime.valueSetters[key] = setter
   return setter
+end
+
+-- ─── The user level ──────────────────────────────────────────────────────────
+-- The page's first row, above the sections, so that a pilot who misses a page finds it. A value the
+-- list does not hold counts as the default everywhere (lib/preferences.lua), and so it does here.
+local LEVELS = { beginner = true, intermediate = true, advanced = true }
+
+local function buildUserLevel(cursorY, children, x, w, i18n)
+  return cursorY + Controls.appendComboSelect(children, x, cursorY, w,
+    t(i18n, "user_level", "User level"),
+    {
+      { value = "beginner", label = t(i18n, "user_level_beginner", "Beginner") },
+      { value = "intermediate", label = t(i18n, "user_level_intermediate", "Intermediate") },
+      { value = "advanced", label = t(i18n, "user_level_advanced", "Advanced") },
+    },
+    LEVELS[ui.config.user_level] and ui.config.user_level or "beginner",
+    ui.runtime.getValueSetter("user_level"),
+    { helpText = t(i18n, "help_user_level", "How much of the menu shows. Beginner: what a first setup needs. Intermediate adds the pages for tuning and checking, Advanced all others. Nothing hidden loses its setting.") }
+  )
 end
 
 -- ─── Section content builders ────────────────────────────────────────────────
@@ -317,6 +341,7 @@ function M.onSave(ctx)
       ctx.menu.setCondition("developerTools", ui.config.developer_tools == true)
       ctx.menu.setCondition("previewSetupWizard", ui.config.preview_setup_wizard == true)
       ctx.menu.setCondition("previewInflightTuning", ui.config.preview_inflight_tuning == true)
+      _G.rfsuite.Log.emit("rfsuite.settings", "user level saved: " .. tostring(ui.config.user_level), "info")
     end
   end })
 end
@@ -330,7 +355,7 @@ function M.build(ctx)
   local i18n           = ctx.i18n
   pageI18n             = i18n
   ui.runtime.setRequestRebuild(ctx.requestRebuild)
-  local cursorY        = ctx.y
+  local cursorY        = buildUserLevel(ctx.y, children, x, w, i18n) + 10
 
   for i, section in ipairs(SECTIONS) do
     if i > 1 then cursorY = cursorY + 10 end

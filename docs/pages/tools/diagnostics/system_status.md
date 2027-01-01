@@ -18,6 +18,7 @@ all.
 
 *System* → *Tools* → *Diagnostics* → *System Status*
 
+In the menu from user level *Intermediate*.
 Available without a connection to the flight controller: the page reads the radio's telemetry
 sensors and sends nothing. Read-only while armed, like the other diagnostics pages: the tool
 pauses its pages while the model is armed, so a page left open keeps the values of its last read

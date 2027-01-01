@@ -13,6 +13,7 @@ at centre so every change can be watched on the model as it is made.
 
 *Configuration* → *Setup* → *Mixer* → *Trims*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 Starting live adjustments first requests a fresh flight-controller UID for the current page

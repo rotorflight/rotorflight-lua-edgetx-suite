@@ -14,6 +14,7 @@ edits one slot at a time and writes every slot that was changed with a single Sa
 
 *Configuration* → *Setup* → *Controls* → *Adjustments*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings

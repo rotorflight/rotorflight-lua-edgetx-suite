@@ -12,6 +12,7 @@ Chooses the rate system for the active rate profile, whose number appears in the
 
 *Configuration* → *Flight Tuning* → *Advanced* → *Rates (Advanced)* → *Rate Table*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

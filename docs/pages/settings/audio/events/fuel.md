@@ -14,6 +14,7 @@ Speaks the SmartFuel level as it falls, at the steps chosen here, and warns when
 
 *System* → *Settings* → *Audio* → *Events* → *SmartFuel*
 
+In the menu from user level *Intermediate*.
 Always available.
 
 ## Settings

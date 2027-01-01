@@ -14,6 +14,7 @@ fuel reading on the dashboard does not match what you expect.
 
 *System* → *Tools* → *Diagnostics* → *SmartFuel*
 
+In the menu from user level *Intermediate*.
 Greyed out until the flight controller answers. Read-only while the model is armed. Needs MSP
 API 12.09; hidden on an older flight controller.
 
