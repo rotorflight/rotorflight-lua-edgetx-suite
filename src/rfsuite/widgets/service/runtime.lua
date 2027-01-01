@@ -18,23 +18,11 @@ local Runtime = {}
 local TICK_INTERVAL_SECONDS = 0.1
 local UI_INTERVAL_SECONDS = 0.5
 
-local requireModule = (_G.rfsuite and _G.rfsuite.require)
+-- The widget's own load of lib/require.lua runs in a pcall (src/widgets/rfsuitesvc/main.lua), so where the radio's instruction limit
+-- stopped it, the loader is not there yet.
+local requireModule = _G.rfsuite.require
 if not requireModule then
-  local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local rChunk = loadScript(_G.rfsuite.paths.core .. "/lib/require.lua", mode)
-  if rChunk then
-    requireModule = rChunk()
-  end
-end
-requireModule = requireModule or function(path)
-  local fullPath = string.sub(path, 1, 1) == "/" and path or (_G.rfsuite.paths.core .. "/" .. path)
-  local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local chunk = loadScript(fullPath, mode)
-  if chunk then
-    local ok, mod = pcall(chunk)
-    if ok and type(mod) == "table" then return mod end
-  end
-  return nil
+  requireModule = assert(loadScript(_G.rfsuite.paths.core .. "/lib/require.lua", _G.rfsuite.loadMode or "bt"))()
 end
 
 local Log = requireModule("lib/log.lua")
@@ -616,15 +604,11 @@ function Runtime.new(zone, options)
 
   if I18nModule and type(I18nModule.new) == "function" then
     local locale = nil
-    local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-    local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/system_locale.lua", mode)
-    if chunk then
-      local ok, localeMod = pcall(chunk)
-      if ok and type(localeMod) == "table" and type(localeMod.resolveSystemLanguage) == "function" then
-        local okResolve, resolved = pcall(localeMod.resolveSystemLanguage, "en")
-        if okResolve and type(resolved) == "string" and resolved ~= "" then
-          locale = resolved
-        end
+    local localeMod = requireModule("lib/system_locale.lua")
+    if type(localeMod) == "table" and type(localeMod.resolveSystemLanguage) == "function" then
+      local okResolve, resolved = pcall(localeMod.resolveSystemLanguage, "en")
+      if okResolve and type(resolved) == "string" and resolved ~= "" then
+        locale = resolved
       end
     end
     local ok, ctx = pcall(I18nModule.new, locale)
