@@ -99,7 +99,8 @@ settings for, with or without its flight controller connected.
   between versions — is shown as its folder name followed by *(not installed)*, in whichever select stores
   it: the theme, a phase override, or the model's own theme. A folder name too long for the
   select is cut with `...` before *(not installed)*, so the remark is kept before any of the name. The dashboard
-  draws *Default* for it. The stored choice stays until another theme is picked there, so saving the page for any
+  draws *Default* for it. Where RFSuite brings a theme under that folder name, that one is shown and drawn instead
+  ([User themes](../../../dashboard/user-themes.md)). The stored choice stays until another theme is picked there, so saving the page for any
   other reason does not replace it (a model's own choice is also cleared by *Reset all* on its page); for the rest of the visit the entry stays in the list, so it
   can be picked back. A phase override keeps its stored choice also while *Per-Phase Themes* is
   off and its select is hidden.
