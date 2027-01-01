@@ -1,1 +1,0 @@
-- **Long tile names break between syllables and stay inside their tile (`ui/tiles`)**

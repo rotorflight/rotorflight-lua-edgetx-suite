@@ -1,1 +1,0 @@
-- **Rows with several fields end in one column with the other rows, and section titles clear their line (`ui/controls`)**

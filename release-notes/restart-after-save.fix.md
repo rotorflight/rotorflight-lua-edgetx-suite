@@ -1,1 +1,0 @@
-- **A changed Blackbox device, logging rate or debug value, servo rate, or ELRS link taken over into the flight controller now restarts it after the save, so that the new value is used (`tasks/msp/save_pipeline`)** (#1553)

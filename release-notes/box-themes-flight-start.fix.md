@@ -1,1 +1,0 @@
-- **The start of a flight leaves more room under EdgeTX's instruction limit with the @KSE4, @KSE5 and @Kevd themes (`widgets/dashboard`)**

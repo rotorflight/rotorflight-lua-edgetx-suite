@@ -1,5 +1,60 @@
 # 0.4.1
 
+### Features & Enhancements
+
+- **Back asks about unsaved changes on *Trims*, *Swash Geometry* and both *Servos* pages (`setup/mixer`, `setup/servos`) (#1578)**
+- **Autorotation timeout, fallback drop and the four governor switches can now be set on the radio (`flight_tuning/governor`) (#1597)** (#1461)
+- **The dashboard's quick menu can open pages of the suite, chosen by area and entry (`settings/dashboard/quick_menu`) (#1602)**
+- **A theme installed with the updater takes the place of the shipped one of the same name, with its settings (`widgets/dashboard/theme_api`) (#1611)**
+- **A dashboard theme can take more from the suite, and one made for a newer suite says so (`widgets/dashboard/theme_api`) (#1611)**
+
+### Bug Fixes & Improvements
+
+- **A model armed while the tool closes gets no more of a running save, and no restart; the dashboard says so after the disarm (`ui/home`) (#1590)**
+- **The start of a flight leaves more room under EdgeTX's instruction limit with the @KSE4, @KSE5 and @Kevd themes (`widgets/dashboard`) (#1613)**
+- **The low-voltage alert keeps the detected cell count when the dashboard starts anew in flight (`dashboard`) (#1598)**
+- **The dashboard shows a dash, not disarmed, safe or ready, until the arm state was read, and announces no governor state at connect (`widgets/dashboard`) (#1596)** (#1552)
+- **Buttons of the full-screen dashboard also answer a press held longer than 0.4 seconds, the menu and tool controls a tap just beside them (`widgets/dashboard`) (#1581)**
+- **@KSE4, @KSE5 and @Kevd, and @AERC before the flight, show a lost head speed signal in red instead of the green of a working governor (`widgets/dashboard`) (#1473)** (#1459)
+- **The governor box of the classic themes shows its states and the reasons against arming in German too, written out: a long text takes two lines or a smaller font (`widgets/dashboard/objects/text`) (#1473)**
+- **Opening a page from the dashboard's rolling menu could switch the widget off with trace logging on; the menu now leaves the screen before the page loads (`widgets/dashboard`) (#1602)**
+- **The dashboard no longer shows the last helicopter's figures; a value this one has not sent is a dash (`widgets/dashboard`) (#1610)** (#1585)
+- **A flight begins without loading Deck, Grid or Urban a second time, which leaves more room under EdgeTX's instruction limit (`widgets/dashboard`) (#1609)**
+- **German pages use German words for telemetry, pitch, yaw, the sticks and the selected battery (`i18n/de`) (#1604)**
+- **A user theme's governor box without a `bgcolor` stands on a white tile: a state colour that is white gives way to the text colour there too (`widgets/dashboard/objects/text`) (#1473)**
+- **In-flight tuning's setup check names a reversed or moved output of its channels (`settings/dashboard/inflight`) (#1582)** (#1451)
+- **In-flight tuning holds no slot that would step its parameter by itself, and names it (`widgets/dashboard/inflight`) (#1582)** (#1469)
+- **The documentation of Modes says that ARM has to be off once before the model can arm after a save: with several ranges joined by OR the switch has to leave all of them (`setup/controls/modes`) (#1598)**
+- **`*` on a setup page is shown as on once the flight controller has confirmed it (`app/pages/lib/live_override`) (#1578)**
+- **A servo or mixer output held with `*` on a setup page is let go by itself soon after the radio falls silent (`app/pages/lib/live_override`) (#1578)** (#1436)
+- **Leaving a page or switching `*` off lets the outputs go also when the link drops right after it (`app/pages/lib/live_override`) (#1578)**
+- **A moment's SD card fault no longer puts the defaults, or values the pilot has discarded, into the radio's settings file (`lib/preferences`, `settings`) (#1571)**
+- **A changed Blackbox device, logging rate or debug value, servo rate, or ELRS link taken over into the flight controller now restarts it after the save, so that the new value is used (`tasks/msp/save_pipeline`) (#1599)** (#1553)
+- **Rows with several fields end in one column with the other rows, and section titles clear their line (`ui/controls`) (#1604)**
+- **The suite's colours no longer stay wrong when the radio cuts a call short while they are prepared (`lib/color_schemes`) (#1567)** (#1543)
+- **The dashboard searches for few sensors at a time also behind a long memory collection (`tasks/events/runtime.lua`, `lib/sensors.lua`, `docs/developer/background-tasks.md`) (#1580)**:
+  - Two seconds after the link is lost, and once a connect is through, the suite collects its memory. Where that takes longer than a second on a radio, a telemetry read behind it in the same pass could search for all sensors that were due in one go, instead of a few. That adds to a pass that EdgeTX stops at its instruction limit. The limit on searches now holds there too.
+- **Armed again right after a landing with a loss of telemetry, the model now usually keeps its battery warnings and fuel reading (#1586)** (`tasks/events/onconnect`) (#1446)
+- **The dashboard no longer keeps the last helicopter's theme, or misses a changed theme setting, where the radio cut the change off (`widgets/dashboard`) (#1587)**
+- **The theme checker asks `active` and `file` as the radio does, and a theme that shows a lost link is held to it without the optional facts, too (`bin/themes/validate.lua`) (#1584)**
+- **The transmitter's battery is no longer read for a theme's view that the waiting screen has closed (`widgets/dashboard/runtime.lua`)**
+- **The dashboard is less likely to stop at the landing after a lost link, with a theme that draws itself (`widgets/dashboard`) (#1592)**
+- **Deck shows MAIN POWER LOST and long German names in full, and Default draws 100 % link quality as large as its neighbours (`themes/deck`, `themes/default`) (#1604)**
+- **Long tile names break between syllables and stay inside their tile (`ui/tiles`) (#1604)**
+- **Closing the tool from the Tools page waits up to five seconds for a running save, a tried value and an override's release, and says so if they did not arrive (`ui/home`) (#1578)**
+- **The dashboard no longer stops with an error when it has to drop the main menu while Alignment or Model is open (`widgets/dashboard/tool_host`, `ui/home`) (#1566)** (#1532)
+- **Opening the suite again soon after it was closed can take less long: the dashboard returns its memory in small steps meanwhile (`widgets/dashboard`) (#1601)**
+- **A long name in a row with two fields gets more room, and the fields give it (`flight_tuning/advanced`, `setup/radio_config`) (#1604)**
+- **A theme of the pilot's own is loaded like a shipped one (`widgets/dashboard`): (#1607)**
+  - It is no longer loaded while the radio creates the widget, where it shared one call with the settings, but on the first passes behind the waiting screen. That leaves both more room to EdgeTX's instruction limit.
+  - Where the file of its screen is stopped at that limit there, or behind a change of theme, the dashboard asks for it again on the next passes, three times in all, before the Default theme takes its place.
+- **A voltage gauge follows the flight controller's cell voltages when they arrive after the first screen or are changed (`widgets/dashboard`) (#1596)** (#1551, #1523)
+- **The German link card and the button that reverses the mixer show their whole text (`helicopter_setup`) (#1604)**
+
+### Performance & Build System
+
+- **"SNR" and "Downlink SNR" have entries of their own again in the English and the German word list, so a language translated from it gets both; CI now compares the lists with the recordings (`bin/sound-generator`) (#1560)**
+
 # 0.4.0
 
 ### Please read first
