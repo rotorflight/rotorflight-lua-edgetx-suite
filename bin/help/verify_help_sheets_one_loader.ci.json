@@ -1,0 +1,7 @@
+{
+  "id": "help-sheets-one-loader",
+  "name": "Help sheets share one module, whole after a stop at the instruction limit",
+  "commands": [
+    "lua5.3 bin/help/verify_help_sheets_one_loader.lua"
+  ]
+}
