@@ -12,7 +12,10 @@
 -- in the very moment of the arming:
 --   control  without a tool the flight's record opens within a few passes;
 --   gone     the tool is gone, and the record open, a few passes later than that at most;
---   ground   control: left disarmed, the tool still takes its passes for what its pages have queued.
+--   release  the pages are let go in a pass of their own, with a tick of the MSP queue behind it, also where
+--            the MSP runtime knew of the arming before the tool did;
+--   ground   control: closed disarmed, the tool still waits its fifteen passes.
+-- That nothing of a save goes out to an armed model meanwhile: bin/msp/verify_armed_while_closing.lua.
 -- Passes are counted, no time is measured. Exit status: 0 green, 1 failed expectations, 2 invalid arguments.
 
 local ROOT = "."
@@ -155,6 +158,22 @@ for _, theme in ipairs({ "system/default", "system/urban" }) do
   end
 
   widget, pass = dashboardOn(theme)
+  visit(widget)
+  pass(40)
+  local Runtime = _G.rfsuite.require("tasks/msp/runtime.lua")
+  Stubs.sensors["Gov"], Stubs.sensors["ARM"] = 2, 1
+  Runtime.tick()
+  check(Runtime.getState().lastArmed == true and widget._toolHost ~= nil, theme .. ", the MSP runtime knows first (control)")
+  local tick, ticked = Runtime.tick, {}
+  Runtime.tick = function(...) ticked[#ticked + 1] = true return tick(...) end
+  pass(2)
+  check(widget._toolHost ~= nil and #ticked == 1, theme .. ", the MSP runtime knows first: the pages go in a pass of their own, one tick behind",
+    #ticked)
+  pass()
+  check(widget._toolHost == nil, theme .. ", the MSP runtime knows first: then the tool is gone")
+  Stubs.releaseCard()
+
+  widget, pass = dashboardOn(theme)
   navigate(widget)
   pass(40)
   widget._toolHost.home.requestClose()
@@ -163,7 +182,7 @@ for _, theme in ipairs({ "system/default", "system/urban" }) do
     pass()
     passes = passes + 1
   end
-  check(passes > 15 and passes < 30, theme .. ", closed on the ground: it takes its passes for the writes (control)", passes)
+  check(passes > 15 and passes < 30, theme .. ", closed on the ground: it waits its passes (control)", passes)
   Stubs.releaseCard()
 end
 
