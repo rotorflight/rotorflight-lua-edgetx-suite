@@ -6,7 +6,7 @@ local init = {
   inflight = "inflight.lua",
   postflight = "postflight.lua",
   configure = "configure.lua",
-  contract = 1,
+  contract = 2,
   standalone = false,
   -- A host that knows this key draws this theme at the full screen size instead of the quick
   -- menu; one that does not know it ignores the key.

@@ -440,7 +440,8 @@ local function installedTheme(path)
     for i = #ui.themes, 1, -1 do byPath[ui.themes[i].path] = ui.themes[i] end
     ui.themesByPath, ui.themesIndexed = byPath, ui.themes
   end
-  return ui.themesByPath[path]
+  -- One chosen as "user/urban", before the installed one took the shipped one's place, is listed by that one's path.
+  return ui.themesByPath[path] or ui.themesByPath[DashboardLib.canonicalPath(path)]
 end
 
 -- What the list says about a model, in one short phrase.
@@ -1161,6 +1162,9 @@ local function buildModel(ctx, children, x, y, w, h, i18n, btnH)
         themeId("model_theme_postflight"),
         function(v) setTheme("model_theme_postflight", v) end,
         { helpText = t(i18n, "help_postflight_override", "Another theme after the flight; Use theme above: this model's theme if it has one, else the radio's.") })
+    end
+    if DashboardLib.newerThemeChosen(ui.themes, ui.config, radio.theme_per_phase == true and THEME_KEYS or { "model_theme_preflight" }) then
+      cursorY = cursorY + appendNote(children, x, cursorY, w, "@i18n(widgets.dashboard.theme_newer)@")
     end
   end
   cursorY = cursorY + 6

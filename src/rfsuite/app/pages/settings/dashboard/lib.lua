@@ -296,8 +296,39 @@ local function scanEntry(rawEntry, loadBasePath, source, id, log)
     configurePath = configurePath,
     iconPath = themeIconPath(loadBasePath, folder),
     pages = themePages(initTable.pages, loadBasePath, folder, log),
-    standalone = initTable.standalone == true
+    standalone = initTable.standalone == true,
+    contract = initTable.contract
   }
+end
+
+local function themeApi()
+  local path = "widgets/dashboard/theme_api.lua"
+  return _G.rfsuite.require and _G.rfsuite.require(path) or assert(loadScript(_G.rfsuite.paths.core .. "/" .. path, "t"))()
+end
+
+-- Whether an installed theme of the themes repository stands in the place of the shipped one `path` (theme_api.lua, `files`):
+-- it is read out of the user folder and listed as the shipped one, whose path its settings go by. Its `source` stays "user",
+-- since that says whose code its settings page is.
+local function installedInPlace(path) return themeApi().files(path) ~= path end
+
+--- A stored theme's path as it goes by now: that of an installed theme which was an entry of its own is the shipped one's.
+function M.canonicalPath(path)
+  return type(path) == "string" and string.sub(path, 1, 5) == "user/" and themeApi().canonical(path) or path
+end
+
+--- Whether one of the themes that `config` names under `keys` is written for a newer suite than this one.
+function M.newerThemeChosen(themes, config, keys)
+  for i = 1, #keys do
+    local theme = M.getThemeByPath(themes, config[keys[i]])
+    if theme and theme.contract ~= nil then
+      if themeApi().newer(theme.contract) then
+        refreshDebug()
+        debugLog("%s asks for version %s of the theme contract, newer than this suite's", theme.path, theme.contract)
+        return true
+      end
+    end
+  end
+  return false
 end
 
 local SCAN_SOURCES = {
@@ -438,6 +469,15 @@ function M.newThemeScan(forceRefresh)
         pos = { source = at.source + 1, entries = nil, entry = 1, id = at.id, first = at.id }
       else
         local theme = scanEntry(at.entries[at.entry], src.load, src.source, at.id, log)
+        local shipped = theme and src.source == "user" and M.getThemeByPath(themes, "system/" .. theme.folder)
+        if shipped and M.canonicalPath(theme.path) == shipped.path then
+          -- One that has given its place back is not listed: the shipped one is what the pilot gets.
+          if installedInPlace(shipped.path) then
+            theme.id, theme.path, theme.installed = shipped.id, shipped.path, true
+            themes[shipped.id] = theme
+          end
+          theme = nil
+        end
         if theme then themes[at.id] = theme end
         pos = { source = at.source, entries = at.entries, entry = at.entry + 1,
           id = theme and at.id + 1 or at.id, first = at.first }
@@ -467,7 +507,10 @@ function M.readTheme(path)
   for i = 1, #SCAN_SOURCES do
     local src = SCAN_SOURCES[i]
     if src.source == source then
-      local theme = scanEntry(folder, src.load, source, 1, nil)
+      local place = source == "system" and installedInPlace(wanted) and USER_THEMES_LOAD_PATH or src.load
+      local theme = scanEntry(folder, place, source, 1, nil)
+      if theme == nil and place ~= src.load then theme = scanEntry(folder, src.load, source, 1, nil)
+      elseif theme and place ~= src.load then theme.source, theme.installed = "user", true end
       if theme and theme.path == wanted then return theme end
     end
   end
@@ -508,6 +551,9 @@ function M.getThemeByPath(themes, path)
       return themes[i]
     end
   end
+  -- Chosen while the installed theme was an entry of its own.
+  local other = M.canonicalPath(wanted)
+  if other ~= wanted then return M.getThemeByPath(themes, other) end
   return nil
 end
 
@@ -517,12 +563,18 @@ function M.getThemeIdByPath(themes, path, fallbackId)
   return fallbackId
 end
 
+-- An installed theme in the place of a shipped one says so, for as long as it stands there: the list is kept between visits.
+local function listedName(theme)
+  if not theme.installed or not installedInPlace(theme.path) then return theme.name end
+  return theme.name .. " (" .. "@i18n(app.pages.settings_dashboard_theme.theme_installed)@" .. ")"
+end
+
 function M.buildThemeOptions(themes)
   local options = {}
   if type(themes) ~= "table" then return options end
   for i = 1, #themes do
     local t = themes[i]
-    options[#options + 1] = { value = t.id, label = t.name }
+    options[#options + 1] = { value = t.id, label = listedName(t) }
   end
   return options
 end
@@ -534,7 +586,7 @@ function M.buildModelThemeOptions(themes, disabledLabel)
   if type(themes) ~= "table" then return options end
   for i = 1, #themes do
     local t = themes[i]
-    options[#options + 1] = { value = t.id, label = t.name }
+    options[#options + 1] = { value = t.id, label = listedName(t) }
   end
   return options
 end
@@ -623,7 +675,7 @@ end
 function M.themesInUse(dashboard, modelDashboard)
   local out, byPath = {}, {}
   for i = 1, #PHASES do
-    local path = M.resolveThemePath(dashboard, modelDashboard, PHASES[i])
+    local path = M.canonicalPath(M.resolveThemePath(dashboard, modelDashboard, PHASES[i]))
     local entry = byPath[path]
     if not entry then
       entry = { path = path, phases = {} }

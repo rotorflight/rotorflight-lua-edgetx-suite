@@ -252,7 +252,9 @@ shown armed as well as disarmed.
 
 - **Display only.** A zone view is not on the stack, answers no key, and is built without a
   `ctx` — `build(children, zone, state)` — so it binds no press; a widget zone receives no touch
-  in any case. Its module may have `renderKey(zone, state)`, asked with the conditions, and it
+  in any case. Where the theme's `init.lua` says `contract = 2` or more, it is handed a `ctx` that has
+  [`page`](dashboard-themes.md#a-theme-that-draws-the-pages-itself) and nothing else; what the page
+  needs beyond the theme's readings is read while the view shows. Its module may have `renderKey(zone, state)`, asked with the conditions, and it
   is rebuilt when that changes as well as whenever the theme's own zone key does.
 - **On the zone's 2 Hz tick, through the job slot.** The conditions are asked on the pass after
   the zone's render-key throttle has ticked, and on no other: a zone view comes and goes within

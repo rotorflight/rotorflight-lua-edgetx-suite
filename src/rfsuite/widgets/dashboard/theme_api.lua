@@ -8,6 +8,7 @@
   | dir         | the theme's folder on the card, ending in "/"                               |
   | load(file)  | a file of the theme's own, run once with the same `suite` and kept           |
   | logo(scheme) | the path of the suite's logo for a "light" or a "dark" ground               |
+  | log(level, text, ...) | a line in the suite's log, `...` put into it as string.format does   |
 
   There is one `suite` per theme and Lua state, whoever runs the theme's files: the dashboard, a
   second one, the settings page. It is kept in the module cache under the theme's folder, and what
@@ -19,12 +20,67 @@
 -- The version of what docs/developer/dashboard-themes.md promises a theme. It rises when a theme can
 -- rely on something more or on something else, not with a release; one lower goes on being served.
 -- On a line of its own, as tools read it out of this file.
-local CONTRACT = 1
+local CONTRACT = 2
 
 local M = {}
 
 local paths = _G.rfsuite.paths
 local USER_THEMES, SYSTEM_THEMES = paths.user .. "/dashboard/", paths.core .. "/widgets/dashboard/themes/"
+
+local function there(path)
+  local file = io.open(path, "r")
+  if not file then return false end
+  io.close(file)
+  return true
+end
+
+--- The path that says where the files of the theme `path` stand. It is "user/urban" for "system/urban" where the updater has
+--- installed a theme of the themes repository under a shipped one's name: that one takes the shipped one's place. Any other
+--- theme's is its own.
+---
+--- The updater leaves `installed.json` in such a folder. It writes it first and init.lua last, and takes init.lua away first,
+--- so with both there the theme is whole. A folder without it is a pilot's own copy, a theme of its own beside the shipped one.
+---
+--- The card is asked once for each name; what it said is kept for every copy of this module in the Lua state.
+function M.files(path)
+  local known = _G.rfsuite.themeFiles
+  if known == nil then
+    known = {}
+    _G.rfsuite.themeFiles = known
+  end
+  local name = known[path] == nil and string.match(path, "^%a+/(.+)$")
+  if name then
+    local user, system = "user/" .. name, "system/" .. name
+    local folder = USER_THEMES .. name .. "/"
+    local stands = there(folder .. "installed.json") and there(folder .. "init.lua") and there(SYSTEM_THEMES .. name .. "/init.lua")
+    known[user], known[system] = user, stands and user or system
+  end
+  return known[path] or path
+end
+
+--- The path the settings of the theme `path` are kept under: "system/urban" for "user/urban" where the installed one stands in
+--- the shipped one's place, or has given it back. So what the pilot has chosen and set for the theme goes with it, and stands
+--- where it was when the installed one is taken away.
+function M.canonical(path)
+  local name = string.match(path, "^user/(.+)$")
+  local system = name and "system/" .. name
+  return system and (M.files(system) == path or M.files(path) == system) and system or path
+end
+
+--- The installed theme `path` cannot be run: the shipped one has its place back for as long as the radio is on, on every
+--- dashboard.
+function M.giveUp(path)
+  local system = M.canonical(path)
+  -- One after the other, the installed one's own name first: stopped in between, `canonical` still knows it by its place, and it is
+  -- given up as it fails again.
+  _G.rfsuite.themeFiles[path] = system
+  _G.rfsuite.themeFiles[system] = system
+end
+
+-- The levels a theme may log at, true for those the log keeps at every setting. The log's list holds 60 lines, so a theme
+-- that writes one of these in each pass would push out all others: it has LOG_LINES of them while its `suite` is kept.
+-- Debug and trace are written only where somebody has asked for them.
+local LOG_LEVELS, LOG_LINES = { error = true, warn = true, info = true, debug = false, trace = false }, 20
 
 local function newSuite(folder, modules)
   local user = string.sub(folder, 1, #USER_THEMES) == USER_THEMES
@@ -33,7 +89,7 @@ local function newSuite(folder, modules)
   local mode = user and "t" or _G.rfsuite.loadMode or "bt"
   local suite = {
     contract = CONTRACT,
-    path = (user and "user/" or "system/") .. string.match(folder, "([^/]+)/$"),
+    path = M.canonical((user and "user/" or "system/") .. string.match(folder, "([^/]+)/$")),
     dir = folder,
   }
 
@@ -65,7 +121,31 @@ local function newSuite(folder, modules)
     return _G.rfsuite.require("lib/color_schemes.lua").logo(scheme)
   end
 
+  -- The text is put together only where the line is written (lib/log.lua, emitf).
+  local tag, left = "theme." .. suite.path, LOG_LINES
+  function suite.log(level, text, ...)
+    local Log, kept = _G.rfsuite.Log, LOG_LEVELS[level]
+    if not Log then return end
+    -- What is no text may raise when it is made one.
+    if type(text) ~= "string" then text = "a " .. type(text) .. " in place of a text" end
+    if kept then
+      if left == 0 then return end
+      left = left - 1
+      if left == 0 then
+        Log.emitf(tag, "warn", "no more lines at info and above from this theme")
+        return
+      end
+    end
+    Log.emitf(tag, kept == nil and "debug" or level, text, ...)
+  end
+
   return suite
+end
+
+--- Whether a theme whose init.lua says `contract` is written for a newer suite than this one. It is loaded all the same, and
+--- the pilot is told.
+function M.newer(contract)
+  return type(contract) == "number" and contract > CONTRACT
 end
 
 -- When the battery turns yellow and red where the pilot has set nothing, in percent of the battery reading. The runtime's

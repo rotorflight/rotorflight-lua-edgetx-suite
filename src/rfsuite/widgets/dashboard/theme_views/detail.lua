@@ -112,6 +112,8 @@ local function helpers()
     UD.spacing = type(spacing) == "number" and spacing >= 0.5 and spacing <= 1.5 and spacing or nil
     -- Larger text and wider distances together leave the telemetry tiles no room for a figure and its unit.
     if UD.textStep == 1 and UD.spacing and UD.spacing > 1 then UD.spacing = nil end
+    -- The telemetry view's: the units beside the figures, and from when on the temperatures are coloured (`tempColor`).
+    UD.units, UD.tempColors = rawget(own, "units") ~= false and "on" or "off", rawget(own, "tempColors")
   end
   return UD
 end
@@ -129,15 +131,17 @@ local function tiles(byId)
   return #list > 0 and list or TILES
 end
 
-local function setting(_, key)
-  return key == "units" and "on" or "off"
-end
-
 if set.kit == nil then
   set.UD = helpers()
   set.kit = run("viewkit.lua", set.UD)
 end
 local UD = set.UD
+
+-- What a shipped theme has as a setting is the look's here, as of the build under way.
+local function setting(_, key)
+  if key == "units" then return UD.units end
+  return UD.tempColors
+end
 
 local layout = nil
 if name == "link" then

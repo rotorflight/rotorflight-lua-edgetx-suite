@@ -1,0 +1,8 @@
+{
+  "id": "theme-additions",
+  "name": "What version 2 of the theme contract adds",
+  "commands": [
+    "lua5.3 bin/themes/verify_theme_additions.lua",
+    "lua5.3 bin/themes/verify_theme_additions.lua --self-test"
+  ]
+}

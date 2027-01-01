@@ -160,9 +160,9 @@ local function ensureLoaded(prefs)
   -- or not it is listed: the widget draws it then (runtime.lua resolveThemePathForState), so the
   -- page shows that and a Save for another reason stores that, never whichever folder the scan
   -- listed first.
-  ui.config.theme_preflight = isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME
-  ui.config.theme_inflight = src.theme_inflight or "nil"
-  ui.config.theme_postflight = src.theme_postflight or "nil"
+  ui.config.theme_preflight = isSelection(src.theme_preflight) and DashboardLib.canonicalPath(src.theme_preflight) or DEFAULT_THEME
+  ui.config.theme_inflight = DashboardLib.canonicalPath(src.theme_inflight) or "nil"
+  ui.config.theme_postflight = DashboardLib.canonicalPath(src.theme_postflight) or "nil"
   ui.config.theme_per_phase = src.theme_per_phase == true
   -- What the radio's switch shows is what the dashboard does with it (lib.lua overridesAllowed):
   -- an absent switch allows per-model settings. It is written only once the pilot changes it, so a
@@ -482,6 +482,9 @@ function M.build(ctx)
 
   if perPhase then
     cursorY = cursorY + appendPhaseOverrides(children, x, cursorY, w, i18n, "theme_", overrideOptions, nil)
+  end
+  if DashboardLib.newerThemeChosen(ui.themes, ui.config, perPhase and THEME_KEYS or { "theme_preflight" }) then
+    cursorY = cursorY + appendNote(children, x, cursorY, w, "@i18n(widgets.dashboard.theme_newer)@")
   end
 
   -- For every theme that colours the battery, unless the pilot has set the theme's own.

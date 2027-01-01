@@ -1,0 +1,1 @@
+- **A theme installed with the updater takes the place of the shipped one of the same name, with its settings (`widgets/dashboard/theme_api`)**

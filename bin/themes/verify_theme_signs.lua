@@ -571,7 +571,7 @@ if selfTest then
     { "battery", "read once for good", RUNTIME, "now - self._txBatteryAt < TX_BATTERY_SECONDS", "true" },
     { "battery", "read for every theme", RUNTIME, "if not (self._txBatteryNamed or", "if not (true or" },
     { "battery", "read with the telemetry", RUNTIME, "if self._txBatteryOn then utils.readTxBattery(self, now) end", "if self._txBatteryOn and not isPostflightOffline then utils.readTxBattery(self, now) end" },
-    { "battery", "a view that names it not asked", RUNTIME, "txBattery = txBattery }", "txBattery = false }" },
+    { "battery", "a view that names it not asked", RUNTIME, "txBattery = txBattery, inWidget", "txBattery = false, inWidget" },
     { "battery", "read on behind the view that named it", RUNTIME, "and view.list == self._snapshotSources", "" },
     { "battery", "read on behind a view that the waiting screen closed", RUNTIME, "      self._snapshotSources = nil\n", "" },
     { "battery", "a phase left with the battery of the one before", RUNTIME, "    utils.readTxBattery(self, nowSeconds())\n  end\n\n  local function reloadActiveTheme", "  end\n\n  local function reloadActiveTheme" },
