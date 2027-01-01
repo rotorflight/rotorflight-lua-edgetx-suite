@@ -1067,7 +1067,9 @@ local function verifyRead(run, command, simulated, holds, onMatch, onFailure)
   })
 end
 
-local function askProfile(run, profile, onMatch, onFailure)
+-- `ahead`: a write follows. An armed flight controller says so in the same answer (byte 7, bit 0: BOXARM), before the radio's
+-- sensor does, and the write would still be taken: the reason is "armed" then.
+local function askProfile(run, profile, onMatch, onFailure, ahead)
   if type(profile.expected) ~= "number" then return onFailure("unanswered") end
   -- MSP_STATUS: zero extra mode flags at byte 16, PID and rate indices at 24 and 26.
   -- Only these bytes are needed for a profile check, including the simulator reply.
@@ -1077,11 +1079,13 @@ local function askProfile(run, profile, onMatch, onFailure)
   for i = 1, last do simulated[i] = 0 end
   simulated[offset] = profile.expected - 1
   if profile.rateExpected then simulated[26] = profile.rateExpected - 1 end
+  local armed
   verifyRead(run, 101, simulated, function(buf)
     if type(buf) ~= "table" or #buf < last or buf[16] ~= 0 then return nil end
-    return buf[offset] == profile.expected - 1
+    armed = ahead and buf[7] & 1 ~= 0
+    return not armed and buf[offset] == profile.expected - 1
       and (not profile.rateExpected or buf[26] == profile.rateExpected - 1) and profileMatches(profile)
-  end, onMatch, onFailure)
+  end, onMatch, function(outcome, reason) onFailure(outcome, armed and "armed" or reason) end)
 end
 
 -- Another flight controller answered. `run.otherBoard` is noted first, with the link it answered on, which can be a later one
@@ -1420,11 +1424,11 @@ queueStep = function(index, payload)
   if profile and profile.kind then
     askProfile(run, profile, function() queueWrite(run, index, step, payload) end,
       function(outcome, reason)
-        local why = outcome == "refused" and "profile_changed" or nil
+        local why = outcome == "refused" and (reason or "profile_changed") or nil
         if reason == "withheld" and lateIdentity(run) then why = "read_required" end
         finish("failed", { reason = why,
           step = step.label or tostring(step.command), check = outcome })
-      end)
+      end, true)
     return
   end
   queueWrite(run, index, step, payload)

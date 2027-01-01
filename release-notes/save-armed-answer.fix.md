@@ -1,0 +1,1 @@
+- **A save into the active PID or rate profile writes nothing once the flight controller itself says that it is armed (`tasks/msp/save_pipeline`)**
