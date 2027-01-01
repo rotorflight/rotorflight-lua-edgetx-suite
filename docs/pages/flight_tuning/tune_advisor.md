@@ -265,8 +265,9 @@ it once, fly, and check both again.
    each write the page asks the flight controller again which PID and rate profile are active, and reads the
    *PID#* and *RTE#* sensors. If either no longer names the profiles of the advice, the save stops there: that
    write and every later one are not sent, and nothing is saved. The same answer says whether the heli is armed,
-   before the radio's arming sensor does: armed, the save stops there as well, with "Disarm first. Nothing was saved."
-   before the first write. A write whose answer is lost is sent only once.
+   which the radio's arming sensor can report later: armed, that write and every later one are not sent either. Before the
+   first write the page then says "Disarm first. Nothing was saved."; behind one that has gone out the notice **Not saved**
+   stands, see below. A write whose answer is lost is sent only once.
    For PID tuning and RC tuning the suite checks the profiles again and reads the whole written record before
    committing. Matching values can confirm a lost write reply. A failed verification leaves the changes unsaved
    and offers a restart to return to the stored values. PID Controller writes still require their own reply.
