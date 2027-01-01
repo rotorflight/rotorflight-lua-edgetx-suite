@@ -1,1 +1,1 @@
-- **After a link loss of under two seconds the used capacity is read anew and no longer kept (`widgets/dashboard`)**
+- **After a link loss of under two seconds the dashboard no longer takes the used capacity SmartFuel still has from before as sent by the new connection (`widgets/dashboard`)**
