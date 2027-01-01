@@ -287,6 +287,90 @@ _G.rfsuite.require("tasks/msp/save_pipeline.lua").dismiss()
 pass(100, nil)
 check(told() == 0 and shared().cutByArm == nil, "its own page opened and the notice read there, it is gone", told())
 
+-- The flight controller is armed before the radio knows: the save fails on it, and the arm is read only then. It takes
+-- a Blackbox configuration without a word and leaves it as it was, and it answers the EEPROM write with an error.
+local refuses -- the command from which on it is armed
+do
+  local push = Stubs.pushFrame
+  Stubs.pushFrame = function(command, data)
+    -- The reply's first frame: its command, and the error bit of its status.
+    if refuses == 250 and command == 0x7B and (data[3] & 0x10) ~= 0 then
+      if (data[3] >> 5) & 0x03 == 3 and data[4] == 250 or data[5] == 250 then data[3] = data[3] | 0x80 end
+    end
+    return push(command, data)
+  end
+end
+local BLACKBOX = { "Blackbox", "setup_controls_blackbox_configuration_page", function()
+  local ui = find(page.onSave, "ui")
+  ui.cfg.denom = ui.cfg.denom + 1
+  ui.dirty = true
+end, onSave }
+-- The save fails on the armed flight controller, and the radio reads the arm `later` passes behind it. `closes`: full screen
+-- is left as the save has failed.
+local function refusedLeg(case, command, later, between, closes, byPump)
+  connect()
+  state = nil
+  openPage(case[2])
+  local answer = FC.dynamicReply
+  FC.dynamicReply = function(cmd, data)
+    if cmd == 81 and refuses == 81 then
+      reached[cmd] = (reached[cmd] or 0) + 1
+      return {}
+    end
+    return answer(cmd, data)
+  end
+  refuses = command
+  case[3]()
+  reached = {}
+  case[4]()
+  local failed = pass(300, 0, function() return shared().run == nil and shared().outcome ~= nil end)
+  check(failed ~= nil and shared().outcome.status == "failed" and shared().cutByArm == nil and reached[command] ~= nil,
+    case[1] .. ", refused at " .. command .. ": the save has failed ahead of the arm (control)", failed)
+  if between then between() end
+  pass(later, not closes and 0 or nil)
+  check(not closes or (widget._toolHost == nil) == (later >= 25), case[1] .. ", refused at " .. command .. ": the tool closes (control)", later)
+  local sentBefore = FC.served
+  if byPump then
+    -- The queue's own look takes the arm in, ahead of the next tick.
+    local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+    Msp.getState().link.armedInPass = true
+    Msp.getState().queue:add({ command = 1, payload = {} })
+    sentBefore = FC.served
+    Msp.pump(true)
+    check(Msp.getState().lastArmed == true and shared().cutByArm ~= nil, "the arm taken in by the queue's own look: the save is marked")
+  end
+  Stubs.sensors["ARM"] = 1
+  pass(150, not closes and 0 or nil, function() return widget._toolHost == nil end)
+  pass(60, nil)
+  check(FC.served == sentBefore, case[1] .. ", refused at " .. command .. ": nothing goes out behind the arm", FC.served - sentBefore)
+  check(armedSeen == 0, case[1] .. ", refused at " .. command .. ": nothing is said while it is armed", armedSeen)
+  refuses = nil
+  return disarm()
+end
+for _, later in ipairs({ 0, 2, 10 }) do
+  check(refusedLeg(BLACKBOX, 81, later) ~= nil and shown(RUNNING) == 1, "Blackbox left as it was, armed " .. later .. " passes behind it: told behind the disarm", told())
+  Stubs.releaseCard()
+  check(refusedLeg(SWASH, 250, later) ~= nil and shown(UNSURE) == 1, "the EEPROM write refused, armed " .. later .. " passes behind it: told behind the disarm", told())
+  Stubs.releaseCard()
+end
+for _, later in ipairs({ 1, 5, 25 }) do
+  check(refusedLeg(BLACKBOX, 81, later, nil, true) ~= nil and shown(RUNNING) == 1,
+    "Blackbox left as it was, the tool closed, armed " .. later .. " passes behind it: told behind the disarm", told())
+  Stubs.releaseCard()
+end
+check(refusedLeg(BLACKBOX, 81, 2, nil, nil, true) ~= nil, "the arm taken in by the queue's own look: told behind the disarm", told())
+Stubs.releaseCard()
+-- An earlier save is still to be told, one that waits for its own page.
+local earlier = { result = { pageId = "another", sentAny = true } }
+check(refusedLeg(SWASH, 250, 2, function() shared().cutByArm = earlier end) ~= nil and shared().cutByArm == earlier,
+  "an earlier save still to be told: that one stays")
+Stubs.releaseCard()
+check(refusedLeg(BLACKBOX, 81, 50) == nil, "armed five seconds behind a save that failed: that is not the arming's doing", told())
+Stubs.releaseCard()
+check(refusedLeg(BLACKBOX, 81, 2, function() _G.rfsuite.require("tasks/msp/save_pipeline.lua").dismiss() end) == nil,
+  "its notice read before the arm: it is not told again", told())
+Stubs.releaseCard()
+
 -- Its room, by the font widths of the radio.
 local Notice = _G.rfsuite.require("widgets/dashboard/cells_notice.lua")
 local Widths = assert(loadfile("bin/dashboard/edgetx_font_widths.lua"))()

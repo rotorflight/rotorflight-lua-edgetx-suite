@@ -290,6 +290,7 @@ end
 local function dropOutcome(pageId)
   local cut = S.cutByArm and S.cutByArm.result
   if cut and (S.outcome and cut == S.outcome.result or pageId and cut.pageId == pageId) then S.cutByArm = nil end
+  S.failed = nil
   S.outcome = nil
 end
 
@@ -545,6 +546,13 @@ settle = function()
   -- The outcome waits for the tool, or for its page: the dashboard tells the pilot behind the disarm (widgets/dashboard/cells_notice.lua).
   -- Behind the callback, since a page can take the notice down in there for words of its own, and the tool be closing over them.
   if run.cutByArm then S.cutByArm = { result = result } end
+  -- An armed flight controller refuses the EEPROM write, and while it is logging it leaves its Blackbox configuration as it was.
+  -- The radio can read the arm only behind that. So a save that has just failed is kept for the MSP runtime, which marks it if
+  -- the model is read as armed right behind it (tasks/msp/runtime.lua, noteFailedSave).
+  S.failed = nil
+  if not run.cutByArm and not result.saved and not run.background and not run.applyOnly and not run.restart then
+    S.failed = { result = result, at = nowSeconds() }
+  end
   -- The notice is written above; the redraw it asks for comes after the run is let go, as the log line does.
   changed()
   -- info rather than debug: whether a save reached the board is not a detail, and this is the
@@ -2262,7 +2270,7 @@ function M.reset()
   S.run = nil
   S.owedClear, S.owedRestart = nil, nil
   S.pending = {}
-  S.outcome, S.cutByArm = nil, nil
+  S.outcome, S.cutByArm, S.failed = nil, nil, nil
   changed()
 end
 
