@@ -1515,6 +1515,7 @@ end
 -- is asked again (the pipeline's step check): its status reply and the radio's profile sensors must
 -- still name the profiles the advice was worked out for. nil when the reply cannot tell. The save
 -- outlives the page, whose close drops the module upvalues, so the modules come in as arguments.
+-- The same reply says whether the model is armed, before the radio's arming sensor does: false and "armed" then.
 local function profilesHold(tune, buf, Status, P)
   if type(buf) ~= "table" or #buf < 27 then
     pageLog("warn", "status reply before a write too short (%s bytes); save stopped",
@@ -1525,6 +1526,11 @@ local function profilesHold(tune, buf, Status, P)
   if not status then
     pageLog("warn", "status reply before a write unreadable; save stopped")
     return nil
+  end
+  -- Bit 0 is ARM, packed from the firmware's own arming flag (msp_box.c, getBoxIdState).
+  if status.flight_mode_flags & 1 ~= 0 then
+    pageLog("warn", "the flight controller is armed before a write; save stopped")
+    return false, "armed"
   end
   local boardPid = status.current_pid_profile_index + 1
   local boardRate = status.current_control_rate_profile_index + 1
@@ -1572,10 +1578,12 @@ local function buildSteps(snapshot, records, buffers)
       readCommand = spec.api.readsBack and spec.api.command or nil, readSkip = spec.api.readSkip } end
   end
   local tune, Status, P = snapshot.tune, StatusApi, Profile
-  local check = {
-    command = Status.command,
-    holds = function(buf) return profilesHold(tune, buf, Status, P) end
-  }
+  local check = { command = Status.command }
+  function check.holds(buf)
+    local held
+    held, check.reason = profilesHold(tune, buf, Status, P)
+    return held
+  end
   local profile = { expected = tune.pidProfile, kind = "pid", rateExpected = tune.rateProfile,
     live = P and P.getLive }
   for _, step in ipairs(steps) do
@@ -1680,7 +1688,8 @@ function M.onSave(ctx)
         if result.status ~= "done" then
           -- An EEPROM write that never went out has stored nothing: that is a failed write like the ones before it.
           local commit = result.commitSent == true
-          if result.verification or not commit and result.check ~= "refused" and result.reason ~= "profile_changed"
+          local armed = result.reason == "armed"
+          if result.verification or not commit and (armed or result.check ~= "refused") and result.reason ~= "profile_changed"
             and SavePipeline.offersRestart(result) then
             -- The shared failure notice offers the restart that discards the uncommitted values.
             ui.reportSave = nil
@@ -1694,7 +1703,9 @@ function M.onSave(ctx)
           if commit then
             pageLog("warn", "save not confirmed at the EEPROM write: %s", tostring(result.status))
           end
-          if result.check == "refused" or result.reason == "profile_changed" then
+          if armed then
+            message = ui.text.armed
+          elseif result.check == "refused" or result.reason == "profile_changed" then
             -- The profiles moved before a write: that write and every later one were not sent
             message = result.sentAny and ui.text.profileStopped or ui.text.changed
             pageLog("info", "save stopped before %s, a write already sent: %s", tostring(result.step), tostring(result.sentAny))

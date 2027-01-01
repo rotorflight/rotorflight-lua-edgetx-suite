@@ -1,0 +1,1 @@
+- **The Tune Advisor writes nothing once the flight controller itself says that it is armed (`flight_tuning/tune_advisor`)**
