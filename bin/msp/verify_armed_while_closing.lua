@@ -60,6 +60,17 @@ local function run(n, stop)
     if stop and stop() then return i end
   end
 end
+-- Opened from the dashboard, the tool closes without waiting, and the dashboard carries on what is still to be sent.
+local function dashboard(n)
+  local Runtime, Pipeline = _G.rfsuite.require("tasks/msp/runtime.lua"), _G.rfsuite.require("tasks/msp/save_pipeline.lua")
+  for _ = 1, n do
+    Stubs.tick()
+    now = now + 1
+    while waiting[1] and waiting[1].at <= now do push(0x7B, table.remove(waiting, 1).frame) end
+    Runtime.tick()
+    Pipeline.wakeup()
+  end
+end
 local hosted = false
 local reached -- every command, armed or not
 local function openPage(id)
@@ -134,7 +145,7 @@ local CASES = {
       ui.dirtySlots[slot] = true
     end
     ui.dirty = true
-  end, pageSave, { 99, 35, 250 }, { 99, 35 } }, -- the dashboard carries the rest on once the tool is gone
+  end, pageSave, { 99, 35, 250 } },
 }
 
 -- Save, `close` passes later the close begins (nil: the tool stays open), and the switch goes on `flip` passes behind that (nil:
@@ -166,8 +177,9 @@ for _, case in ipairs(CASES) do
       local label = string.format("%s, %s, answers after %.1f s", case[1], host and "in the dashboard" or "Tools page", wait / 10)
       if wait == 0 then
         leg(case, wait, 0, nil, 0)
+        if host then dashboard(60) end
         local missing = {}
-        for _, cmd in ipairs(host and case[5] or case[4]) do if not reached[cmd] then missing[#missing + 1] = cmd end end
+        for _, cmd in ipairs(case[4]) do if not reached[cmd] then missing[#missing + 1] = cmd end end
         check(#missing == 0, label .. ", never armed: the save goes out behind the close (control)", table.concat(missing, ", "))
       end
       local armedOpen, openLate = 0, {}

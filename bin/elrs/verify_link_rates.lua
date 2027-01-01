@@ -101,14 +101,42 @@ for _, item in ipairs({ { "D500(-104dBm)", 1000, 128 }, { "D50Hz(-112dBm)", 200,
     equal(rfsuite.session.elrsLinkConfig.packetRate, item[2], item[1] .. " session air rate")
     equal(rfsuite.session.elrsLinkConfig.packetRateLabel, item[1], "session preserves module label")
     equal(rfsuite.session.elrsLinkConfig.telemetryRatio, item[3], "session Std ratio")
-    equal(#queued, 1, "FC write positive control")
-    local payload = assert(queued[1]).payload
+    -- The save asks for the flight controller's clock first: it is set.
+    equal(#queued == 1 and queued[1].command, 187, "the question in front of the FC write")
+    queued[1].processReply(queued[1], {0, 1})
+    equal(#queued, 2, "FC write positive control")
+    local payload = assert(queued[2]).payload
     equal(payload[8], 1, "FC custom mode")
     equal(payload[9] + 256 * payload[10], item[2], "FC air rate")
     equal(payload[11] + 256 * payload[12], item[3], "FC Std ratio")
     equal(payload[1], buffer[1], "FC payload prefix preserved")
     equal(payload[13], buffer[13], "FC payload suffix preserved")
     equal(buffer[9], 0, "source buffer preserved")
+end
+
+-- The flight controller runs the values already and only stores them again. Restarted in front of that store it runs what it
+-- had stored before: then nothing is stored, and the sync does not say that it was.
+for _, restarted in ipairs({ false, true }) do
+    task.reset()
+    queued = {}
+    local api = requireModule("tasks/msp/api/telemetry_config.lua")
+    local buffer = {}
+    for i = 1, 52 do buffer[i] = 0 end
+    buffer[8], buffer[9], buffer[10], buffer[11] = 1, 1000 % 256, 1000 // 256, 128
+    rfsuite.session = {}
+    api.publishRecord(rfsuite.session, api.parse(buffer), {link = link}, runtime)
+    task.start(task.MODE_ELRS_TO_ROTORFLIGHT, nil, true)
+    upvalue(finalize, "moduleRateLabel", "D500(-104dBm)")
+    upvalue(finalize, "moduleRatioLabel", "Std")
+    finalize()
+    local label = "stored again, " .. (restarted and "restarted in front of it" or "no restart")
+    equal(#queued == 1 and queued[1].command, 187, label .. ": the question in front")
+    queued[1].processReply(queued[1], {0, 1})
+    equal(#queued == 2 and queued[2].command, 187, label .. ": and in front of the store")
+    if queued[2] then queued[2].processReply(queued[2], {0, restarted and 0 or 1}) end
+    equal(queued[3] and queued[3].command, not restarted and 250 or nil, label .. ": the store")
+    if queued[3] then queued[3].processReply(queued[3], {}) end
+    equal(task.getStatus(), restarted and "status_rotorflight_save_failed" or "status_rotorflight_updated", label .. ": what is said")
 end
 
 -- A matching D500 must queue no rate write; 500Hz must queue F1000 as a positive control.

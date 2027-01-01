@@ -1733,6 +1733,11 @@ return function(h)
     end
     local current=true
     task.setOwner("helicopter-elrs",function() return current and w:usable() end)
+    -- The save's first question; the clock is not set here, so the store asks none of its own.
+    local function clock(what)
+      eq(q.messages[1] and q.messages[1].command,h.api("tx_info").command,"S02 "..what.." asks for the clock first")
+      h.fixtures[187]={0,0};h.pump();h.fixtures[187]=nil
+    end
     local function start(matching,force)
       w.statusAt=getTime()
       local api=h.api("telemetry_config")
@@ -1747,6 +1752,7 @@ return function(h)
         if #q.messages>0 or not task.isRunning() then break end
       end
       if not matching or force then
+        clock(matching and "a matching FC sync that only stores" or "FC sync")
         eq(q.messages[1] and q.messages[1].command,h.api("uid").command,"S02 FC sync verifies UID first, status "..task.getStatus())
         h.pump()
       end
@@ -1790,7 +1796,7 @@ return function(h)
     task.reset();w.statusAt=getTime();q.messages={}
     local pipeline,shared=load("tasks/msp/save_pipeline.lua"),_G.rfsuite.tasks.savePipeline
     check(pipeline.unstored(74,true),"S02 the cut FC writes leave a restart owed (control)")
-    start(true)
+    start(true);clock("a restart still owed: the matching sync")
     eq(q.messages[1] and q.messages[1].command,h.api("uid").command,"S02 a restart still owed: the matching sync verifies UID first")
     h.pump();save=q.messages[1]
     eq(save and save.command,h.api("eeprom_write").writeCommand,"S02 a restart still owed: it is the EEPROM save, without rewriting telemetry")

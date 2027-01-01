@@ -109,7 +109,8 @@ for _, wait in ipairs({ 0, 1, 2, 5 }) do
     local label = string.format("answers after %.1f s, closed %.1f s behind Save", wait / 10, behind / 10)
     check(started ~= false and ended and not blocked, label .. ": not blocked", table.concat(sent, " "))
     check(table.concat(sent, " ") == "99 35 35 250 99" or #sent == 0, label .. ": saved to its end or not begun", table.concat(sent, " "))
-    check(took and took <= 90, label .. ": closed as soon as it is through", took)
+    -- Two of the answers are to the questions about the clock.
+    check(took and took <= 90 + 2 * wait, label .. ": closed as soon as it is through", took)
   end
 end
 for _, count in ipairs({ 5, 12, 20 }) do

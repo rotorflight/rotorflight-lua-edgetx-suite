@@ -365,7 +365,11 @@ do
       local told = {}
       assert(Pipeline.start({ pageId = "background-test", steps = {}, reboot = false,
         onDone = function(result) told[#told + 1] = result end }))
+      -- The question in front of it: the clock is not set, so the store goes out without another one.
+      local question = assert(shared.run.waitsFor, "control: the question is not waited for")
+      question.processReply(question, { 0, 0 })
       local commit = assert(shared.run.waitsFor, "control: the commit is not waited for")
+      assert(commit ~= question and commit.command == 250, "control: another request than the commit is waited for")
       local client = shared.run.client
       local stopped = false
       local function stoppedDrive()

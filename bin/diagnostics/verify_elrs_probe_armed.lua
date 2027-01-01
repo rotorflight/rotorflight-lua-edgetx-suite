@@ -52,6 +52,12 @@ local function newHost()
       self.pending[#self.pending + 1] = item
       return true
     end
+    -- A save's question about the clock is answered behind the pass that asks it, as the queue does.
+    if item.command == 187 then
+      assert(host.allowMspWrites, "unexpected save")
+      self.pending[#self.pending + 1] = item
+      return true
+    end
     assert(item.command == 73, "unexpected MSP command")
     host.configRequests = host.configRequests + 1
     local raw = {table.unpack(telemetryApi.simulatorResponse)}
@@ -74,6 +80,7 @@ local function newHost()
     local item = table.remove(self.pending, 1)
     if not item then return end
     if item.sendIf and not item.sendIf(item) then item.errorHandler(item, "withheld"); return end
+    if item.command == 187 then item.processReply(item, {0, 0}); return end
     host.mspWritesDelivered = host.mspWritesDelivered + 1
     item.processReply(item, {})
   end
@@ -414,7 +421,7 @@ scenario("ELRS->RF sync with a board write queued at arming is left alone", func
   host.fcLinkRate = 250
   host.allowMspWrites = true
   host:run(2)
-  local function writeQueued() return #host.queue.pending > 0 end
+  local function writeQueued() return host.queue.pending[1] ~= nil and host.queue.pending[1].isWrite == true end
   -- Positive control: disarmed, the stub sends the write and the commit and the sync completes.
   equal(host:press(3), true, "ELRS->RF control available")
   host:answer("yes")

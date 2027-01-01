@@ -377,8 +377,10 @@ do
   BatteryPick.applyProfile = realApply
 
   -- The real write: an accepted UID permits the profile, the matching read-back
-  -- permits EEPROM, and a late answer to the failed step changes nothing.
-  local added = {}
+  -- permits EEPROM, and a late answer to the failed step changes nothing. In front of
+  -- the first request and of EEPROM the flight controller is asked for its clock, and a
+  -- clock that is not set any more permits none.
+  local added, CLOCK_COMMAND = {}, 187
   local Runtime = _G.rfsuite.require("tasks/msp/runtime.lua")
   local getState = Runtime.getState
   local actualState = getState()
@@ -389,25 +391,36 @@ do
   local evidence = w.state.battery_config.readIdentity
   local function start()
     local ok = BatteryPick.applyProfile(1, { evidence = evidence, answer = function(v) got[#got + 1] = v end })
-    expect(ok == true and #added == 1 and added[1].command == UID_COMMAND,
-      "the battery write queues the identity request first", tostring(#added))
-    added[1].processReply(added[1], FC.replies[UID_COMMAND])
-    expect(#added == 2 and added[2].command == 176, "matching UID queues only the profile", tostring(#added))
+    expect(ok == true and #added == 1 and added[1].command == CLOCK_COMMAND,
+      "the battery write asks for the clock first", tostring(#added))
+    added[1].processReply(added[1], { 0, 1 })
+    expect(#added == 2 and added[2].command == UID_COMMAND, "then queues the identity request", tostring(#added))
+    added[2].processReply(added[2], FC.replies[UID_COMMAND])
+    expect(#added == 3 and added[3].command == 176, "matching UID queues only the profile", tostring(#added))
   end
   start()
-  added[2].errorHandler(added[2], "timeout")
-  expect(#added == 2, "a failed profile does not queue EEPROM", tostring(#added))
-  added[2].processReply(added[2], "")
+  added[3].errorHandler(added[3], "timeout")
+  expect(#added == 3, "a failed profile does not queue EEPROM", tostring(#added))
+  added[3].processReply(added[3], "")
   expect(#got == 1 and got[1] == false, "a given-up chain answers false, once", #got .. " answer(s)")
-  added, got = {}, {}
-  start()
-  added[2].processReply(added[2], "")
-  expect(#added == 3 and added[3].command == 175, "acknowledged profile queues verification", tostring(#added))
-  added[3].processReply(added[3], {1})
-  expect(#added == 4 and added[4].command == 250, "matching profile queues EEPROM", tostring(#added))
-  added[4].processReply(added[4], "")
-  added[4].processReply(added[4], "")
-  expect(#got == 1 and got[1] == true, "the last reply answers true", #got .. " answer(s)")
+  for _, restarted in ipairs({ true, false }) do
+    added, got = {}, {}
+    start()
+    added[3].processReply(added[3], "")
+    expect(#added == 4 and added[4].command == 175, "acknowledged profile queues verification", tostring(#added))
+    added[4].processReply(added[4], {1})
+    expect(#added == 5 and added[5].command == CLOCK_COMMAND, "matching profile asks for the clock again", tostring(#added))
+    added[5].processReply(added[5], { 0, restarted and 0 or 1 })
+    if restarted then
+      expect(#added == 5 and #got == 1 and got[1] == false, "a flight controller that restarted in between gets no EEPROM, and the answer is false",
+        #added .. " request(s), " .. tostring(got[1]))
+    else
+      expect(#added == 6 and added[6].command == 250, "a clock that stands queues EEPROM", tostring(#added))
+      added[6].processReply(added[6], "")
+      added[6].processReply(added[6], "")
+      expect(#got == 1 and got[1] == true, "the last reply answers true", #got .. " answer(s)")
+    end
+  end
   Runtime.getState = getState
 end
 

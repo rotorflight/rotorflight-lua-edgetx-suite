@@ -605,34 +605,46 @@ end
 for _, stands in ipairs({ true, false }) do
   -- The first answer to "disarmed?" is read in the last pass before the question is given up, and is too old by then. By the
   -- second one another tool's block has come, or gone. Whose it is goes by the answer the save's own goes out on.
+  -- That is two seconds sharp, and whether the answer counts as too old then goes by the fraction the clock stands at. So the
+  -- save is begun a pass later each time until it does, which shows in one look more.
   local label = "a block that " .. (stands and "came" or "went") .. " behind an answer that was too late"
-  local from = ready()
-  board.cable, board.blocked = not stands or nil, not stands
-  local push, reply = Stubs.pushFrame, FC.dynamicReply
-  local n, look, held = 0, false, {}
-  FC.dynamicReply = function(cmd, data)
-    local mine = w.queue.currentMessage
-    look = cmd == STATUS and mine ~= nil and mine.client == "save:setup_controls_modes"
-    local out = reply(cmd, data)
-    if look then
-      n = n + 1
-      if n == 1 then board.cable = stands or nil; board.blocked = stands end
+  local met = false
+  for later = 0, 19 do
+    ready()
+    run(later)
+    local from = w.cycle
+    board.cable, board.blocked = not stands or nil, not stands
+    local push, reply = Stubs.pushFrame, FC.dynamicReply
+    local n, look, held = 0, false, {}
+    FC.dynamicReply = function(cmd, data)
+      local mine = w.queue.currentMessage
+      look = cmd == STATUS and mine ~= nil and mine.client == "save:setup_controls_modes"
+      local out = reply(cmd, data)
+      if look then
+        n = n + 1
+        if n == 1 then board.cable = stands or nil; board.blocked = stands end
+      end
+      return out
     end
-    return out
+    Stubs.pushFrame = function(frameType, data)
+      if frameType == 0x7B and look and n == 1 then held[#held + 1] = { at = w.cycle + 19, data = data } return end
+      return push(frameType, data)
+    end
+    w.watchLink = function()
+      while held[1] and held[1].at <= w.cycle do push(0x7B, table.remove(held, 1).data) end
+      boardPass()
+    end
+    save()
+    local result = outcome()
+    Stubs.pushFrame = push
+    if n > 3 then
+      check(n > 1 and result and result.saved and (told(result) == true) == stands, label .. ": saved, and the notice fits", n .. " " .. tostring(told(result)))
+      check(got("A", from, WRITES) == (stands and "99 35 35 250" or "99 35 35 250 99"), label .. ": taken back only where it was not there", got("A", from, WRITES))
+      met = true
+      break
+    end
   end
-  Stubs.pushFrame = function(frameType, data)
-    if frameType == 0x7B and look and n == 1 then held[#held + 1] = { at = w.cycle + 19, data = data } return end
-    return push(frameType, data)
-  end
-  w.watchLink = function()
-    while held[1] and held[1].at <= w.cycle do push(0x7B, table.remove(held, 1).data) end
-    boardPass()
-  end
-  save()
-  local result = outcome()
-  Stubs.pushFrame = push
-  check(n > 1 and result and result.saved and (told(result) == true) == stands, label .. ": saved, and the notice fits", n .. " " .. tostring(told(result)))
-  check(got("A", from, WRITES) == (stands and "99 35 35 250" or "99 35 35 250 99"), label .. ": taken back only where it was not there", got("A", from, WRITES))
+  check(met, label .. ": one was too late (control)")
 end
 do
   -- A range does not arrive, and the flight controller restarts before it is sent again: the block has gone with it, and the

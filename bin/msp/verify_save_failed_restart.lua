@@ -107,6 +107,10 @@ local function begin(reboot)
     onSaved = function() saved = saved + 1 end,
   })
   equal(ok, true, "start " .. tostring(why))
+  -- The flight controller's clock, asked about before the first write: not set here, so that is all of it.
+  equal(last().command, CMD.txinfo, "the clock is asked about first")
+  local clockRead = table.remove(queue.entries)
+  clockRead.processReply(clockRead, { 0, 0 })
 end
 
 local function outcome()
@@ -562,6 +566,7 @@ mspState.values = { mcuId = nil }
 Pipeline.start({ pageId = "test_page", steps = {
   { label = "W1", command = CMD.write1, payload = { 1 } },
   { label = "W2", command = CMD.write2, payload = { 2 } } } })
+ack(table.remove(queue.entries), { 0, 0 }) -- its clock
 ack(last()); refuse(last())
 mspState.values = { mcuId = "board-a" }
 equal(Pipeline.restartPossible(), false, "board: save without a known board, restartPossible false")

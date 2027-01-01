@@ -177,6 +177,7 @@ local function reply()
     return
   end
   if command == 160 then data = uidApi.simulatorResponse
+  elseif command == 187 then data = {0, 1} -- its clock is set
   elseif command == 64 then data = {0, 1, 2, 3, 4, 5, 6, 7}
   elseif command == 167 then for index = 1, 42 do data[index] = 0 end
   elseif command == 53 then
@@ -301,7 +302,8 @@ local function interrupted(reason)
   Surface = drive.fcSurface
   Surface.tick(widget, drive, fakePrime)
   drive.fcSetup.request = "read"; untilPhase("plan")
-  drive.fcSetup.request = "write"; pass(); pass()
+  drive.fcSetup.request = "write"
+  for _ = 1, 9 do if outstanding and outstanding.command == 53 then break end pass() end
   check(outstanding and outstanding.command == 53, "positive control: a slot write is outstanding")
   if reason == "armed" then armed, widget.state.armed = true, true
   elseif reason == "board_changed" then board = "board-b"
