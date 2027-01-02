@@ -401,6 +401,11 @@ local function formatDateText(date, time, isNarrow, unknownText)
   return d .. "  " .. t
 end
 
+-- How much of a file the list reads to date it: a header as long as a telemetry row can be
+-- (MAX_LINE_LEN in graph.lua, 1024), its line end, and the date and time that open the first row.
+-- A model with Rotorflight telemetry writes headers of 500 to 750 bytes.
+local PEEK_BYTES = 1056
+
 local function extractFileInfo(filename, fullPath, parentFolder)
   local date = string.match(filename, "(%d%d%d%d%-%d%d%-%d%d)")
   local time = nil
@@ -440,7 +445,7 @@ local function extractFileInfo(filename, fullPath, parentFolder)
   if not date or not time then
     local f = io.open(fullPath, "r")
     if f then
-      local firstChunk = io.read(f, 512)
+      local firstChunk = io.read(f, PEEK_BYTES)
       io.close(f)
       if not firstChunk or string.sub(firstChunk, 1, 10) ~= "Date,Time," then
         return nil
@@ -478,12 +483,9 @@ end
 -- The search paths NEST, and each one is walked both at its top level and one directory down.
 -- A file lying directly in /LOGS/rfsuite/telemetry is therefore reached twice: once as a
 -- top-level .csv of the first path, and once as a .csv inside the `telemetry` subdirectory of
--- the second. Nothing downstream removes it -- `extractFileInfo` builds a fresh record each
--- time and the sort has no uniqueness step -- so that file appears twice in the list, as two
--- adjacent identical rows (the sort key is the same). A file inside a model folder, or one
--- directly in /LOGS, is reached once.
---
--- The full path is what identifies a log, so that is what the scan remembers.
+-- the second. A file inside a model folder, or one directly in /LOGS, is reached once. Both
+-- reaches build the same full path, which is what identifies a log: scanCollect keeps the paths
+-- it has seen and lists such a file once.
 local SEARCH_PATHS = {
   "/LOGS/rfsuite/telemetry",
   "/LOGS/rfsuite",
@@ -850,12 +852,15 @@ function M.wakeup(ctx)
 
       if not Graph.isBusy() then
         state.summary = Graph.getSummary()
-        state.loading = false
-        state.reading = false
-        collectgarbage("collect")
+        -- Asked for before the flag is cleared: a call stopped in between asks again, never not.
         if state.requestRebuild then
           state.requestRebuild()
         end
+        state.loading = false
+        state.reading = false
+        collectgarbage("collect")
+        pageLog("debug", "log read: %d flights, %d rows of the last one left out",
+          #Graph.getSessions(), state.summary and state.summary.leftOut or 0)
       end
     end
   end
@@ -1137,6 +1142,37 @@ local function appendWindowNav(children, x, y, w, buttonText, onPress, buttonRig
   return LIST_NAV_H
 end
 
+-- The flight chooser, drawn where the file holds more than one flight: the summary and the plot
+-- show the same one. Answers the height it took. The build is asked for before the choice reaches the
+-- engine: a call stopped in between draws the flight chosen before, with its own figures.
+local function appendFlightChooser(children, x, y, w, i18n)
+  local sessions = Graph and Graph.getSessions() or {}
+  if #sessions < 2 or not (Controls and type(Controls.appendComboSelect) == "function") then return 0 end
+  local options = {}
+  for i = 1, #sessions do
+    local s = sessions[i]
+    options[i] = {
+      value = i,
+      label = string.format("%d  (%s)", i, Graph.formatOffset(s.t1 - s.t0))
+    }
+  end
+  return Controls.appendComboSelect(
+    children, x, y, w, pageText(i18n, "graph_flight"),
+    options, Graph.getSessionIndex(),
+    function(v)
+      rebuild()
+      Graph.selectSession(v)
+      pageLog("debug", "logs: flight %d of %d chosen", v, #sessions)
+    end, { helpText = pageText(i18n, "graph_flight_help") })
+end
+
+-- The line that says rows were left out, or nil. One such row is no news: a log that ends with the
+-- radio switched off ends inside a row.
+local function leftOutText(i18n, rows, left)
+  if left < 2 then return nil end
+  return string.format(pageText(i18n, "rows_left_out"), left, rows)
+end
+
 -- The column chooser: the presets this log can serve, the flight to look at when
 -- the file holds more than one, and one slot per curve. Slots rather than a list
 -- of every column, because a telemetry log has well over a hundred of them and a
@@ -1187,24 +1223,7 @@ local function buildCurvePicker(children, x, y, w, i18n)
     cursorY = cursorY + GRAPH_CTRL_H + GRAPH_GAP * 2
   end
 
-  local sessions = Graph.getSessions()
-  if #sessions > 1 then
-    local options = {}
-    for i = 1, #sessions do
-      local s = sessions[i]
-      options[i] = {
-        value = i,
-        label = string.format("%d  (%s)", i, Graph.formatOffset(s.t1 - s.t0))
-      }
-    end
-    cursorY = cursorY + Controls.appendComboSelect(
-      children, x, cursorY, w, pageText(i18n, "graph_flight"),
-      options, Graph.getSessionIndex(),
-      function(v)
-        Graph.selectSession(v)
-        rebuild()
-      end, { helpText = pageText(i18n, "graph_flight_help") })
-  end
+  cursorY = cursorY + appendFlightChooser(children, x, cursorY, w, i18n)
 
   local columns = Graph.getColumns()
   if #columns == 0 then
@@ -1307,6 +1326,18 @@ local function stepCursor(buckets)
   if Graph and Graph.moveCursor(buckets) then readCursor() end
 end
 
+-- A zoom or page step asks for a build only where the engine took it: a refused one (see G.zoom)
+-- leaves the plot as it is, and building the page would draw the same scene again. Where the last
+-- build drew another scene than the engine holds, a build got lost to a stopped call, and any
+-- press asks for it again.
+local function windowStep(name, taken)
+  if taken or Graph.getScene() ~= state.drawnScene then
+    rebuild()
+  else
+    pageLog("trace", "logs graph: %s changes nothing", name)
+  end
+end
+
 local function buildChart(children, x, y, w, availH, i18n)
   local chartX, chartY, chartW, chartH = chartRect(x, y, w, availH)
 
@@ -1371,6 +1402,17 @@ local function buildChart(children, x, y, w, availH, i18n)
     end
   end
 
+  local leftOut = leftOutText(i18n, Graph.getRowsLeftOut())
+  if leftOut then
+    children[#children + 1] = {
+      type = "label",
+      x = chartX + 4, y = chartY + 2, w = chartW - 8,
+      text = leftOut,
+      color = Palette.warning,
+      font = SMLSIZE
+    }
+  end
+
   local view = cursorView
   view.left, view.right, view.y = chartX, chartX + chartW, chartY + 1
   readCursor()
@@ -1430,11 +1472,11 @@ local function buildChart(children, x, y, w, availH, i18n)
   -- the page these children live in scrolls, and it takes the gesture first.
   local ctrlY = readY + GRAPH_READ_H + GRAPH_GAP
   local labels = {
-    { text = "-", press = function() Graph.zoom(-1) rebuild() end },
-    { text = "+", press = function() Graph.zoom(1) rebuild() end },
-    { text = pageText(i18n, "graph_full"), press = function() Graph.zoomFull() rebuild() end },
-    { text = "<<", press = function() Graph.pan(-1) rebuild() end },
-    { text = ">>", press = function() Graph.pan(1) rebuild() end },
+    { text = "-", press = function() windowStep("zoom out", Graph.zoom(-1)) end },
+    { text = "+", press = function() windowStep("zoom in", Graph.zoom(1)) end },
+    { text = pageText(i18n, "graph_full"), press = function() windowStep("full", Graph.zoomFull()) end },
+    { text = "<<", press = function() windowStep("page back", Graph.pan(-1)) end },
+    { text = ">>", press = function() windowStep("page on", Graph.pan(1)) end },
     { text = pageText(i18n, "graph_curves"), press = function()
         state.pickCurves = true
         rebuildAtTop()
@@ -1461,6 +1503,7 @@ local function buildGraphView(children, x, y, w, availH, i18n)
   Graph.setGeometry(chartRect(x, y, w, availH))
   -- What this build drew, so the wakeup can draw again once the engine is idle (see M.wakeup).
   state.drawnBusy = Graph.isBusy()
+  state.drawnScene = Graph.getScene()
 
   -- The engine walks a file to the end for the summary whether or not the plot can use it, so
   -- a file the plot cannot draw is only known once the walk is done: one without Date and Time
@@ -1566,6 +1609,8 @@ function M.build(ctx)
   -- draws whatever it has finished. A summary that is still nil at this point is a log the
   -- walk could not make sense of, which is the case the message below is for.
   if state.selectedFile and state.selectedFilePath then
+    -- Of the flight the engine holds selected, so the figures and the chooser cannot disagree.
+    if Graph and not Graph.isBusy() then state.summary = Graph.getSummary() end
     local summary = state.summary
 
     local titleText = summaryTitle(state.selectedModel or pageText(i18n, "model_default"), state.selectedFile, w)
@@ -1573,6 +1618,9 @@ function M.build(ctx)
       Controls.appendStaticSectionHeader(children, x, cursorY, w, titleText)
       cursorY = cursorY + (Controls.STATIC_SECTION_H or 50)
     end
+
+    -- Before the answer for a flight without figures: another flight of the file can have some.
+    cursorY = cursorY + appendFlightChooser(children, x, cursorY, w, i18n)
 
     if not summary then
       children[#children + 1] = {
@@ -1585,6 +1633,20 @@ function M.build(ctx)
         align = CENTER
       }
       return
+    end
+
+    local leftOut = leftOutText(i18n, summary.sampleCount, summary.leftOut)
+    if leftOut then
+      children[#children + 1] = {
+        type = "label",
+        x = x + 12,
+        y = cursorY + 4,
+        w = w - 24,
+        text = leftOut,
+        color = Palette.warning,
+        font = SMLSIZE
+      }
+      cursorY = cursorY + 40
     end
 
     local rowH = 40
