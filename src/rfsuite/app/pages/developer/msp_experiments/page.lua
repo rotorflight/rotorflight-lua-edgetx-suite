@@ -152,7 +152,6 @@ local function startLiveLoad()
                         field.value = parsed[field.apikey]
                     end
                 end
-                state.hasUnsavedChanges = false 
             end
             markStepDone()
         end,
@@ -177,7 +176,7 @@ end
 
 function M.getHeaderActions()
     return {
-        save = isFblConnected(),
+        save = false,
         reload = isFblConnected(),
         help = true,
         menu = true
@@ -190,24 +189,9 @@ function M.onReload()
     state.expBytes = getExpBytes()
     state.apidata = generateMSPAPI(state.expBytes)
     state.loaded = true
-    state.hasUnsavedChanges = false
 
     queueLiveLoad(true)
     return false
-end
-
-function M.onSave()
-    ensureDeps()
-    
-    -- If nothing was changed, stop here silently.
-    if not state.hasUnsavedChanges then
-        return false 
-    end
-    
-    -- HERE is where your queue:add() call goes later, to send the values to the FC.
-    
-    state.hasUnsavedChanges = false
-    return true 
 end
 
 function M.onClose()
@@ -218,13 +202,12 @@ function M.onClose()
     local runtimeState = MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState() or nil
     local queue = runtimeState and runtimeState.queue
     if queue and type(queue.clear) == "function" then
-        queue:clear()
+        queue:clear("exp-page")
     end
 
     state.loaded = false
     state.rebuild = nil
     state.apidata = nil
-    state.hasUnsavedChanges = false
 
     state.started = false
     state.attached = false
@@ -309,6 +292,7 @@ function M.build(ctx)
         end
     end
 
+    local byteHelp = t(i18n, "byte_help", "The value the flight controller sent for this byte. Changes made here are not sent.")
     for i = 1, state.expBytes do
         local label = "Byte " .. tostring(i)
         local uint8Field = fieldsByLabel[i]
@@ -328,6 +312,8 @@ function M.build(ctx)
                 end
             end,
             enabled = true,
+            helpText = byteHelp,
+            helpTitle = label,
         })
     end
 end

@@ -121,7 +121,7 @@ by hand, and a save keeps whatever the section holds.
   copy or are newer than it, before it connects and before the start screen leaves. That holds
   every start for as long as the look takes, and is meant for someone editing the suite's files on
   the card.
-- **`mspexpbytes`** — how many bytes the developer page *MSP Experiments* edits. Absent means
+- **`mspexpbytes`** — how many bytes the developer page *MSP Experiments* shows. Absent means
   16, which is also the most it handles. Like `precompile` it is only read, and set by hand.
 
 ## Coming from an earlier release

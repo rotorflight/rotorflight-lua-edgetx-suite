@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`, `quickMenu`) are left out. What a condition
   does is not explained here.
 
-**149 entries, 126 of them open a page, 114 of those pages are documented.**
+**149 entries, 126 of them open a page, 115 of those pages are documented.**
 
 ## Diagrams
 
@@ -443,7 +443,7 @@ flowchart LR
   n0 --> n1
   n2["API Tester"]:::documented
   n0 --> n2
-  n3["MSP Experiments"]:::undocumented
+  n3["MSP Experiments"]:::documented
   n0 --> n3
   n4["Settings"]:::documented
   n0 --> n4
@@ -614,7 +614,7 @@ Section `system`.
 | Developer | `developer` | `developer_menu` | menu, 4 entries | &mdash; | `enabledWhen = "developerTools"`, `hideWhenDisabled = true` |
 | Developer &rsaquo; MSP Speed | `msp_speed` | `developer_msp_speed_page` | `developer/msp_speed` | [developer/msp_speed.md](../pages/developer/msp_speed.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Developer &rsaquo; API Tester | `api_tester` | `developer_api_tester_page` | `developer/api_tester` | [developer/api_tester.md](../pages/developer/api_tester.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
-| Developer &rsaquo; MSP Experiments | `msp_experiments` | `developer_msp_experiments_page` | `developer/msp_experiments` | **none** | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
+| Developer &rsaquo; MSP Experiments | `msp_experiments` | `developer_msp_experiments_page` | `developer/msp_experiments` | [developer/msp_experiments.md](../pages/developer/msp_experiments.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Developer &rsaquo; Settings | `developer_settings` | `developer_settings_page` | `developer/developer_settings` | [developer/developer_settings.md](../pages/developer/developer_settings.md) | &mdash; |
 
 ## Not an entry of any menu

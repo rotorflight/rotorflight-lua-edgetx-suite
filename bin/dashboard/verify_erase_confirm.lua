@@ -95,9 +95,8 @@ local STUBS = {
   ["tasks/msp/save_pipeline.lua"] = function()
     return { startBackground = function(save) QUEUE:add(save.steps[1]) return true end }
   end,
-  ["tasks/msp/api/dataflash_erase.lua"] = function()
-    return { writeCommand = 71, buildWritePayload = function() return {} end }
-  end,
+  -- The real module: a stand-in would answer with whatever command the check expects.
+  ["tasks/msp/api/dataflash_erase.lua"] = assert(loadfile("src/rfsuite/tasks/msp/api/dataflash_erase.lua")),
   ["tasks/msp/api/dataflash_summary.lua"] = function()
     return { command = 70, simulatorResponse = {}, parse = function() return nil end }
   end,
@@ -254,8 +253,8 @@ local function caseAgreePerforms(menu)
   if #adds ~= 2 then
     return "ERASE queued " .. #adds .. " message(s), expected 2 (the erase, then the summary read)"
   end
-  if adds[1].command ~= 71 then
-    return "the first queued command is " .. tostring(adds[1].command) .. ", expected 71 (dataflash erase)"
+  if adds[1].command ~= 72 then
+    return "the first queued command is " .. tostring(adds[1].command) .. ", expected 72 (dataflash erase)"
   end
   if adds[2].command ~= 70 then
     return "the second queued command is " .. tostring(adds[2].command) .. ", expected 70 (dataflash summary)"

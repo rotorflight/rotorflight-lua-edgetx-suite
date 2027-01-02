@@ -1,0 +1,1 @@
+- **Leaving a developer page no longer drops a save still on its way; a read dropped as a speed test ends is not counted; MSP Experiments offers no Save (`developer`)** (#618, #674)
