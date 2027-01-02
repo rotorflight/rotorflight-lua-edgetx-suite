@@ -221,9 +221,17 @@ do
   menu.openRootEntry("configuration", "setup")
   menu.openEntry("power")
   check(menu.openEntry("smartfuel", true) == false, "an older flight controller's version holds from outside too")
-  menu.goBack(); menu.goBack()
-  menu.openRootEntry("system", "settings")
-  check(menu.openEntry("shortcuts", true) == false, "an entry that is switched off stays closed from outside too")
+  -- The manifest has no entry that is switched off, so one is planted. Switched on, the same entry opens.
+  local planted = { id = "planted", title = "Planted", menuId = "settings_audio_page" }
+  local settings = manifest.menus.settings_admin.pages
+  settings[#settings + 1] = planted
+  for _, off in ipairs({ false, true }) do
+    if off then planted.enabled = false end
+    menu = registry(1)
+    menu.openRootEntry("system", "settings")
+    check(menu.openEntry("planted", true) == not off, off and "an entry that is switched off stays closed from outside too" or "switched on it opens (control)")
+  end
+  settings[#settings] = nil
   -- A menu that is locked only through its entries, stood beside while the model is armed.
   menu = registry(1)
   menu.openRootEntry("configuration", "setup")
