@@ -458,6 +458,9 @@ end
 -- What the tile reports, in the order a start goes through it: no link, link up with the handshake or
 -- the connect chain still running, and through -- with every answer, or without one. Ahead of them the compile pass after an install
 -- and the restart it asks for: the connection is held back then, so "no link" would be wrong.
+-- The connect runner has no task to count until the first link is stable and the armed state is known (0.6 s at the least), and
+-- until the disarm where the model is armed by then: still loading. Where its list cannot be loaded it has none for good:
+-- "Connected", and the runner logs why.
 local function readStatus(self)
   local status = { link = false, craftName = nil }
 
@@ -508,7 +511,7 @@ local function readStatus(self)
   elseif status.refusedVersion then
     local fmt = (t and t("widgets.service.api_unsupported")) or "MSP API %s not supported"
     status.text = string.format(fmt, status.refusedVersion)
-  elseif failed > 0 and phase == "ready" or phase ~= "ready" and (mspErrorKind == "no_reply" or (mspErr and mspErr ~= "")) then
+  elseif (failed > 0 and phase == "ready") or (phase ~= "ready" and (mspErrorKind == "no_reply" or (mspErr and mspErr ~= ""))) then
     -- A task that was given up counts as done: the chain is through, and what it asked for is missing.
     status.text = (t and t("widgets.service.no_msp_reply")) or "No MSP reply"
   elseif phase ~= "ready" then

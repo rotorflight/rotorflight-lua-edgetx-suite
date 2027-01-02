@@ -207,7 +207,7 @@ function M.new(category)
       env = currentEnv,
       task = nextTask,
       progress = setmetatable({}, {
-        __index = { done = done, total = total, failed = failed, pending = pending },
+        __index = { done = done, total = total, failed = failed, pending = pending, listed = tasksLoaded },
         __newindex = readOnly,
       }),
     }
@@ -379,6 +379,9 @@ function M.new(category)
   -- true because its request was not answered.
   --
   -- `pending` is the same task getPendingTaskName() returns.
+  --
+  -- `listed` is true once the manifest was read, or could not be loaded. A `total` of 0 before that is a chain that has not
+  -- started, behind it one with nothing to do.
   --
   -- The table is the one the last walk built, and the same table is returned until a task's
   -- state, the queue or the asking context changes. It is read-only: a write raises.
