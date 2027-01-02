@@ -312,7 +312,12 @@ before as *The flight controller has not come back yet*.
 
 A model armed while the tool closes gets nothing more of what was still waiting: the rest of a save, its EEPROM write and
 the restart of the flight controller are dropped, as they are when a model is armed with the tool open. The suite learns of
-the arming from the flight controller's telemetry, so what goes out before that has arrived still reaches the model.
+the arming from the flight controller's telemetry, so what goes out before that has arrived still reaches the model. The
+pages whose values belong to one PID or rate profile ask the flight controller for its active profile ahead of each
+of their records, and the same answer says whether it is armed: then that record and every later one are not sent, nor the
+EEPROM write. Ahead of the first record the notice says that the model is armed. Behind one that has gone out it says that
+some of the new values may already be in use, and offers the restart while the model reads as disarmed. Armed only behind
+the last record, the EEPROM write still goes out; the flight controller refuses it and stores the values at the disarm.
 
 Once the model reads as disarmed again, the dashboard says so in a line at the lower edge of the widget:
 
