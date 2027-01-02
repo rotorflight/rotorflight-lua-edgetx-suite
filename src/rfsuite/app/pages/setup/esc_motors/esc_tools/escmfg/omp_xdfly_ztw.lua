@@ -300,8 +300,11 @@ function M.build(ctx)
     end
 
     if isFieldActive(17) then
-      rowH = Controls.appendNumberField(children, x, cursorY, w, pageText(i18n, "esc_motor_poles", "Motor Poles"), {
-        min = 1, max = 55, step = 1,
+      rowH = Controls.appendNumberField(children, x, cursorY, w, pageText(i18n, "esc_motor_pole_pairs", "Motor Pole Pairs"), {
+        -- XDFly's manual has Pole Pairs, 1 to 30. An ESC that holds more, as earlier releases offered up to 55, shows it and
+        -- keeps it until the value is changed.
+        min = 1, max = math.max(30, ui.parsedCache.motor_poles), step = 1,
+        helpText = pageText(i18n, "help_esc_motor_pole_pairs", "Half the number of poles: a motor with 10 poles has 5 pole pairs."),
         get = function() return ui.config.motor_poles end,
         set = function(val)
           ui.config.motor_poles = val
