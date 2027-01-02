@@ -24,7 +24,7 @@ Read-only while the model is armed.
 | Disarm grace period | How many seconds logging continues after disarming, for Normal and Armed modes with a device set. |
 | Initial erase | How much onboard flash space to erase initially, in KiB. |
 | Rolling erase | Whether onboard flash uses rolling erase. |
-| Debug Mode | Selects one of the debug modes available on the controller. |
+| Debug Mode | Which extra data is logged, by the flight controller's own name for it. The list offers the modes the controller reports; one that the suite has no name for yet reads *Custom* and its number. A stored number beyond them reads *Unknown* and the number, and Save leaves it as it is. |
 | Debug Selection | Selects the debug axis or value used by the selected debug mode. |
 
 The grace period and flash erase fields are enabled on supported firmware. Flash erase applies to onboard flash only.
