@@ -1281,7 +1281,7 @@ end
 -- The derived fields are computed here rather than per line: a duration that cannot be read
 -- off the timestamps falls back to the sample count at the logger's nominal 10 Hz, and the
 -- consumption falls back to the average current over the duration when the log carries no
--- capacity column.
+-- capacity column. Where the page says that rows were left out, from two on, it stays unknown.
 function G.getSummary()
   if not G.hasSummary() then return nil end
   local st = statsShown()
@@ -1298,8 +1298,7 @@ function G.getSummary()
   local durationStr = string.format("%02d:%02d min", durationMin, durationRemSec)
 
   local cAvg = st.cSamples > 0 and (st.cSum / st.cSamples) or 0
-  local consumedMah = st.lastCapa
-    or ((st.cSum / (st.cSamples > 0 and st.cSamples or 1)) * (durationSec / 3600) * 1000)
+  local consumedMah = st.lastCapa or st.leftOut < 2 and cAvg * (durationSec / 3600) * 1000 or nil
 
   local out = {
     sampleCount = st.totalSamples,

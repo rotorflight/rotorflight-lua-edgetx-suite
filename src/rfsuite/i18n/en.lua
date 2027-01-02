@@ -4449,7 +4449,7 @@ return {
         page_next = "Next",
         list_range = "%d-%d of %d",
         help_p1 = "Lists EdgeTX telemetry logs on the SD card in /LOGS/, /LOGS/rfsuite/ and /LOGS/rfsuite/telemetry/, newest first, 25 at a time (Previous/Next).",
-        help_p2 = "View: Opens the log summary with Flight Time, Voltage, Current, Headspeed and ESC Temp; missing columns give --.",
+        help_p2 = "View: Opens the log summary with Flight Time, Voltage, Current, Headspeed and ESC Temp; what the log does not give reads --.",
         help_p3 = "Graph: Plots the log over time; in the list it skips the summary and opens the plot sooner.",
         help_p4 = "Curve: Choose up to four columns, or one of the offered sets (Power, Battery, Link, Governor), then press Show.",
         help_p5 = "Full: The whole flight; - and + zoom, the double arrows page, the single arrows step the cursor, Sensors: back to the curves.",

@@ -1419,6 +1419,27 @@ do
   G.close()
 end
 
+-- No capacity in the log: the consumption is worked out from the current, and not at all where rows were
+-- left out. One such row is usually the last one, cut short, and no news: the estimate stands. A capacity
+-- reading is the log's own and stands beside rows left out.
+do
+  local CAPA = "Date,Time,1RSS(dB),Vbat(V),Curr(A),Capa(mAh),Thr(%),ARM,LSW,TxBat(V)"
+  for _, case in ipairs({
+    { "no row left out (control)", 0, DAY_HEADER, 136 }, { "one row left out", 1, DAY_HEADER, 136 },
+    { "two rows left out", 2, DAY_HEADER, nil }, { "two rows left out, a capacity in the log", 2, CAPA, 1800 },
+  }) do
+    files[DAY] = dayFile(function(o)
+      dayFlight(o, 36000, 50, 44)
+      for i = #o - case[2] + 1, #o do o[i] = string.sub(o[i], 1, 30) end
+    end, case[3])
+    local G = summarised(DAY)
+    local s = G.getSummary()
+    check(s.leftOut == case[2] and s.cAvg == 10 and (s.mah and math.floor(s.mah)) == case[4],
+      "consumption, " .. case[1], tostring(s.leftOut) .. " " .. tostring(s.mah))
+    G.close()
+  end
+end
+
 -- Sensors found while the log runs and put behind the others, as EdgeTX does it: a model of eight
 -- sensors, then eleven, with the sticks and the rest behind them. The sensors of the header stay in
 -- their places and are read to the end; a stick has moved and is left out. A text, a date and a GPS

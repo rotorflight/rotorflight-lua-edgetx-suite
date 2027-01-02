@@ -73,7 +73,7 @@ to the summary of the flight the graph showed last.
 | --- | --- |
 | Flight Time | The time from the first to the last row of the flight, and the number of rows. |
 | Voltage | The battery voltage at the start, the lowest with the sag from the start, and at the end. |
-| Current | The peak and average current, and the consumption: the last capacity reading, or the average current over the flight time where the log has no capacity reading. With rows left out (see below), that average is the one of the rows that were read. |
+| Current | The peak and average current, and the consumption: the last capacity reading, or the average current over the flight time where the log has no capacity reading. Where the page says that rows were left out (see below) and the log has no capacity reading, the consumption is `--`. |
 | Headspeed | The highest headspeed, and the lowest above 1000 rpm, both only while the motor is driving the head (armed, and throttle at 25 % or more or current at 1.5 A or more). |
 | ESC Temp | The highest and the starting ESC temperature, and the highest throttle. |
 
