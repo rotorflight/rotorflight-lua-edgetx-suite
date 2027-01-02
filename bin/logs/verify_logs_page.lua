@@ -1850,6 +1850,7 @@ end
 -- plot, and the line that says rows were left out. Control: a file of one flight has neither.
 do
   local realControls = modules["ui/controls.lua"]
+  _G.rfsuite.clearModule("ui/controls.lua") -- the module loader keeps what it has given out
   modules["ui/controls.lua"] = { appendComboSelect = function(children, _, _, _, label, options, value, onSelect)
     children[#children + 1] = { type = "choice", label = label, options = options, value = value, set = onSelect }
     return 45
@@ -1946,6 +1947,7 @@ do
   check(has(ctx, "parse_failed") and choice(ctx, "graph_flight") ~= nil, "a flight without figures: the others can still be chosen")
   page.onClose()
   modules["ui/controls.lua"] = realControls
+  _G.rfsuite.clearModule("ui/controls.lua")
 end
 
 -- #469: a file named by its date alone is dated from its first row, also behind a header as long
