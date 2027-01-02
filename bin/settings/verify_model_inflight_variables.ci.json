@@ -1,0 +1,7 @@
+{
+  "id": "model-inflight-variables",
+  "name": "Model page and the variables of in-flight tuning",
+  "commands": [
+    "lua5.3 bin/settings/verify_model_inflight_variables.lua"
+  ]
+}

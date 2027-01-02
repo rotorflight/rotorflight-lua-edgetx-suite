@@ -1,1 +1,0 @@
-- **Autorotation timeout, fallback drop and the four governor switches can now be set on the radio (`flight_tuning/governor`)** (#1461)

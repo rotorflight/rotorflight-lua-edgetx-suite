@@ -7,7 +7,7 @@ local M = {}
 -- In order: 2.4.0-RC1, 2.4.0-RC2, 2.4.0, 2.4.0.1-RC1, 2.4.0.1.
 M.MAJOR = 0
 M.MINOR = 4
-M.PATCH = 1
+M.PATCH = 2
 M.SUITE_PATCH = 0
 M.RC = 0
 

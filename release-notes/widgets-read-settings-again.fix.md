@@ -1,0 +1,1 @@
+- **When the SD card does not give the radio's settings for a moment, the widgets read them again by themselves and do not stay on the defaults (`widgets`)** (#1095)

@@ -1,0 +1,1 @@
+- **XDFly, OMP and ZTW: the motor is set in pole pairs, 1 to 30, no longer in poles (`setup/esc_motors/esc_tools`)** (#366)

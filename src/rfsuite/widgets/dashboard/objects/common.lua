@@ -62,26 +62,8 @@ local function getLocaleModule()
     return localeModule
   end
 
-  if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-    local mod = _G.rfsuite.require("lib/system_locale.lua")
-    if mod and type(mod) == "table" then
-      localeModule = mod
-      return localeModule
-    end
-  end
-
-  local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/system_locale.lua", mode)
-  if chunk then
-    local ok, mod = pcall(chunk)
-    if ok and type(mod) == "table" then
-      localeModule = mod
-      if type(_G) == "table" then
-        _G.__rfsuite_system_locale_module = mod
-      end
-    end
-  end
-
+  local mod = _G.rfsuite.require("lib/system_locale.lua")
+  if type(mod) == "table" then localeModule = mod end
   return localeModule
 end
 
@@ -126,22 +108,8 @@ local function getI18nContext()
   end
 
   if not i18nModule then
-    if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-      local mod = _G.rfsuite.require("i18n/init.lua")
-      if mod and type(mod) == "table" and type(mod.new) == "function" then
-        i18nModule = mod
-      end
-    end
-    if not i18nModule then
-      local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-      local chunk = loadScript(_G.rfsuite.paths.core .. "/i18n/init.lua", mode)
-      if chunk then
-        local ok, mod = pcall(chunk)
-        if ok and type(mod) == "table" and type(mod.new) == "function" then
-          i18nModule = mod
-        end
-      end
-    end
+    local mod = _G.rfsuite.require("i18n/init.lua")
+    if type(mod) == "table" and type(mod.new) == "function" then i18nModule = mod end
   end
 
   if i18nModule and type(i18nModule.new) == "function" then
@@ -229,21 +197,11 @@ function Utils.toNumber(value, fallback)
   return fallback
 end
 
--- A core module, through the loader if there is one and off the card if there is not. Lifted
--- out of mapTelemetrySource unchanged, because the link sources below need the sensor module
--- on a pass that never reaches the sensor fall-through at the end of it.
+-- A core module, or nil. Lifted out of mapTelemetrySource, because the link sources below need the
+-- sensor module on a pass that never reaches the sensor fall-through at the end of it.
 local function loadCoreModule(path)
-  if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-    local mod = _G.rfsuite.require(path)
-    if mod and type(mod) == "table" then return mod end
-  end
-  local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-  local chunk = loadScript(_G.rfsuite.paths.core .. "/" .. path, mode)
-  if chunk then
-    local ok, mod = pcall(chunk)
-    if ok and type(mod) == "table" then return mod end
-  end
-  return nil
+  local mod = _G.rfsuite.require(path)
+  return type(mod) == "table" and mod or nil
 end
 
 local function getGovernorModule()
@@ -399,18 +357,7 @@ local function resolveEscStatus(state, sensors)
   if type(sensors) ~= "table" or type(sensors.getValue) ~= "function" then return nil end
 
   if escStatusModule == nil and not escStatusModuleMissing then
-    if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-      local mod = _G.rfsuite.require("lib/esc_status.lua")
-      if type(mod) == "table" then escStatusModule = mod end
-    end
-    if escStatusModule == nil then
-      local mode = (_G.rfsuite and _G.rfsuite.loadMode) or "bt"
-      local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/esc_status.lua", mode)
-      if chunk then
-        local ok, mod = pcall(chunk)
-        if ok and type(mod) == "table" then escStatusModule = mod end
-      end
-    end
+    escStatusModule = loadCoreModule("lib/esc_status.lua")
     if escStatusModule == nil then escStatusModuleMissing = true end
   end
   if escStatusModule == nil or type(escStatusModule.decode) ~= "function" then return nil end
@@ -501,6 +448,59 @@ function Utils.batteryLevel(state)
   return nil
 end
 
+-- Readings the state holds as they are, by the field: no file and no sensor is asked for them.
+local STATE_FIELDS = {
+  pid_profile = "profile", rate_profile = "rateProfile", battery_profile = "batteryProfile", link = "lq",
+  voltage = "voltage", bec_voltage = "bec_voltage", rpm = "rpm", esc_temp = "escTemp", mcu_temp = "mcuTemp",
+  throttle_percent = "throttlePercent", current = "current", watts = "watts", altitude = "altitude",
+  smartconsumption = "consumedMah",
+  -- Derived rather than measured: the current as a percentage of the speed controller's own
+  -- current limit. Nil where no limit is on file for the model, which a box draws as `--`.
+  esc_load = "escLoad",
+}
+
+-- Readings worked out from the state, and the link's own three, which come from the CRSF link-statistics frame.
+local WORKED_OUT = {
+  fuel = Utils.batteryLevel,
+  smartfuel = Utils.batteryLevel,
+  governor = function(state) return getGovernorModule().reading(state) end,
+  -- The air rate the link runs at, as the name ExpressLRS gives it. Nil while the link is down,
+  -- while the transmitter module has not yet said which ExpressLRS generation it runs, where it
+  -- is not ExpressLRS 3.x or 4.x, and where the byte is one that generation leaves unused.
+  --
+  -- "packet rate" and not "link rate": `session.crsfTelemetryConfig.linkRate` is already the
+  -- flight controller's telemetry link rate in hertz, off MSP telemetry_config, and
+  -- app/pages/tools/diagnostics/elrs_link reads the air rate under the name `packetRate`. This
+  -- is the same quantity as that one, off the link-statistics frame rather than off the module's
+  -- parameter list, so it takes the same word.
+  link_packet_rate = function(state)
+    local row = packetRateRow(state)
+    return row and row.rate
+  end,
+  -- The receiver sensitivity that rate is specified down to, in dBm and negative. Nil wherever
+  -- the rate is, and also for a rate whose figure is not a function of the byte -- configured by
+  -- no radio target, or on 3.x given a different figure per band -- so a box can draw a rate
+  -- whose floor is unknown.
+  link_floor = function(state)
+    local row = packetRateRow(state)
+    return row and row.floor
+  end,
+  link_diversity = linkDiversity,
+  -- `state.mainPowerLost` as a flag a box can draw and colour: 1 while the main pack is gone
+  -- and the flight controller still answers, 0 otherwise. A number rather than the boolean,
+  -- because threshold limits and the gauge take numbers and strings only. Never nil: the field
+  -- is false before the first read, so no telemetry reads as 0, not as lost.
+  main_power_lost = function(state) return (state and state.mainPowerLost) and 1 or 0 end,
+}
+
+-- By source, the field of the verdict below that it is.
+Utils.ESC_FIELDS = ESC_FIELDS
+
+--- What the speed controller says, from its two sensors; nil without them. One answer serves every source in ESC_FIELDS.
+function Utils.escVerdict(state)
+  return resolveEscStatus(state, getSensorsModule())
+end
+
 function Utils.mapTelemetrySource(source, state)
   if type(source) ~= "string" then return nil end
 
@@ -520,72 +520,18 @@ function Utils.mapTelemetrySource(source, state)
     return "--"
   end
 
-  -- Fast-path hot dashboard values from runtime state to avoid file/telemetry
-  -- lookups in every refresh.
-  if source == "pid_profile" then return state and state.profile end
-  if source == "rate_profile" then return state and state.rateProfile end
-  if source == "battery_profile" then return state and state.batteryProfile end
-  if source == "link" then return state and state.lq end
-  if source == "voltage" then return state and state.voltage end
-  if source == "bec_voltage" then return state and state.bec_voltage end
-  if source == "rpm" then return state and state.rpm end
-  if source == "fuel" then return Utils.batteryLevel(state) end
-  if source == "governor" then return getGovernorModule().reading(state) end
-  if source == "esc_temp" then return state and state.escTemp end
-  if source == "mcu_temp" then return state and state.mcuTemp end
-  if source == "throttle_percent" then return state and state.throttlePercent end
-  if source == "current" then return state and state.current end
-  if source == "watts" then return state and state.watts end
-  if source == "altitude" then return state and state.altitude end
-  if source == "smartfuel" then return Utils.batteryLevel(state) end
-  if source == "smartconsumption" then return state and state.consumedMah end
-  -- Derived rather than measured: the current as a percentage of the speed controller's own
-  -- current limit. Nil where no limit is on file for the model, which a box draws as `--`.
-  if source == "esc_load" then return state and state.escLoad end
-
-  -- The link's own three, derived from the CRSF link-statistics frame rather than read as a
-  -- value. They sit at the end of this chain on purpose: the comparisons are paid by the
-  -- sources that fall through to a sensor, and by none of the ones above.
-  --
-  -- The air rate the link runs at, as the name ExpressLRS gives it. Nil while the link is down,
-  -- while the transmitter module has not yet said which ExpressLRS generation it runs, where it
-  -- is not ExpressLRS 3.x or 4.x, and where the byte is one that generation leaves unused.
-  --
-  -- "packet rate" and not "link rate": `session.crsfTelemetryConfig.linkRate` is already the
-  -- flight controller's telemetry link rate in hertz, off MSP telemetry_config, and
-  -- app/pages/tools/diagnostics/elrs_link reads the air rate under the name `packetRate`. This
-  -- is the same quantity as that one, off the link-statistics frame rather than off the module's
-  -- parameter list, so it takes the same word.
-  if source == "link_packet_rate" then
-    local row = packetRateRow(state)
-    return row and row.rate
-  end
-  -- The receiver sensitivity that rate is specified down to, in dBm and negative. Nil wherever
-  -- the rate is, and also for a rate whose figure is not a function of the byte -- configured by
-  -- no radio target, or on 3.x given a different figure per band -- so a box can draw a rate
-  -- whose floor is unknown.
-  if source == "link_floor" then
-    local row = packetRateRow(state)
-    return row and row.floor
-  end
-  if source == "link_diversity" then return linkDiversity(state) end
-  -- `state.mainPowerLost` as a flag a box can draw and colour: 1 while the main pack is gone
-  -- and the flight controller still answers, 0 otherwise. A number rather than the boolean,
-  -- because threshold limits and the gauge take numbers and strings only. Never nil: the field
-  -- is false before the first read, so no telemetry reads as 0, not as lost.
-  if source == "main_power_lost" then return (state and state.mainPowerLost) and 1 or 0 end
-
-  local sensors = getSensorsModule()
-
-  -- Derived, and from two sensors rather than one, so it is resolved here where the sensors
-  -- module is already in hand rather than in the fast-path block above. A theme that names none
-  -- of them reaches none of this and reads neither sensor.
+  -- One look-up each, and not a chain of comparisons: a reading that is one of the radio's sensors passes them all.
+  local field = STATE_FIELDS[source]
+  if field then return state and state[field] end
+  local work = WORKED_OUT[source]
+  if work then return work(state) end
   local escField = ESC_FIELDS[source]
   if escField then
-    local verdict = resolveEscStatus(state, sensors)
+    local verdict = Utils.escVerdict(state)
     return verdict and verdict[escField]
   end
 
+  local sensors = getSensorsModule()
   if sensors and type(sensors.getValue) == "function" then
     local value = sensors.getValue(source)
     if type(value) == "number" then return value end
@@ -937,6 +883,14 @@ function Utils.staticTextColor(box, state, fallback)
   return Utils.resolveTextColor(box, state, fallback)
 end
 
+-- Font functions that go by the size of the zone and by nothing else, by the function itself: a theme of the suite's enters its
+-- own there. Any other font given as a function is asked in every frame, as docs/developer/dashboard-themes.md says.
+_G.rfsuite.zoneFonts = _G.rfsuite.zoneFonts or setmetatable({}, { __mode = "k" })
+
+local function fontMoves(font)
+  return type(font) == "function" and not _G.rfsuite.zoneFonts[font]
+end
+
 --- The font, resolved once, or nil if either the font or its low-resolution variant is dynamic.
 --
 -- resolveFont reads the zone size as well, through isLowResolution(state), and that is not a
@@ -947,7 +901,7 @@ end
 function Utils.staticFont(box, state, defaultFont, fontProp, lowResFontProp)
   local mainKey = fontProp or "font"
   local lowKey = lowResFontProp or "font_lowres"
-  if type(box) == "table" and (type(box[mainKey]) == "function" or type(box[lowKey]) == "function") then
+  if type(box) == "table" and (fontMoves(box[mainKey]) or fontMoves(box[lowKey])) then
     return nil
   end
   return Utils.resolveFont(box, state, defaultFont, fontProp, lowResFontProp)

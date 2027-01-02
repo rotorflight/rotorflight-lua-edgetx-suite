@@ -1,0 +1,5 @@
+{
+  "id": "reading-sources",
+  "name": "What the dashboard answers for each reading a theme can name, and one verdict of the speed controller a snapshot",
+  "commands": ["lua5.3 bin/dashboard/verify_reading_sources.lua"]
+}

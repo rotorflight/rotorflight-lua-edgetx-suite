@@ -518,11 +518,42 @@ for _, case in ipairs({ "builds", "closes the first-start tile" }) do
   end
 end
 
+-- A touch in the pause behind a stopped pass, in which the widget's entry point gives the dashboard no pass. The control is the
+-- same pause without a touch.
+for _, touch in ipairs({ false, { x = 400, y = 200 } }) do
+  closedTool()
+  untilSteps(60)
+  assert(steps > 0 and Host.garbagePending(), "no return under way")
+  local entry = assert(loadfile(ROOT .. "/src/widgets/rfsuite/main.lua"))()
+  local refresh, passes = widget.refresh, 0
+  widget.refresh = function() passes = passes + 1 end
+  local before = steps
+  widget._cpuBackoffUntil = getTime() / 100 + 0.2
+  Stubs.tick()
+  local at = getTime()
+  entry.refresh(widget, 0, touch or nil)
+  widget.refresh = refresh
+  check(passes == 0 and steps == before, "in the pause behind a stopped pass: no pass and no step", passes .. ", " .. (steps - before))
+  while getTime() - at < 90 do
+    Stubs.tick()
+    readBefore = widget._lastTelemetryReadAt
+    entry.refresh(widget, 0, nil)
+  end
+  if touch then
+    check(steps == before and Host.garbagePending(), "touched in that pause: no step for a second", steps - before)
+    check(passesUntilGone(200) ~= nil, "touched in that pause: and then it goes on")
+  else
+    check(steps > before, "control: behind that pause without a touch the steps go on", steps - before)
+  end
+  Stubs.releaseCard()
+end
+
 -- The model arms and is disarmed again between two shares, each time told by something else: the sensor off screen; the
--- sensor in a pass that is stopped behind the reading; two frames the decoder takes in within one pass, of the arming flags,
+-- sensor in a pass that is stopped behind the reading, once behind the MSP runtime and once inside it, ahead of its count; two frames the decoder takes in within one pass, of the arming flags,
 -- and of the status word beside flags that say disarmed; one frame off screen with which the link goes, until the decoder has
 -- forgotten it. Something holds the tool, so it still waits.
-for _, case in ipairs({ "nothing", "off screen", "in a stopped pass", "two frames in one pass", "two status words in one pass",
+for _, case in ipairs({ "nothing", "off screen", "in a stopped pass", "in a stopped tick",
+  "two frames in one pass", "two status words in one pass",
   "with the link gone" }) do
   local held = {}
   closedTool(function() _G.rfsuite.modules[_G.rfsuite.paths.core .. "/app/verify_held.lua"] = held end)
@@ -558,6 +589,32 @@ for _, case in ipairs({ "nothing", "off screen", "in a stopped pass", "two frame
     Msp.tick = function()
       tick()
       if Msp.getState().lastArmed == true then seen = true error("CPU limit") end
+    end
+    for _ = 1, 20 do
+      Stubs.tick()
+      if not pcall(widget.refresh, widget, 0, nil) then break end
+    end
+    Stubs.sensors["ARM"] = 0
+  elseif case == "in a stopped tick" then
+    local Armed = _G.rfsuite.require("lib/armed.lua")
+    local isArmed, counted = Armed.isArmed, Msp.getState().armings
+    Stubs.sensors["ARM"] = 1
+    Msp.tick = function()
+      Armed.isArmed = function()
+        local answer = isArmed()
+        if answer then debug.sethook(function() debug.sethook() error("CPU limit") end, "", 15) end
+        return answer
+      end
+      local ok, err = pcall(tick)
+      debug.sethook()
+      Armed.isArmed = isArmed
+      if not ok then
+        -- Stopped by this case, behind the answer and ahead of the runtime's own count.
+        seen = string.find(tostring(err), "CPU limit", 1, true) ~= nil and Msp.getState().armings == counted
+        -- A share in this very pass counts.
+        before = before or steps
+        error(err, 0)
+      end
     end
     for _ = 1, 20 do
       Stubs.tick()

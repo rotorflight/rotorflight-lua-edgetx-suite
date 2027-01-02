@@ -290,7 +290,18 @@ local function scenarioBytes(sid, width)
   return bytes
 end
 
+-- The two packed status words, in step with what the scenario says of the craft (rotorflight-firmware
+-- src/main/telemetry/status.h; read by lib/sensors.lua, DERIVED). Sent empty they would say "governor off, profile 0" on
+-- every frame, and the suite reads the words ahead of the single sensors. Set where a frame is built, so the radio's rows
+-- move with the scenario and no measured call pays for it.
+local function setStatusWords()
+  local s = Stubs.sensors
+  s["STAT"] = (s["ARM"] or 0) & 1 | (s["Gov"] or 0) << 25
+  s["SCFG"] = (s["PID#"] or 0) | (s["RTE#"] or 0) << 3 | (s["BatP"] or 0) << 6
+end
+
 local function buildTelemetryFrame(frameId, sensorIds)
+  setStatusWords()
   if cycleFor ~= sensorIds then
     cycle, cycleFor = packTelemetryFrames(sensorIds), sensorIds
   end

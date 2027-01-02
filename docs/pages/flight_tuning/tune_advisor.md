@@ -184,7 +184,8 @@ not saved to the card. Check the card before the next flight; the next disarm tr
 **The profiles the flights were flown on.** The advice uses the cyclic polarity, cyclic ring and I-term relax type
 saved with the newest flight on the active profiles. If the active profiles change while the page is open (a switch
 on the transmitter, seen through the *PID#* and *RTE#* sensors), the page reads the flights of the new profiles
-again by itself, as *Reload* does, and *Save* stays off until they are read. A save already running asks the
+again by itself, as *Reload* does, and *Save* stays off until they are read. This also holds for a switch while
+flights are being read. A save already running asks the
 flight controller for the active profiles before each of its writes and stops there (see *Applying the changes*).
 
 ## The rules
@@ -264,7 +265,10 @@ it once, fly, and check both again.
    read. The flight controller writes a setting into whichever profile is active when it arrives, so right before
    each write the page asks the flight controller again which PID and rate profile are active, and reads the
    *PID#* and *RTE#* sensors. If either no longer names the profiles of the advice, the save stops there: that
-   write and every later one are not sent, and nothing is saved. A write whose answer is lost is sent only once.
+   write and every later one are not sent, and nothing is saved. The same answer says whether the heli is armed,
+   which the radio's arming sensor can report later: armed, that write and every later one are not sent either. Before the
+   first write the page then says "Disarm first. Nothing was saved."; behind one that has gone out the notice **Not saved**
+   stands, see below. A write whose answer is lost is sent only once.
    For PID tuning and RC tuning the suite checks the profiles again and reads the whole written record before
    committing. Matching values can confirm a lost write reply. A failed verification leaves the changes unsaved
    and offers a restart to return to the stored values. PID Controller writes still require their own reply.

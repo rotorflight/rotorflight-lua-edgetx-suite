@@ -130,7 +130,11 @@ service widget and a tool hosted by the dashboard all use the same event runtime
 5. **Arm and disarm edges.** These are detected while the link is held up and no kept flight is
    still being settled. The first armed reading only sets the baseline and fires nothing. A change
    of the armed state resets that edge's runner (`onarm` or `ondisarm`), which is then called on
-   every following wakeup until it reports no remaining work, not just once on the edge. A newer
+   every following wakeup until it reports no remaining work, not just once on the edge. The arming's
+   runner starts in the call that sees the edge. A disarm closes the flight record in that call and
+   starts its runner in the next one, because the dashboard's telemetry read and announcements can
+   be in the call of the disarm as well, and the tasks' code loaded beside them brought it to the
+   firmware's instruction limit. `Events.edgeChainActive()` names the edge from its own call on. A newer
    edge replaces an edge runner that has not finished.
 6. **Widget context only:** the flight record samples the flight in progress
    (`telemetry/flight_record.lua`): its clock runs while armed, and its statistics are sampled at
@@ -284,12 +288,13 @@ Widget only.
 
 ### `ondisarm`: on every disarm edge
 
-Widget only.
+Widget only. The list starts one call behind the disarm. The flight record is closed before it, by the
+event runtime itself in the call that sees the disarm (`Record.close()`), so the flight log reads a
+finished flight in `last`.
 
 | Task | What it does |
 | --- | --- |
-| `flight_record` | Closes the record and moves it to `last`, so every task behind it reads a finished flight. |
-| `flight_log` | When the flight log is on and the flight lasted at least the minimum duration (30 s by default), writes its line to the card and counts a use of the selected battery, once per battery per connection. It is near the front because a pack unplugged soon after the disarm drops `session.flightlog`. It is marked `ownPass`: the dashboard's telemetry read steps aside for the call in which it loads its modules and writes the card; the two together, with the reactive sweep after them, came to the instruction limit a widget call is stopped at. |
+| `flight_log` | When the flight log is on and the flight lasted at least the minimum duration (30 s by default), writes its line to the card and counts a use of the selected battery, once per battery per connection. It is first because a pack unplugged soon after the disarm drops `session.flightlog`. It is marked `ownPass`: the dashboard's telemetry read steps aside for the call in which it loads its modules and writes the card; the two together, with the reactive sweep after them, came to the instruction limit a widget call is stopped at. |
 | `flight_stats` | Reads the board's flight count and total flight time again. |
 | `dataflash_summary` | Reads the blackbox flash state again. |
 | `tune_history` | Marks the flight's Tune Advisor numbers as owed. It completes in the same call, so it never holds up the chain. |
@@ -374,7 +379,7 @@ the widget context only and skips the dashboard's `carry` passes.
 - **Mind the order.** A task that reads what another task fills in goes after it in the manifest.
 - **If it shares a read with another category**, put it in `common/<name>.lua` and give each
   category a manifest entry with that name. The runner falls back to `common/`, as
-  `flight_stats` and `flight_record` do. A wrapper in the category folder works as well, as
+  `flight_stats` does. A wrapper in the category folder works as well, as
   `onconnect/tasks/status.lua` shows.
 - **Keep each wakeup short.** It runs inside a widget call that the firmware stops at its
   instruction limit. Do one step per wakeup and return, rather than waiting in a loop.

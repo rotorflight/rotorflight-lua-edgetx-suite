@@ -1,0 +1,1 @@
+- **Blackbox: the Debug Mode names match the flight controller's numbers; choosing RPM_FILTER used to log the current sensor (`setup/controls/blackbox/configuration`)** (#1463)

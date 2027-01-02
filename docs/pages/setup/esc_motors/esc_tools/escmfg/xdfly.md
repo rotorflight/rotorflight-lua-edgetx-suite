@@ -64,11 +64,13 @@ of these settings it has, and one it does not report is not drawn.
 | Governor Mode | Which governor holds the headspeed: *ESC Gov*, *External Gov* or *Flybarless Gov*. |
 | Governor P Gain | Proportional gain of the ESC's governor, 1 to 10. |
 | Governor I Gain | Integral gain of the ESC's governor, 1 to 10. |
-| Motor Poles | Number of motor poles, 1 to 55. Used by the ESC to turn its electrical RPM into a headspeed. |
+| Motor Pole Pairs | Half the motor's number of poles, 1 to 30: a motor with 10 poles has 5 pole pairs. A greater number that is stored in the ESC already is shown and kept until it is changed. |
 
 ## Notes
 
-- *Governor P Gain*, *Governor I Gain* and *Motor Poles* are shown one above the word the
+- Earlier releases called this row *Motor Poles*, although the ESC counts pole pairs. Where the number of poles was
+  entered there, enter half of it now.
+- *Governor P Gain*, *Governor I Gain* and *Motor Pole Pairs* are shown one above the word the
   parameter block stores, which is how Rotorflight's other configuration tools present them.
   Earlier releases put the page's number straight on the wire instead: the page then read one
   below what those tools show for the same ESC, a save stored a word one above the number that

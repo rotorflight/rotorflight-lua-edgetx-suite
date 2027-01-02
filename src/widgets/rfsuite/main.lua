@@ -282,6 +282,9 @@ local function refresh(widget, event, touchState)
     local backoffUntil = tonumber(widget._cpuBackoffUntil) or 0
     if backoffUntil > 0 and now < backoffUntil then
       letGoWhileBackedOff(widget)
+      -- The dashboard gets no pass here, and a touch still holds off its steps for a closed tool: noted, no step is taken.
+      local note = touchState ~= nil and _G.rfsuite and _G.rfsuite.returnTool
+      if type(note) == "function" then pcall(note, widget, touchState, true) end
       return
     end
 

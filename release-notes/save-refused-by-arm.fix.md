@@ -1,0 +1,1 @@
+- **Arming in the middle of a save: the dashboard says so after disarming also where the flight controller refused the save before the radio knew it was armed (`widgets/dashboard`)**

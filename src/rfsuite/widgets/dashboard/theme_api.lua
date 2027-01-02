@@ -41,6 +41,8 @@ end
 --- The updater leaves `installed.json` in such a folder. It writes it first and init.lua last, and takes init.lua away first,
 --- so with both there the theme is whole. A folder without it is a pilot's own copy, a theme of its own beside the shipped one.
 ---
+--- A choice can still say "user/urban" when nothing of that name is left in the user folder: it stands for the shipped one then.
+---
 --- The card is asked once for each name; what it said is kept for every copy of this module in the Lua state.
 function M.files(path)
   local known = _G.rfsuite.themeFiles
@@ -52,14 +54,16 @@ function M.files(path)
   if name then
     local user, system = "user/" .. name, "system/" .. name
     local folder = USER_THEMES .. name .. "/"
-    local stands = there(folder .. "installed.json") and there(folder .. "init.lua") and there(SYSTEM_THEMES .. name .. "/init.lua")
-    known[user], known[system] = user, stands and user or system
+    -- The shipped one first: a card that cannot be read yet is not taken for an empty user folder.
+    local shipped, own = there(SYSTEM_THEMES .. name .. "/init.lua"), there(folder .. "init.lua")
+    local stands = shipped and own and there(folder .. "installed.json")
+    known[user], known[system] = shipped and not own and system or user, stands and user or system
   end
   return known[path] or path
 end
 
 --- The path the settings of the theme `path` are kept under: "system/urban" for "user/urban" where the installed one stands in
---- the shipped one's place, or has given it back. So what the pilot has chosen and set for the theme goes with it, and stands
+--- the shipped one's place, has given it back or is gone. So what the pilot has chosen and set for the theme goes with it, and stands
 --- where it was when the installed one is taken away.
 function M.canonical(path)
   local name = string.match(path, "^user/(.+)$")

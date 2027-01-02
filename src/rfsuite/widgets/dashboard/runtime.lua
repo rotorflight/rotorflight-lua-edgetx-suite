@@ -769,7 +769,7 @@ tickMspRuntime = function(self, carry)
   MspRuntime.tick()
 
   -- A disarm that tick has just read is held here for performBackgroundWork, ahead of the event runner:
-  -- that one decodes the telemetry and starts the disarm's tasks in this same pass, and the link can go
+  -- that one decodes the telemetry and closes the flight in this same pass, and the link can go
   -- while it does. EdgeTX then calls every sensor old, and the disarm just read could not be proved.
   if self.state.armed == true and type(MspRuntime.getState) == "function"
       and MspRuntime.getState().lastArmed == false then
@@ -2562,7 +2562,9 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   -- A change already found and waiting for its reload is not looked for again: the reload stats
   -- the files once when it runs (below) and adopts that stamp, so a stat and a log line every
   -- second of a deferral would only find the same difference again.
-  if not force and not self._reloadPending and (now - (self._lastPrefsStatAt or 0)) >= PREFS_STAT_INTERVAL then
+  -- Nor in the call that takes in the first theme's file, which was carried to it and has no room to spare: the next one looks.
+  if not force and not self._reloadPending and (now - (self._lastPrefsStatAt or 0)) >= PREFS_STAT_INTERVAL
+      and not (self._startLoad == true and self._themeReloadPending == true) then
     self._lastPrefsStatAt = now
     -- The per-model file's path lives on the session rather than on `self` -- the same
     -- shape this file already uses to reach `modelPreferences` twice further down.
@@ -2642,11 +2644,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
 
     -- Settings read where no file was found are read again once, when the card starts listing the
     -- radio's file (or the former one) with content; a file listed empty is the card's answer.
-    -- Settings marked as not read (lib/preferences.lua) are not read again on their own: that would be
-    -- a reload and a theme rebuild at every look for as long as the card does not give the file. They
-    -- are read again when the radio's file changes -- a save of the radio's settings in the tool; a save
-    -- of a model's settings alone usually reads only that model's file -- or when the widget starts again; until
-    -- then their save is refused.
+    -- After a read that failed (`_settingsUnread`) the file is tried again below.
     local held = self.preferences
     if not signalReload and PreferencesModule and type(held) == "table" then
       if held.absentAtLoad then
@@ -2678,7 +2676,14 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
     self._pendingSeqs = currentSeqs
   end
 
-  if not force and not signalReload and not self._reloadPending then
+  -- 30 s behind a read of the radio's settings that failed, the service widget's interval. Only behind a look that found
+  -- no change, so that what is adopted is what the card answered ahead of this read, and not in the call that takes in an arm.
+  local retry = self._settingsUnread and self._lastPrefsStatAt == now and not signalReload and now - self._settingsUnread >= 30
+  if retry and MspRuntime and MspRuntime.passNews then
+    local _, _, armed = MspRuntime.passNews()
+    retry = not armed
+  end
+  if not force and not signalReload and not self._reloadPending and not retry then
     return
   end
 
@@ -2724,6 +2729,20 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
       logGv("reloadPreferencesIfNeeded: deferred due to background pass (pending=%s)", tostring(self._reloadPending))
     end
     return
+  end
+
+  -- Read ahead of everything below: a reload at each try would drop the theme and build the screen again for as long as the
+  -- card does not give the file. Once it does, this goes on as the reload, with these settings and without the model's file.
+  local settingsRead = nil
+  if retry and not force and not self._reloadPending then
+    self._settingsUnread, self._reloadDeferral = now, nil
+    settingsRead = loadPreferences()
+    -- No file found is no answer here either: the card held one when the read failed.
+    if type(settingsRead) ~= "table" or settingsRead.loadError ~= nil or settingsRead.absentAtLoad then
+      logGv("reloadPreferencesIfNeeded: the radio's file tried again, not read")
+      return
+    end
+    halves = { global = true, model = false }
   end
 
   -- A change found on an earlier pass and deferred since: this pass did not stat, so which files
@@ -2807,7 +2826,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
 
   local loaded = false
 
-  local prefs = doGlobal and loadPreferences() or nil
+  local prefs = doGlobal and (settingsRead or loadPreferences()) or nil
   -- A radio file asked for and not read -- the load raised, or answered settings marked as not read
   -- (lib/preferences.lua): the settings in hand stay, read or marked themselves, rather than give way
   -- to such an answer; only a table without its sections takes the declared defaults it carries. The
@@ -2873,7 +2892,12 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   end
 
   -- Adopt both the stamp and sequences together when reloading succeeds so their baselines advance synchronously.
-  if unread then logGv("reloadPreferencesIfNeeded: the radio's file was not read, the settings in hand stay") end
+  if unread then
+    logGv("reloadPreferencesIfNeeded: the radio's file was not read, the settings in hand stay")
+    -- The file can hold newer ones, so those in hand are not saved over it until it has been read (lib/preferences.lua).
+    self.preferences.loadError = self.preferences.loadError or "older than the file"
+  end
+  if doGlobal then self._settingsUnread = unread and now or nil end
   if currentStamp then
     self._lastPrefsStamp = currentStamp
   else
@@ -3646,6 +3670,7 @@ function utils.themePath(which, path)
   return ThemeApi and ThemeApi[which](path) or path
 end
 
+-- Behind the table, or nil, the folder in its two parts; and whether the radio's instruction limit met the file.
 local function loadThemeInit(themePath)
   local source, folder = parseThemePath(themePath)
   local base = source == "user" and USER_THEME_BASE or SYSTEM_THEME_BASE
@@ -3664,9 +3689,16 @@ local function loadThemeInit(themePath)
         tostring(folder), tostring(initTable))
     end
     _G.rfsuite.notePartFailed()
-    return nil, base, folder
+    return nil, base, folder, not ok and isCpuLimitError(initTable)
   end
   return initTable, base, folder
+end
+
+-- The same for full screen, which reads it beside the load. Nil while one that was stopped is to be loaded again: that reads it later
+-- in this very call, and one without an end would meet no limit the second time. The module the load brings has the mode taken anew.
+function utils.fullscreenInit(self)
+  if self._themeInitStopped and (self._themeLoadTries or 3) < 3 then return nil end
+  return loadThemeInit(self.themePath)
 end
 
 -- The phases the widget computes, and for each one the phase it refines. A theme declares as
@@ -3762,13 +3794,13 @@ end
 -- reading init.lua off the card again: a phase that falls back to the module already on screen
 -- must not tear the scene down and build it again for no visible difference.
 --
--- `utils.themeStopped` says behind it that the radio's instruction limit met the phase module, which is then not a broken one:
--- reloadActiveTheme asks for it again on a later tick. Not here, since behind a stop the call runs on without a limit, and a
--- file of the pilot's may not end. Not for init.lua, which full screen reads as well: one without an end would run oftener there.
+-- `utils.themeStopped` says behind it that the radio's instruction limit met init.lua or the phase module, which is then not a
+-- broken one: reloadActiveTheme asks for the theme again on a later tick. Not here, since behind a stop the call runs on without
+-- a limit, and a file of the pilot's may not end.
 -- `again`: a stopped file is asked for once more, so an installed theme keeps the shipped one's place until then.
 local function loadThemeModuleForState(themePath, flightMode, again)
-  utils.themeStopped = nil
-  local initTable, base, folder = loadThemeInit(themePath)
+  local initTable, base, folder, stopped = loadThemeInit(themePath)
+  utils.themeStopped = stopped
   local stateKey = themeStateKey(initTable, flightMode)
 
   local stateScript = nil
@@ -3783,11 +3815,11 @@ local function loadThemeModuleForState(themePath, flightMode, again)
     scriptPath = base .. folder .. "/widget.lua"
   end
 
-  -- An installed theme in the place of a shipped one whose init.lua cannot be read or was stopped has no other file of it run:
-  -- it has nothing to say which, and a stop has spent the limit.
+  -- No other file is run of a theme whose init.lua was stopped, which has spent the limit, nor of an installed one in the place of
+  -- a shipped one whose init.lua cannot be read: it has nothing to say which.
   local inPlace = utils.themePath("canonical", themePath) ~= themePath
   local chunk, loadError = nil, "init.lua"
-  if initTable or not inPlace then chunk, loadError = loadScript(scriptPath, themeLoadMode(base)) end
+  if initTable or not (inPlace or stopped) then chunk, loadError = loadScript(scriptPath, themeLoadMode(base)) end
   if chunk then
     local ok, theme = (base == SYSTEM_THEME_BASE and runWhole or pcall)(utils.runThemeFile, chunk, base .. folder .. "/")
     if ok and type(theme) == "table" and (
@@ -3921,7 +3953,7 @@ local DETAIL_VIEWS = { detail_battery = "battery", detail_link = "link", detail_
 --- cannot be read: the radio's instruction limit may have met it, and what it says is then not known; whoever asks next tries again.
 local function detailShared(self, registry)
   if registry.details ~= nil then return registry.details end
-  local init, base, folder = loadThemeInit(self.themePath)
+  local init, base, folder = utils.fullscreenInit(self)
   if init == nil then return nil end
   local set, state = {}, self.state
   local function look()
@@ -4059,7 +4091,7 @@ takeFullscreenMode = function(self)
     self._viewOnDemand, self._viewPage = detailView, detailPage
   end
   holder[1] = self.theme
-  local initTable, base, folder = loadThemeInit(self.themePath)
+  local initTable, base, folder = utils.fullscreenInit(self)
   local themeMode = type(initTable) == "table" and initTable.fullscreen == "theme"
   self._viewBase = themeMode and "theme" or nil
   self._declaredKeys = type(initTable) == "table" and initTable.keys or nil
@@ -4513,25 +4545,16 @@ local function themeGlobalName(folder, file)
 end
 
 local function releaseUnusedThemes(self)
-  local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
-  local sessionPrefs = type(session) == "table" and session.modelPreferences or nil
-  local used = { [DEFAULT_THEME_FOLDER] = true }
-  for w in pairs(liveWidgetRegistry() or { [self] = true }) do
-    local dashboard = (w.preferences and w.preferences.dashboard) or EMPTY_DASHBOARD
-    local modelPrefs = w.modelPreferences or sessionPrefs
-    if w.themePath then used[themeFolderKey(w.themePath)] = true end
-    for i = 1, #THEME_SLOTS do
-      used[themeFolderKey(resolveThemePathForState(dashboard, modelPrefs, THEME_SLOTS[i], w.dashboardLib))] = true
-    end
-  end
-  -- The slots above moved the resolver's one-entry memo; put back the answer this widget's next
-  -- pass asks for.
-  resolveThemePathForState((self.preferences and self.preferences.dashboard) or EMPTY_DASHBOARD,
-    self.modelPreferences or sessionPrefs, self.flightMode, self.dashboardLib)
-
   local modules = type(_G) == "table" and _G.rfsuite and _G.rfsuite.modules or nil
   if type(modules) ~= "table" then return end
-  local count = 0
+  local widgets = liveWidgetRegistry() or { [self] = true }
+  local used = { [DEFAULT_THEME_FOLDER] = true }
+  for w in pairs(widgets) do
+    if w.themePath then used[themeFolderKey(w.themePath)] = true end
+  end
+  -- The modules of a theme that no widget shows, each with its folder. Mostly there are none, and what the widgets' other
+  -- phases would load is then not asked: at the start that would be in the call that loads the first theme.
+  local spare = nil
   for path in pairs(modules) do
     local base = nil
     if string.sub(path, 1, #SYSTEM_THEME_BASE) == SYSTEM_THEME_BASE then
@@ -4541,15 +4564,38 @@ local function releaseUnusedThemes(self)
     end
     local slash = base and string.find(path, "/", #base + 1, true)
     if slash and not used[string.sub(path, 1, slash)] then
+      spare = spare or {}
+      spare[path] = string.sub(path, 1, slash)
+    end
+  end
+  if spare == nil then return end
+
+  local session = _G.rfsuite.session
+  local sessionPrefs = type(session) == "table" and session.modelPreferences or nil
+  for w in pairs(widgets) do
+    local dashboard = (w.preferences and w.preferences.dashboard) or EMPTY_DASHBOARD
+    local modelPrefs = w.modelPreferences or sessionPrefs
+    for i = 1, #THEME_SLOTS do
+      used[themeFolderKey(resolveThemePathForState(dashboard, modelPrefs, THEME_SLOTS[i], w.dashboardLib))] = true
+    end
+  end
+  -- The slots above moved the resolver's one-entry memo; put back the answer this widget's next
+  -- pass asks for.
+  resolveThemePathForState((self.preferences and self.preferences.dashboard) or EMPTY_DASHBOARD,
+    self.modelPreferences or sessionPrefs, self.flightMode, self.dashboardLib)
+
+  local count = 0
+  for path, folder in pairs(spare) do
+    if not used[folder] then
       local module = modules[path]
       modules[path] = nil
       -- Only the global that holds this very module: the name is derived from the path, and two
       -- folders can derive the same one (`@aerc` and `@aerc-n` both give `Aerc`); a global that holds
       -- another table is not this entry's to drop.
-      local global = themeGlobalName(string.sub(path, #base + 1, slash - 1), string.sub(path, slash + 1))
+      local global = themeGlobalName(string.match(folder, "([^/]+)/$"), string.sub(path, #folder + 1))
       if global and _G[global] == module then _G[global] = nil end
       -- The entry under the folder itself is what the theme was handed (theme_api.lua), no module.
-      if slash < #path then count = count + 1 end
+      if #folder < #path then count = count + 1 end
     end
   end
   if count > 0 then
@@ -4606,8 +4652,8 @@ local sensorCache = {}
 local telemetryTarget = nil
 local telemetryChanged = false
 -- The fields that have come since the link is up, kept on the state (utils.forgetReadings). A read without a link notes
--- them elsewhere: it answers with zeros.
-local telemetryHeard, UNLINKED = nil, {}
+-- none: it answers with zeros.
+local telemetryHeard = nil
 
 -- What the flight record has already read this pass.
 --
@@ -4649,7 +4695,7 @@ end
 local function setField(field, value)
   if value == nil then return end
   -- The value itself is the mark, ahead of the store: a pass can be stopped in between, and what stands then is not it.
-  telemetryHeard[field] = value
+  if telemetryHeard then telemetryHeard[field] = value end
   -- What is stored, not what a theme reads for a value not read (stateCompatMeta): a 0 that is sent is a reading.
   if value ~= rawget(telemetryTarget, field) then
     telemetryTarget[field] = value
@@ -4714,7 +4760,7 @@ readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
   -- Asked for again after a load that failed: without it there is no cell count, and so no low-voltage alert.
   PackCells = PackCells or requireModule("lib/pack_cells.lua")
-  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or UNLINKED
+  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or nil
   telemetryChanged = false
   for name in pairs(sensorCache) do sensorCache[name] = nil end
 
@@ -4734,9 +4780,11 @@ readTelemetry = function(state, audioState)
   -- 2RSS, and those carry an RSSI in dBm rather than a quality in percent, which is a
   -- difference a consumer of `lq` cannot see in the number alone.
   setField("lqSource", Sensors.active_paths and Sensors.active_paths.link)
-  setField("profile", roundInt(getSensor("pid_profile") or state.profile, state.profile))
-  setField("rateProfile", roundInt(getSensor("rate_profile") or state.rateProfile, state.rateProfile))
-  setField("batteryProfile", roundInt(getSensor("battery_profile") or state.batteryProfile, state.batteryProfile))
+  -- One look at the word the three stand in; the PID profile the flight record may have offered would not save it.
+  local pid, rate, battery = Sensors.getProfiles()
+  setField("profile", roundInt(pid or state.profile, state.profile))
+  setField("rateProfile", roundInt(rate or state.rateProfile, state.rateProfile))
+  setField("batteryProfile", roundInt(battery or state.batteryProfile, state.batteryProfile))
   -- Read once for both fields that carry it -- `armFlags` here, which the announcements speak, and
   -- `armed` further down -- so a reading armFlagsRefused leaves untaken is untaken for both.
   local armState = getSensor("armflags")
@@ -4839,7 +4887,11 @@ readTelemetry = function(state, audioState)
     state.fuel, state.consumedMah = nil, nil
     state.fuelTelemetrySeen = false
   else
-    setField("consumedMah", (smart and smart.consumption) or getSensor("smartconsumption"))
+    local handed, heard = smart and smart.consumption, telemetryHeard
+    -- Not noted as sent by this connection: behind a short gap the hand-over can still be the last helicopter's.
+    if handed then telemetryHeard = nil end
+    setField("consumedMah", handed or getSensor("smartconsumption"))
+    telemetryHeard = heard
     local fuel = (smart and smart.fuel) or getSensor("smartfuel") or getSensor("fuel")
     if type(fuel) == "number" then
       local f = fuel
@@ -5093,7 +5145,7 @@ end
 --- Runs `fn(self, ...)`, which calls code of the next theme: the second half of its load, its key, the conditions, keys and sources of
 --- its views, and each step of a job. While the page that gives way still stands, `fn` reads nil already and finds the readings made
 --- for the next theme (`next`, from finishThemeLoad and each read behind it); behind it that page has its 0 and its own again.
---- Twice, as `fn` can be stopped anywhere, and so can what follows it.
+--- Twice, as `fn` can be stopped anywhere or raise, and so can what follows it be stopped.
 function utils.asNext(self, fn, ...)
   local page = self._zeroPage
   if not page then return fn(self, ...) end
@@ -5102,9 +5154,10 @@ function utils.asNext(self, fn, ...)
   local function back() if self._zeroPage then state.unreadIsZero, state.derived = true, derived end end
   local ok, answer, second = pcall(function(...)
     state.unreadIsZero, state.derived = nil, page.next
-    local first, also = fn(self, ...)
-    page.next = state.derived
+    local ended, first, also = pcall(fn, self, ...)
+    if ended then page.next = state.derived end
     back()
+    if not ended then error(first, 0) end
     return first, also
   end, ...)
   back()
@@ -5239,8 +5292,8 @@ function Runtime.new(zone, options)
   local dashboardEngine = loadDashboardEngine()
   local prefs = loadPreferences()
   if prefs == nil then
-    -- Not read: the declared defaults, marked so that no save writes them over the file. They are
-    -- read again with the next change of the files (reloadPreferencesIfNeeded) or the next start.
+    -- Not read: the declared defaults, marked so that no save writes them over the file. The file is tried
+    -- again every 30 seconds (reloadPreferencesIfNeeded).
     local okDefaults, marked = false, nil
     if PreferencesModule and type(PreferencesModule.unreadDefaults) == "function" then
       okDefaults, marked = pcall(PreferencesModule.unreadDefaults, "not read")
@@ -5257,6 +5310,8 @@ function Runtime.new(zone, options)
     dashboardEngine = dashboardEngine,
     preferences = prefs,
     preferencesLastLoadedAt = 0,
+    -- When the radio's settings were last tried, while the read of them has failed.
+    _settingsUnread = prefs.loadError ~= nil and nowSeconds() or nil,
     -- Instruction-budget reporting, see traceInstructionUsage above. The object count starts at
     -- 0 rather than at "unknown": before the first build this widget has put nothing on screen,
     -- so 0 is what the reactive sweep walks and the honest thing to print.
@@ -5396,7 +5451,8 @@ function Runtime.new(zone, options)
       return math.floor(sessionCells + 0.5), false
     end
 
-    local voltage = tonumber(state and (state.voltage or state.voltageBefore))
+    -- What is stored: a theme for version 1 of the contract reads 0 for a voltage not read, which would hide the one before.
+    local voltage = tonumber(state and (rawget(state, "voltage") or state.voltageBefore))
     if type(voltage) == "number" and voltage > 0 then
       local packCells = requireModule("lib/pack_cells.lua")
       local implied = packCells and packCells.guess(voltage, batteryConfig) or 0
@@ -5819,6 +5875,9 @@ function Runtime.new(zone, options)
     -- Default is in hand until the next tick, which asks for the path anew. None until then: full screen reads init.lua by it, at
     -- the top of a pass, and one that was stopped must not run again.
     if utils.themeGivenUp then self.themePath = nil end
+    -- Default stands in for a theme that was stopped, and the next tick asks for that one again.
+    local again = switching and utils.themeStopped and self._themeLoadTries < 3
+    self._themeInitStopped = again and declares == nil
     -- What a theme has promised goes with its module, so a load that is stopped on the way leaves both. Off first: the
     -- promise of the one before is never the new one's.
     self._showsLostLink = nil
@@ -5833,8 +5892,9 @@ function Runtime.new(zone, options)
       setmetatable(self.state, stateCompatMeta)
       self.flightCompat = true
     end
-    -- By the theme that was chosen, also where Default stands in for its module: its own views go on asking the state.
-    utils.themeReadsZero(self, selectedTheme, declares)
+    -- By the theme that was chosen, also where Default stands in for its module: its own views go on asking the state. Not before
+    -- the last try: the page that stands is the one before, and a stopped init.lua has not said which version it is written for.
+    if not again then utils.themeReadsZero(self, selectedTheme, declares) end
     self.theme, self.themeStateKey = module, stateKey
     if self._zoneViews ~= nil then utils.dropZonePages(self) end
     if module ~= nil then self._startLoad = nil end
@@ -5907,15 +5967,15 @@ function Runtime.new(zone, options)
     -- are read as well: the rest waits for the next logic tick, and refresh() queues no scene
     -- before it. A phase change within one theme loads its phase module alone, and runs through. An installed theme that has
     -- given its place back leaves the screen as it stands as well: the next tick loads the shipped one.
-    if staged and (switching or utils.themeGivenUp) then
+    if again or staged and (switching or utils.themeGivenUp) then
       self._themeSourcesPending = nextConfig
     else
       utils.asNext(self, finishThemeLoad, nextConfig)
     end
-    if switching and utils.themeStopped and self._themeLoadTries < 3 then
-      -- Default stands in for a theme whose file was stopped, and the next tick asks for that again instead of the second half,
-      -- before a scene is built: the count stands, so three times in all, and a change of folder is still one. Nothing is
-      -- raised, so no tick is lost to the widget's pause. A change of phase within one theme leaves Default: it may begin a flight.
+    if again then
+      -- The next tick loads the theme instead of running the second half, before a scene is built: the count stands, so three
+      -- times in all, and a change of folder is still one. Nothing is raised, so no tick is lost to the widget's pause. A change
+      -- of phase within one theme leaves Default: it may begin a flight.
       if self._shmOn then
         Log.emitf("rfsuite.widget.theme", "debug", "theme %s was stopped at the instruction limit, try %d of 3",
           tostring(selectedTheme), self._themeLoadTries)
@@ -6747,7 +6807,8 @@ function Runtime.new(zone, options)
       -- A standby build is queued one pass before it draws. Fullscreen may be closed between
       -- those passes without sending an event, so discard the stale job before it can put the
       -- fullscreen-only Suite control into a widget zone (or omit it after entering fullscreen).
-      if self._job.kind == "standby" and self._job.fullscreen ~= (event ~= nil) then
+      -- The line at the zone's lower edge (cells_notice.lua) would be noted as told, and the build of fullscreen takes it away.
+      if (self._job.kind == "standby" or self._job.kind == "cells_notice") and self._job.fullscreen ~= (event ~= nil) then
         self._job = nil
         self.built = false
         self.renderKey = nil
@@ -6813,8 +6874,9 @@ function Runtime.new(zone, options)
         end
       end
       local stepOk, stepDone = pcall(utils.asNext, self, job.step)
-      -- The scene has just been built, by whatever theme: the notice goes over it in the same pass.
-      if stepOk and stepDone and jobKind == "scene" and self._cellsTile ~= nil then
+      -- The scene has just been built, by whatever theme: the notice goes over it in the same pass. Asked by the step: a theme can
+      -- call a view for fullscreen "scene" as well.
+      if stepOk and stepDone and job.step == sceneJobStep and self._cellsTile ~= nil then
         local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
         if CellsNotice then stepOk, stepDone = pcall(CellsNotice.lay, self) end
       end
@@ -7330,7 +7392,7 @@ function Runtime.new(zone, options)
     local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
     if (self.state.cellsUnclear or self.state.cellsCounted or self._cellsTile ~= nil
         or (saves and saves.cutByArm or self._newerTheme ~= nil) and self.state.armed ~= true)
-        and self._job == nil and self.built and jobKind == "scene" then
+        and self._job == nil and self.built and jobStep == sceneJobStep then
       local CellsNotice = requireModule("widgets/dashboard/cells_notice.lua")
       if CellsNotice then CellsNotice.step(self)
       else

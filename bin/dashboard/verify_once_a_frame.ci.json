@@ -1,0 +1,5 @@
+{
+  "id": "once-a-frame",
+  "name": "What a screen works out once in a frame is the frame's own in every place that shows it",
+  "commands": ["lua5.3 bin/dashboard/verify_once_a_frame.lua"]
+}

@@ -129,6 +129,7 @@ local function statusReply(h)
   local buf = {}
   for i, byte in ipairs(h.status.simulatorResponse) do buf[i] = byte end
   buf[24] = h.profiles.board - 1
+  if h.boardArmed then buf[7] = 1 end
   return buf
 end
 
@@ -384,6 +385,21 @@ local scenarios = {
     eq(result.reason, "profile_changed", "the outcome names the changed profile")
     eq(countCommand(h, h.eeprom.command), 0, "a held back write commits nothing")
   end, liveOnly = true },
+  -- Armed on the flight controller, which the radio's sensor has not said yet: byte 7, bit 0 of the same answer.
+  { "ARMED AT FIRST WRITE", function(h, eq)
+    h.boardArmed = true
+    answer(h, expectCheck(h, 1, eq), statusReply(h))
+    stopped(h, 1, "refused", false, eq)
+    local result = h.pipeline.getProgress().result
+    eq(result.reason, "armed", "the outcome says armed")
+    eq(h.pipeline.offersRestart(result), false, "nothing was sent, so there is nothing to take back")
+  end },
+  { "ARMED BEFORE GOVERNOR", function(h, eq)
+    switchBeforeGovernor(h, eq, function() h.boardArmed = true end, "refused")
+    local result = h.pipeline.getProgress().result
+    eq(result.reason, "armed", "the outcome says armed")
+    eq(h.pipeline.offersRestart(result), true, "the first write is in use, so the notice offers the restart that takes it back")
+  end, governorOnly = true },
   { "CHECK UNANSWERED BEFORE GOVERNOR", function(h, eq)
     switchBeforeGovernor(h, eq, function() end, "unanswered")
   end, governorOnly = true },

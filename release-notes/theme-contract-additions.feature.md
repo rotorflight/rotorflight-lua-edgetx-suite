@@ -1,1 +1,0 @@
-- **A dashboard theme can take more from the suite, and one made for a newer suite says so (`widgets/dashboard/theme_api`)**
