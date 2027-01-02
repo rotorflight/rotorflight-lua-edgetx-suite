@@ -1,0 +1,8 @@
+{
+  "id": "disarm-own-call",
+  "name": "The call that takes in a disarm loads none of its tasks",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_disarm_own_call.lua"
+  ],
+  "step": "Check that the call of a disarm closes the flight and loads nothing, and that the flight log follows in the next one"
+}
