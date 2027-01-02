@@ -1015,7 +1015,7 @@ local function profileMatches(profile)
 end
 
 -- Verification reads must reach the controller, including if a reply handler was interrupted.
-local function verifyRead(run, command, simulated, holds, onMatch, onFailure, timeout)
+local function verifyRead(run, command, simulated, holds, onMatch, onFailure, timeout, quietOf)
   local queue = getQueue()
   if not queue then return onFailure("unanswered") end
   local function answered(msg, buf)
@@ -1036,6 +1036,7 @@ local function verifyRead(run, command, simulated, holds, onMatch, onFailure, ti
     forLink = run.link,
     maxRetries = 0,
     timeout = timeout,
+    quietOf = quietOf,
     processReply = answered,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
@@ -1207,7 +1208,7 @@ end
 
 -- Is its clock set (MSP_TX_INFO)? onward(set), or onLost(reason) without an answer that says so: nil where it can be asked
 -- again, else the question was taken away. A restart clears the clock.
-local function askClock(run, simulated, onward, onLost, timeout)
+local function askClock(run, simulated, onward, onLost, timeout, quietOf)
   verifyRead(run, TxInfoApi.command, simulated, function(buf)
     local clock = type(buf) == "table" and buf[2] or nil
     if clock == nil then return nil end
@@ -1216,12 +1217,13 @@ local function askClock(run, simulated, onward, onLost, timeout)
     function(outcome, reason)
       if outcome == "refused" then return onward(false) end
       onLost(reason ~= "max_retries" and reason ~= "refused" and reason or nil)
-    end, timeout)
+    end, timeout, quietOf)
 end
 
 -- The question before the store, and the store right behind its answer. Behind the answers to the writes no earlier one about
--- the clock comes any more; asked again (`again`), a marker sees to that. `try` counts the stores; the phase's bound and the
--- marker's own end a flight controller that does not answer.
+-- the clock comes any more; asked again (`again`), a marker sees to that. Behind a lost store the queue holds the next one back
+-- for a while, and the question waits that out. `try` counts the stores; the phase's bound and the marker's own end a flight
+-- controller that does not answer.
 askBeforeStore = function(run, try, again)
   local function ends(why, reason)
     logf("warn", "not stored: %s page=%s", why, tostring(run.desc.pageId))
@@ -1236,7 +1238,7 @@ askBeforeStore = function(run, try, again)
     end, function(reason)
       if reason then return ends(reason, reason) end
       askBeforeStore(run, try, true)
-    end, STORE_REPLY_SECONDS)
+    end, STORE_REPLY_SECONDS, EepromApi.command)
   end
   if again then askMarker(run, { label = "commit" }, ask, 1) else ask() end
 end

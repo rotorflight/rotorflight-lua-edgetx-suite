@@ -41,8 +41,9 @@ local function controller(cmd, behind, silent)
 end
 
 -- Until the save has ended; the flight controller is silent while it starts.
-local function ended()
+local function ended(each)
   for _ = 1, 900 do
+    if each then each() end
     w.silent = fc.quietFrom ~= nil and w.cycle > fc.quietFrom and w.cycle <= fc.quietFrom + fc.quiet
     pass()
     if Pipeline().hasOutcome() then break end
@@ -126,6 +127,30 @@ save()
 local result = ended()
 check(result and result.saved == true and count(fc.kept) == 1, "trims, the first request of the store lost: stored all the same",
   tostring(result and result.status) .. " stores=" .. fc.stores)
+
+-- The store's first request is lost, and the flight controller restarts at some pass around the second one. The queue keeps the
+-- store's command quiet for a while behind a lost request: a question asked in front of that wait says nothing about its end.
+-- Whatever the pass, what is called saved is stored, and no store reaches the flight controller behind its restart.
+local wrong, before, behind = {}, 0, 0
+for after = 48, 78, 3 do
+  trims()
+  controller(MIXER, 0, 0)
+  fc.clock = true
+  w.mute[EEPROM] = 1
+  save()
+  local lostAt
+  local result = ended(function()
+    if not lostAt and w.mute[EEPROM] == 0 then lostAt = w.cycle end
+    if lostAt and w.cycle == lostAt + after then fc.due = true end
+  end)
+  local stored = count(fc.kept) == 1
+  if stored then behind = behind + 1 else before = before + 1 end
+  if not result or (result.saved == true) ~= stored or fc.stores ~= (stored and 1 or 0) then wrong[#wrong + 1] = after end
+end
+check(before > 0 and behind > 0, "trims, a store lost, restarted: in front of the second store and behind it (control)",
+  before .. " in front, " .. behind .. " behind")
+check(#wrong == 0, "trims, a store lost, restarted around the second one: called saved where it is stored",
+  "wrong at pass " .. table.concat(wrong, " "))
 
 -- Its clock was not set when the save began: that says nothing, and the save stores.
 trims()

@@ -1011,6 +1011,8 @@ function Queue:processQueue(now)
 
   -- Only the first send waits: a resend asks for the same answer as the send before it.
   local quietUntil = self.quietUntil and self.quietUntil[msg.command]
+  -- `quietOf`: a second command whose quiet time this message waits out, as that one is to follow its answer at once.
+  if self.quietUntil and msg.quietOf then quietUntil = math.max(quietUntil or 0, self.quietUntil[msg.quietOf] or 0) end
   local keptQuiet = false
   if quietUntil then
     if now >= quietUntil then
