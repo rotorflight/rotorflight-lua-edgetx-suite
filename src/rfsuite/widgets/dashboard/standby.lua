@@ -793,7 +793,8 @@ function M.build(zone, statusLine, i18n, items, values, cache, info, scheme)
   local footerY = h - footerH
   local contentMargin = w < 360 and 6 or compact and 10 or 16
   local contentWidth = w - contentMargin * 2
-  -- Beside EdgeTX's menu button, where the widget stands in App mode (`cache.corner`, its width).
+  -- Beside EdgeTX's menu button, where the widget stands in App mode (`cache.corner`, its width). The logo's top is 6 or 8
+  -- and the button reaches down to 45 or 62, so the logo never starts below it.
   local corner = cache.corner or 0
   local logoX = corner > 0 and math.max(contentMargin, corner + 4) or contentMargin
   local infoX = contentMargin + 8

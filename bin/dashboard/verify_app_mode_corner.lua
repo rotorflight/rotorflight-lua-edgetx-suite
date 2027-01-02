@@ -17,7 +17,7 @@ do
 end
 local SENSORS = { ["Vbat"] = 24.6, ["Curr"] = 3.2, ["Capa"] = 850, ["Bat%"] = 74, ["Cel#"] = 6, ["Hspd"] = 0, ["RQly"] = 96, ["1RSS"] = -42,
   ["2RSS"] = -45, ["PID#"] = 1, ["RTE#"] = 1, ["BatP"] = 1, ["EscT"] = 41, ["Tmcu"] = 39, ["Vbec"] = 8.1, ["Thr%"] = 0, ["ARM"] = 0, ["ARMD"] = 0, ["Gov"] = 0 }
--- The button: EdgeTX's mask_topleft.png of each screen.
+-- The button: the size of EdgeTX's picture for each screen, see src/rfsuite/lib/app_mode.lua.
 local SCREENS = { { 480, 320, 45 }, { 800, 480, 62 }, { 480, 272, 45 } }
 
 local checks, failures = 0, 0
@@ -101,10 +101,12 @@ for _, screen in ipairs(SCREENS) do
     -- The tile beside the button is narrower, so its text may take more lines.
     check(#app >= #plain, label .. ": and nothing is left out", #app .. " of " .. #plain)
     local full, fullApp = drawn(case[1], screen, false, case[2], true, true), drawn(case[1], screen, true, case[2], true, true)
+    check(#full > 3 and #fullApp > 3, label .. ": the full screen is drawn, with App mode and without", #full .. " and " .. #fullApp)
     check(places(full) == places(fullApp), label .. ": in full screen nothing moves")
     -- The first change to full screen closes the first-start tile for good.
     if case[3] then
       local back, _, between = drawn(case[1], screen, true, case[2], true, false, true)
+      check(#between > 3, label .. ": in between something is drawn", #between)
       check(places(between) == places(fullApp) and places(between) ~= places(app), label .. ": in between it was the full screen")
       check(places(back) == places(app), label .. ": back from full screen it is as before")
     end
