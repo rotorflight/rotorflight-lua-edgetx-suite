@@ -583,10 +583,6 @@ function M.onReload()
   return false
 end
 
-function M.isPageOpen()
-  return true
-end
-
 function M.getViewState(rebuild, i18n)
   state.i18n = i18n
   state.rebuild = rebuild
@@ -698,13 +694,6 @@ function M.wakeup()
   end
 
   pollPacketRateLive()
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()

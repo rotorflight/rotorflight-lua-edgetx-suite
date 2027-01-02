@@ -86,14 +86,6 @@ local quit = false      -- the closing screen's button asked to leave
 -- cannot read when it later walks the flight-controller half.
 -- ---------------------------------------------------------------------------------------------
 
-local function sourceByName(name)
-  local id = getSourceIndex ~= nil and getSourceIndex(name) or nil
-  if id ~= nil then return tonumber(id) end
-  local info = getFieldInfo ~= nil and getFieldInfo(name) or nil
-  if type(info) == "table" and info.id ~= nil then return tonumber(info.id) end
-  return nil
-end
-
 local function clearInput(index)
   for _ = 1, (model.getInputsCount(index) or 0) do
     model.deleteInput(index, 0)

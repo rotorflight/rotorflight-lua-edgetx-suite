@@ -130,10 +130,6 @@ function M.getHeaderActions()
   }
 end
 
-function M.isPageOpen()
-  return true
-end
-
 -- The destination profile's tune is overwritten and cannot be read back off the board afterwards,
 -- so the pilot is asked what is about to be lost rather than only whether to save -- and asked it
 -- whether or not the save confirmation is switched on. The host raises the question; the write
@@ -321,13 +317,6 @@ function M.build(ctx)
 end
 
 function M.wakeup()
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()

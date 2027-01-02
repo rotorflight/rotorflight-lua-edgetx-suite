@@ -141,9 +141,6 @@ function M.build(ctx)
   local openHelp = ctx.openHelp
 
   local title = pageText(i18n, "configuration", "Configuration")
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
 
   local visit, readToken = ui.runtime, ui.runtime.readToken
   local function canEdit()

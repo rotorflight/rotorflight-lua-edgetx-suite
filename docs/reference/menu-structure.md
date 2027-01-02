@@ -25,7 +25,7 @@ so it matches the code it was generated from.
   an entry (`id`, `title`, `menuId`, `icon`, `row`, `col`, `quickMenu`) are left out. What a condition
   does is not explained here.
 
-**149 entries, 126 of them open a page, 114 of those pages are documented.**
+**148 entries, 126 of them open a page, 114 of those pages are documented.**
 
 ## Diagrams
 
@@ -425,8 +425,6 @@ flowchart LR
   n12 --> n21
   n22["Rescue"]:::documented
   n12 --> n22
-  n23["Shortcuts"]:::empty
-  n0 --> n23
   classDef section stroke:#78909c,stroke-width:3px,font-weight:bold
   classDef menu stroke:#1e88e5,stroke-width:2px
   classDef documented stroke:#43a047,stroke-width:2px
@@ -587,7 +585,7 @@ Section `system`.
 | Tools &rsaquo; Diagnostics &rsaquo; Session Logs | `session_logs` | `diagnostics_session_logs_page` | `tools/diagnostics/session_logs` | [tools/diagnostics/session_logs.md](../pages/tools/diagnostics/session_logs.md) | &mdash; |
 | Tools &rsaquo; Diagnostics &rsaquo; Info | `info` | `diagnostics_info_page` | `tools/diagnostics/info` | [tools/diagnostics/info.md](../pages/tools/diagnostics/info.md) | `lockedWhileArmed = true` |
 | Logs | `logs` | `logs_page` | `logs` | [logs.md](../pages/logs.md) | &mdash; |
-| Settings | `settings` | `settings_admin` | menu, 5 entries | &mdash; | &mdash; |
+| Settings | `settings` | `settings_admin` | menu, 4 entries | &mdash; | &mdash; |
 | Settings &rsaquo; General | `general` | `settings_general_page` | `settings/general` | [settings/general.md](../pages/settings/general.md) | &mdash; |
 | Settings &rsaquo; Dashboard | `dashboard` | `settings_dashboard_menu` | menu, 6 entries | &mdash; | &mdash; |
 | Settings &rsaquo; Dashboard &rsaquo; Theme | `dashboard_theme` | `settings_dashboard_theme_page` | `settings/dashboard/theme` | [settings/dashboard/theme.md](../pages/settings/dashboard/theme.md) | &mdash; |
@@ -610,7 +608,6 @@ Section `system`.
 | Settings &rsaquo; Audio &rsaquo; Events &rsaquo; SmartFuel | `audio_events_fuel` | `settings_audio_events_fuel_page` | `settings/audio/events/fuel` | [settings/audio/events/fuel.md](../pages/settings/audio/events/fuel.md) | &mdash; |
 | Settings &rsaquo; Audio &rsaquo; Events &rsaquo; Link | `audio_events_link` | `settings_audio_events_link_page` | `settings/audio/events/link` | **none** | &mdash; |
 | Settings &rsaquo; Audio &rsaquo; Events &rsaquo; Rescue | `audio_events_rescue` | `settings_audio_events_rescue_page` | `settings/audio/events/rescue` | [settings/audio/events/rescue.md](../pages/settings/audio/events/rescue.md) | &mdash; |
-| Settings &rsaquo; Shortcuts | `shortcuts` | `settings_shortcuts_page` | no page file and no entries | &mdash; | `enabled = false`, `hideWhenDisabled = true` |
 | Developer | `developer` | `developer_menu` | menu, 4 entries | &mdash; | `enabledWhen = "developerTools"`, `hideWhenDisabled = true` |
 | Developer &rsaquo; MSP Speed | `msp_speed` | `developer_msp_speed_page` | `developer/msp_speed` | [developer/msp_speed.md](../pages/developer/msp_speed.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Developer &rsaquo; API Tester | `api_tester` | `developer_api_tester_page` | `developer/api_tester` | [developer/api_tester.md](../pages/developer/api_tester.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
@@ -625,12 +622,6 @@ outside the menus opens one of them is not read here.
 
 | Menu id | Title | Defined in | Page file | Documentation |
 | --- | --- | --- | --- | --- |
-| `flight_tuning_advanced_rates_advanced_page` | Rates (Advanced) | manifest | &mdash; | &mdash; |
 | `settings_dashboard_settings_page` | Settings | manifest + page registry | `settings/dashboard/settings` | [settings/dashboard/settings.md](../pages/settings/dashboard/settings.md) |
-| `settings_activelook_page` | ActiveLook | manifest | &mdash; | &mdash; |
 | `diagnostics_fblsensors_page` | FBL Sensors | manifest | &mdash; | &mdash; |
-| `setup_esc_motors_esc_tools_page` | ESC Tools | manifest + page registry | `setup/esc_motors/esc_tools` | **none** |
-| `setup_esc_motors_esc_tool_run_page` | ESC Configurator | manifest + page registry | `setup/esc_motors/esc_tools/run` | [setup/esc_motors/esc_tools/run.md](../pages/setup/esc_motors/esc_tools/run.md) |
 | `settings_dashboard_overrides_page` | &mdash; | page registry | `settings/dashboard/overrides` | [settings/dashboard/overrides.md](../pages/settings/dashboard/overrides.md) |
-| `setup_controls_beepers_page` | &mdash; | page registry | `setup/controls/beepers` | **none** |
-| `setup_controls_blackbox_page` | &mdash; | page registry | `setup/controls/blackbox` | **none** |

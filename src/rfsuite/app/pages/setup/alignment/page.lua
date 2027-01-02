@@ -1005,12 +1005,6 @@ function M.build(ctx)
   local h = ctx.h
   local i18n = ctx.i18n
 
-  local displayTitle = getBaseTitle()
-
-  if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(displayTitle, M.getHeaderActions())
-  end
-
   local leftPad = 4
   local rightPad = 8
   local gap = 6

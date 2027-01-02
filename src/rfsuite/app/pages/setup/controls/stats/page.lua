@@ -77,9 +77,6 @@ function M.build(ctx)
   local i18n = ctx.i18n
 
   local title = pageText(i18n, "title", "Stats")
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
 
   local visit, readToken = ui.runtime, ui.runtime.readToken
   local function canEdit()

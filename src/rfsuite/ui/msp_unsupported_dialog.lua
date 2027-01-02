@@ -2,20 +2,6 @@ local M = {}
 
 local Log = nil
 
-local unpack_fn = table.unpack
-local function safeCall(fn, ...)
-  if type(fn) ~= "function" then return false, "not a function" end
-  if type(debug) == "table" and type(debug.traceback) == "function" and type(xpcall) == "function" then
-    local args = { ... }
-    local function wrapped()
-      return fn(unpack_fn(args))
-    end
-    local ok, res = xpcall(wrapped, debug.traceback)
-    return ok, res
-  end
-  return pcall(fn, ...)
-end
-
 function M.show(ctx)
   local title = (ctx and ctx.title) or "Unsupported MSP API"
   local message = (ctx and ctx.message) or ""

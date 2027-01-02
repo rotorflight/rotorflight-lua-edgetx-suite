@@ -147,10 +147,6 @@ function M.build(ctx)
     title = title .. " *"
   end
 
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
-
   local cursorY = y
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then
     Controls.appendStaticSectionHeader(children, x, cursorY, w, title)

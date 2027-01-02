@@ -243,10 +243,6 @@ function M.getHeaderActions()
   return { reload = false, save = false, help = false }
 end
 
-function M.isPageOpen()
-  return true
-end
-
 function M.onReload()
   return false
 end
@@ -320,13 +316,6 @@ function M.wakeup()
   if rebuildRows(nil) and type(state.requestRebuild) == "function" then
     state.requestRebuild()
   end
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()

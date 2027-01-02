@@ -426,10 +426,6 @@ function M.getHeaderActions()
   return { reload = not syncing(), save = false, help = true }
 end
 
-function M.isPageOpen()
-  return true
-end
-
 function M.onReload()
   -- The tool refuses Reload while armed before it asks the page, but a Reload confirmation
   -- answered after the arming still lands here. Nothing is read then and the row keeps what it
@@ -524,7 +520,6 @@ function M.build(ctx)
     local gap = 10
     local btnW = math.floor((w - gap * 2) / 3)
     local btnH = 40
-    local textOffY = -4
 
     local buttonsEnabled = function()
       return not state.taskRunning
@@ -593,13 +588,6 @@ function M.wakeup()
   if rebuildRows(state.i18n) and type(state.requestRebuild) == "function" then
     state.requestRebuild()
   end
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()

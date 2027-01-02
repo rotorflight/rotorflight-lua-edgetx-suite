@@ -119,10 +119,6 @@ function M.build(ctx)
   local profile = Reader.profile(ui, RECORD)
   local displayTitle = string.format("%s #%d", title, profile)
 
-  if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
-
   local cursorY = y
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then
     Controls.appendStaticSectionHeader(children, x, cursorY, w, displayTitle)

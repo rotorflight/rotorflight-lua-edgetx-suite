@@ -57,7 +57,6 @@
         "getSensor",
         "bit32",
         "rfsuite",
-        "Rf2Runtime",
         "_G",
         "pcall",
         "io",

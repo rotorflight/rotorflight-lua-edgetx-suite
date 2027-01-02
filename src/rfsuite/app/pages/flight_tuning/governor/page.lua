@@ -519,9 +519,6 @@ function M.wakeup(ctx)
 	if not prepare() then return end
 	Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 	if not ui.runtime.readComplete then return end
-	if type(ui.runtime.syncHeaderTitle) == "function" then
-		ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
-	end
 	-- The mode can be changed elsewhere, and the GOVERNOR feature bit is read after the governor configuration and may land
 	-- after this page was built; a change of the effective mode is a rebuild, not a re-read.
 	local mode = Governor.getEffectiveMode(getSession())
@@ -529,10 +526,6 @@ function M.wakeup(ctx)
 		ui.runtime.builtMode = mode
 		ui.runtime.requestRebuild()
 	end
-end
-
-function M.handleEvent(eventData)
-	return eventData
 end
 
 function M.getViewState(requestRebuild, i18n)
@@ -549,10 +542,6 @@ function M.build(ctx)
 	local i18n = ctx.i18n
 	-- The profile the values on screen were read from; a pending edit keeps it after a switch.
 	local profileDisplay = Reader.profile(ui, RECORD)
-
-	if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-		ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
-	end
 
 	local session = getSession()
 	ui.runtime.builtMode = Governor.getEffectiveMode(session)

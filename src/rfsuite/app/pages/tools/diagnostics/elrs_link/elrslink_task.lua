@@ -17,7 +17,6 @@ end
 
 local math_floor = math.floor
 local string_find = string.find
-local string_gmatch = string.gmatch
 local string_lower = string.lower
 local tonumber = tonumber
 local tostring = tostring
@@ -90,7 +89,6 @@ local deviceId = CRSF_ADDRESS_CRSF_TRANSMITTER
 local fieldCount = 0
 local currentField = 1
 local currentChunk = 0
-local expectedChunksRemain = -1
 local fieldData = {}
 local rateField = nil
 local ratioField = nil
@@ -712,7 +710,6 @@ function M.reset()
     fieldCount = 0
     currentField = 1
     currentChunk = 0
-    expectedChunksRemain = -1
     rateField = nil
     ratioField = nil
     moduleRateLabel = nil
@@ -780,7 +777,6 @@ local function handleDeviceInfo(data)
     
     currentField = 1
     currentChunk = 0
-    expectedChunksRemain = -1
     clearFieldData()
     state = "read"
     nextActionAt = 0
@@ -801,7 +797,6 @@ local function handleParameterEntry(data)
     logMsg("handleParameterEntry: received field=" .. tostring(fld) .. " chunk=" .. tostring(data[4] or 0))
 
     local chunksRemain = data[4] or 0
-    expectedChunksRemain = chunksRemain - 1
     for i = 5, #data do fieldData[#fieldData + 1] = data[i] end
 
     if chunksRemain > 0 then
@@ -813,7 +808,6 @@ local function handleParameterEntry(data)
     parseTelemetryField()
     currentField = currentField + 1
     currentChunk = 0
-    expectedChunksRemain = -1
     clearFieldData()
     nextActionAt = 0
 

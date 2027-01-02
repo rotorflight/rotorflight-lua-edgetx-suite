@@ -27,8 +27,6 @@ local ARC_WARN_COLOR = rgb(0xFF8000, 0xFF8000)
 local ARC_ALERT_COLOR = rgb(0xFF0000, 0xFF0000)
 local BAR_BG_COLOR = rgb(0x1a1a1a, BLACK)
 local BAR_OK_COLOR = rgb(0x00FF00, GREEN or 0x00FF00)
-local BAR_WARN_COLOR = rgb(0xFF8000, 0xFF8000)
-local BAR_ALERT_COLOR = rgb(0xFF0000, 0xFF0000)
 
 local function useFahrenheit()
   local prefs = type(_G) == "table" and _G.rfsuite and _G.rfsuite.preferences or nil

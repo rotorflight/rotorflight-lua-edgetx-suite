@@ -403,17 +403,6 @@ local function run(mutate)
     check("and the developer tools there with them on", find(rows, "wizards") ~= nil and find(rows, "developer") ~= nil)
   end
   do
-    -- Literal `enabled = false` stays absent, whatever else holds.
-    local w, r = open()
-    toSetup(w, r)
-    Roll.back(w); Roll.back(w); build(w)
-    Roll.press(w); build(w)
-    moveTo(r.levels[2], "settings")
-    Roll.press(w); build(w)
-    local rows = r.levels[3] and r.levels[3].rows or {}
-    check("Shortcuts stays absent", find(rows, "shortcuts") == nil and #rows > 0)
-  end
-  do
     local w, r = open()
     moveTo(r.levels[1], "tool")
     Roll.press(w); build(w)

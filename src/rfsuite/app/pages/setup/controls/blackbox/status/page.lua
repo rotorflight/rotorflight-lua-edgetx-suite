@@ -54,7 +54,6 @@ local ui = {
     readPending = false,
     requestRebuild = nil,
     lastSessionSignature = nil,
-    syncHeaderTitle = nil,
     lastPollTime = 0
   }
 }
@@ -300,8 +299,7 @@ local function ensureLoaded()
     ui.runtime = {
       readPending = false,
       requestRebuild = nil,
-      lastSessionSignature = nil,
-      syncHeaderTitle = nil
+      lastSessionSignature = nil
     }
   end
   ui.loading = false
@@ -444,9 +442,6 @@ function M.build(ctx)
 
   local displayTitle = ui.baseTitle or "Status"
   local title = pageText(i18n, "title_status", displayTitle)
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
 
   local cursorY = y
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then

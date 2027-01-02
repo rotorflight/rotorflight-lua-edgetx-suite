@@ -351,9 +351,6 @@ end
 
 function M.wakeup(ctx)
 	if not prepare() then return end
-	if type(ui.runtime.syncHeaderTitle) == "function" then
-		ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
-	end
 	Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
 end
 
@@ -372,10 +369,6 @@ function M.build(ctx)
 	-- The profile the values on screen were read from; a pending edit keeps it after a switch.
 	local profileDisplay = Reader.profile(ui, RECORD)
 	local layout = getLayoutProfile(w, h)
-
-	if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-		ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
-	end
 
 	local sectionHeaderH = (Controls and Controls.STATIC_SECTION_H) or 38
 	local cursorY = y

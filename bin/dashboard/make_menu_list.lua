@@ -263,6 +263,11 @@ local FILES = {
   end },
 }
 
+local function plantOff(list)
+  list[#list + 1] = { id = "off", title = "Off", menuId = "off_page", enabled = false, hideWhenDisabled = true, quickMenu = true }
+  list[#list + 1] = { id = "off_shown", title = "Off", menuId = "off_page", enabled = false, quickMenu = true }
+end
+
 if arg[1] == "--check" then
   for _, file in ipairs(FILES) do
     local text = file.render(loadManifest())
@@ -271,6 +276,14 @@ if arg[1] == "--check" then
     file.plant(planted)
     if file.render(planted) == text then
       print("make_menu_list: the control failed, a changed manifest did not change " .. file.path)
+      os.exit(1)
+    end
+    -- An entry switched off with a literal `enabled = false` is never a row, at the top or in a menu.
+    local off = loadManifest()
+    plantOff(off.sections[1].pages)
+    plantOff(off.menus.settings_admin.pages)
+    if file.render(off) ~= text then
+      print("make_menu_list: an entry with enabled = false reached " .. file.path)
       os.exit(1)
     end
     local handle = io.open(file.path, "rb")

@@ -32,11 +32,9 @@ local WIZARD = "app/pages/helicopter_setup/gfx/"
 -- entry is red once none of its files is left, or the code names one of them.
 local ARTWORK = "a wizard drawing no card shows yet (docs/developer/helicopter-wizard-artwork.md)"
 local RETURNS = "its page is commented out in app/pages/init.lua and is meant to return"
-local DISABLED = "its page's entry in app/manifest.lua is disabled"
 local KEPT = {
   ["app/pages/tools/diagnostics/fblsensors/icon.png"] = RETURNS,
   ["app/icons/*/tools_diagnostics_fblsensors_icon.png"] = RETURNS,
-  ["widgets/dashboard/roll_icons/*/settings_shortcuts_page.png"] = DISABLED,
 }
 for _, set in ipairs({ "dark", "light", "small", "small_light" }) do
   for _, name in ipairs({ "rate-3d-yaw", "rate-sport-yaw", "rate-trainer-yaw", "tail-bidirectional-move", "tail-motor-move" }) do

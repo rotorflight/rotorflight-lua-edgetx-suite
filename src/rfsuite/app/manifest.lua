@@ -1,16 +1,3 @@
-local SYSTEM_THEMES_PATH = _G.rfsuite.paths.core .. "/widgets/dashboard/themes/"
-local USER_THEMES_PATH = _G.rfsuite.paths.user .. "/dashboard/"
-
-local function hexEncode(input)
-  if type(input) ~= "string" then return "" end
-  local result = ""
-  for i = 1, string.len(input) do
-    local byte = string.byte(input, i)
-    result = result .. string.format("%02x", byte)
-  end
-  return result
-end
-
 -- Done marks on the Helicopter Setup step tiles, from the wizard's per-FC completion record.
 -- The record is read once per flight controller and kept in the session; the wizard updates
 -- the session copy when it records a step.
@@ -165,10 +152,6 @@ local manifest = {
     },
     flight_tuning_advanced_rescue_page = {
       title = "@i18n(app.modules.rescue.name)@",
-      pages = {}
-    },
-    flight_tuning_advanced_rates_advanced_page = {
-      title = "@i18n(app.modules.rates_advanced.name)@",
       pages = {}
     },
     setup_menu = {
@@ -460,9 +443,7 @@ local manifest = {
         { id = "general", title = "@i18n(app.modules.general.name)@", menuId = "settings_general_page", quickMenu = true },
         { id = "dashboard", title = "@i18n(app.modules.dashboard.name)@", menuId = "settings_dashboard_menu", icon = "@pages/settings/dashboard/icon.png" },
         { id = "localization", title = "@i18n(app.modules.localization.name)@", menuId = "settings_localization_page" },
-        { id = "audio", title = "@i18n(app.modules.audio.name)@", menuId = "settings_audio_page", minLevel = 2 },
-        { id = "shortcuts", title = "@i18n(app.modules.shortcuts.name)@", menuId = "settings_shortcuts_page", enabled = false, hideWhenDisabled = true }
-        --{ id = "activelook", title = "@i18n(app.modules.activelook.name)@", menuId = "settings_activelook_page", enabled = false, hideWhenDisabled = true }      
+        { id = "audio", title = "@i18n(app.modules.audio.name)@", menuId = "settings_audio_page", minLevel = 2 }
       }
     },
     settings_dashboard_menu = {
@@ -514,14 +495,6 @@ local manifest = {
     },
     settings_dashboard_settings_page = {
       title = "@i18n(app.modules.dashboard_settings.name)@",
-      pages = {}
-    },
-    settings_shortcuts_page = {
-      title = "@i18n(app.modules.shortcuts.name)@",
-      pages = {}
-    },
-    settings_activelook_page = {
-      title = "@i18n(app.modules.activelook.name)@",
       pages = {}
     },
     settings_localization_page = {
@@ -726,10 +699,6 @@ local manifest = {
       title = "@i18n(app.modules.esc_motors.srxl2)@",
       pages = {}
     },
-    setup_esc_motors_esc_tools_page = {
-      title = "@i18n(app.modules.esc_motors.esc_tools)@",
-      pages = {}
-    },
     setup_esc_motors_esc_tools_am32_page = {
       title = "AM32 Configurator",
       pages = {}
@@ -772,10 +741,6 @@ local manifest = {
     },
     setup_esc_motors_esc_tools_ztw_page = {
       title = "ZTW Configurator",
-      pages = {}
-    },
-    setup_esc_motors_esc_tool_run_page = {
-      title = "ESC Configurator",
       pages = {}
     },
     setup_governor_general_page = {

@@ -856,9 +856,6 @@ function M.build(ctx)
   local function canEdit() return Reader ~= nil and Reader.canEdit(ui, RECORD, visit, token) end
   local displayTitle = getBaseTitle()
   local title = pageText(i18n, "title", displayTitle)
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
 
   local cursorY = y
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then

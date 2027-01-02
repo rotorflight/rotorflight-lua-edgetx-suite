@@ -516,10 +516,6 @@ function M.getHeaderActions()
   return { reload = true, save = false, help = true }
 end
 
-function M.isPageOpen()
-  return true
-end
-
 function M.onReload()
   -- Read at once, and look for every sensor again: one may have been discovered or deleted.
   for _, entry in pairs(state.sources) do
@@ -602,13 +598,6 @@ function M.wakeup()
   local now = nowSeconds()
   if state.lastReadAt > 0 and (now - state.lastReadAt) < READ_INTERVAL_SEC then return end
   readAll(now)
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()

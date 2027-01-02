@@ -1,0 +1,1 @@
+- **Pages that nothing opens are no longer in the package (`app/pages`)**

@@ -76,19 +76,6 @@ local function widgetLog(msg, level)
   end
 end
 
-local function nowSeconds()
-  if type(getTime) == "function" then
-    local ok, v = pcall(getTime)
-    if ok and type(v) == "number" then
-      return v / 100
-    end
-  end
-  if type(os) == "table" and type(os.clock) == "function" then
-    return os.clock()
-  end
-  return 0
-end
-
 local function ensureDeps()
   if not Common then Common = loadModule("app/pages/settings/common.lua") end
   if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
@@ -157,7 +144,6 @@ local function getFirmwareSource()
   end
 
   local session = getSession()
-  local bc = session and session.battery_config
   -- Check if session has smartfuel_config
   if session and session.smartfuel_config then
     return tonumber(session.smartfuel_config.smartfuel_mode) or 0
@@ -359,10 +345,6 @@ function M.getHeaderActions()
   return { reload = true, save = false, help = false }
 end
 
-function M.isPageOpen()
-  return true
-end
-
 function M.onReload()
   state.loaded = false
   state.loading = false
@@ -391,7 +373,6 @@ function M.build(ctx)
   local x = ctx.x
   local y = ctx.y
   local w = ctx.w
-  local h = ctx.h or 200
   
   -- SmartFuel diagnostics has 14 rows, so we definitely need small rows
   local rowY = y + 4
@@ -447,13 +428,6 @@ function M.wakeup()
     state.rows[8].value = formatSensor(SMART_SENSORS.consumption)
   end
   state.smartUnavailable = unavailable
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()

@@ -394,10 +394,6 @@ function M.build(ctx)
     title = title .. " *"
   end
 
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
-
   local cursorY = y
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then
     Controls.appendStaticSectionHeader(children, x, cursorY, w, title)
@@ -494,10 +490,6 @@ function M.onHelp(ctx)
     return help(ctx)
   end
   return { title = "Help", message = "No help available" }
-end
-
-function M.allowMemAutoRefresh()
-  return true
 end
 
 --- Every route off this page ends here: back, a page switch, the tool closing, and the module

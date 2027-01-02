@@ -233,10 +233,6 @@ function M.getHeaderActions()
   return { reload = true, save = false, help = true }
 end
 
-function M.isPageOpen()
-  return true
-end
-
 -- The session's word stands a moment longer than the link it was given for.
 local function connected()
   local session, link = _G.rfsuite.session, MspRuntime.getState().link
@@ -329,13 +325,6 @@ function M.wakeup()
   if state.loading and AsyncLoadUi and type(AsyncLoadUi.isTimedOut) == "function" and AsyncLoadUi.isTimedOut(state, now) then
     abortLoading(state.i18n, pageText(state.i18n, "loading_timeout", "Timeout while reading from FBL"))
   end
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()
