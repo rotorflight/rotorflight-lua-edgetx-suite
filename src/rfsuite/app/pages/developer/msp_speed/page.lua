@@ -179,16 +179,23 @@ local function resetStats(durationSec)
   st.lastEnqueueAt = 0
 end
 
+-- Lets go of what this page asked for and of nothing else: the save of a page left before can still be on its way.
+-- The page's requests name no client, so the queue files them under its default one, which carries the page's name while
+-- it is up (ui/home.lua, mspClientForMenu). A close that was stopped is made again while another page is the default.
+local function clearOwnRequests(queue)
+  if queue and type(queue.clear) == "function" then queue:clear("page:developer_msp_speed_page") end
+end
+
 local function stopTest(completed, doRebuild)
   local st = ui.test
   local wasActive = st.active == true
-  st.active = false
+  -- The read that is still out is let go of, not failed. Stopped before the last line, the next pass clears again.
+  st.active, st.out, st.letGo = false, nil, true
   st.completed = completed == true
   st.lastEnqueueAt = 0
   st.runningForSec = 0
-  if ui.msp.queue and type(ui.msp.queue.clear) == "function" then
-    ui.msp.queue:clear()
-  end
+  clearOwnRequests(ui.msp.queue)
+  st.letGo = nil
   if doRebuild == true and wasActive then
     requestRebuild()
   end
@@ -257,6 +264,7 @@ local function ensureMspInitialized()
     local msg = msp.messages[i]
     msg.processReply = function(message)
       local st = ui.test
+      st.out = nil
       st.total = st.total + 1
       st.success = st.success + 1
       st.retries = st.retries + consumedRetries(message)
@@ -271,7 +279,10 @@ local function ensureMspInitialized()
       end
     end
     msg.errorHandler = function(_, reason)
+      -- Counted once, and only while the test waits for it (stopTest).
+      if ui.test.out ~= msg then return end
       ui.test.total = ui.test.total + 1
+      ui.test.out = nil
       ui.test.retries = ui.test.retries + consumedRetries(msg)
       -- A read that no attempt got an answer to. "refused" is not counted here: the board did
       -- answer, with an error, and Last Error says so.
@@ -304,6 +315,8 @@ local function enqueueNextQuery(now)
 
   st.lastEnqueueAt = now
   msg.__startedAt = now
+  msg.__retryCount = nil
+  st.out = msg
   msp.queue:add(msg)
 
   idx = idx + 1
@@ -314,6 +327,10 @@ end
 local function wakeupTestLoop(now)
   local st = ui.test
   if st.active ~= true then
+    if st.letGo then
+      clearOwnRequests(ui.msp.queue)
+      st.letGo = nil
+    end
     return
   end
 
@@ -372,9 +389,7 @@ local function ensureHandlers()
       if not ensureMspInitialized() then
         return
       end
-      if ui.msp.queue and type(ui.msp.queue.clear) == "function" then
-        ui.msp.queue:clear()
-      end
+      clearOwnRequests(ui.msp.queue)
       ui.test.active = true
       ui.test.startedAt = nowSeconds()
       ui.test.endsAt = ui.test.startedAt + ui.test.durationSec
@@ -417,9 +432,6 @@ function M.onClose()
         msg.__retryCount = nil
       end
     end
-  end
-  if msp.queue and type(msp.queue.clear) == "function" then
-    msp.queue:clear()
   end
   msp.queue = nil
   msp.queueRef = nil

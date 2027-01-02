@@ -1,0 +1,9 @@
+{
+  "id": "developer-pages-own-requests",
+  "name": "Developer pages and the queue",
+  "commands": [
+    "lua5.3 bin/developer/verify_pages_clear_own_requests.lua"
+  ],
+  "step": "Check a developer page drops only its own requests",
+  "rationale": "The API Tester, MSP Speed and MSP Experiments emptied the whole queue when they were left or a test began, and a save of another page that was still on its way went with it."
+}

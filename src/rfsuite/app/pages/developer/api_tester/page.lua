@@ -578,9 +578,9 @@ function M.onClose()
   ui.connTimer = nil
   local runtimeState = MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState() or nil
   local queue = runtimeState and runtimeState.queue or nil
-  if queue and type(queue.clear) == "function" then
-    queue:clear()
-  end
+  -- Only what this page asked for: the save of a page left before can still be on its way. By the page's own name
+  -- (ui/home.lua, mspClientForMenu): a close that was stopped is made again while another page is the queue's default.
+  if queue and type(queue.clear) == "function" then queue:clear("page:developer_api_tester_page") end
   if Common and type(Common.resetPageState) == "function" then
     Common.resetPageState(ui, {
       clearRebuild = true,
