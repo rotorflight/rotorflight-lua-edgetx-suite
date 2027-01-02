@@ -1,0 +1,1 @@
+- ***Setup > Model* warns when a parameter uses a global variable that in-flight tuning changes as well (`setup/model`)**
