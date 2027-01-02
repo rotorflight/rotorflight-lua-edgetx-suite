@@ -1,0 +1,8 @@
+{
+  "id": "service-tile",
+  "name": "What the service widget's tile says about the connection",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_service_tile.lua"
+  ],
+  "step": "Check the service widget's status line"
+}

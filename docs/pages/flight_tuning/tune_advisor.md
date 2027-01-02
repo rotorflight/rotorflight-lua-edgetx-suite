@@ -11,6 +11,9 @@ disarm, the radio saves that flight's measurements. This page combines your last
 at a time for each axis. Press *Save* in the header to write the suggested changes for the shown axis to the
 flight controller, or make them yourself on *PIDs*, *Rates* or *PID Controller*. Then fly again and come back.
 
+*Save* here needs none of the three. In the menu *PIDs* shows from [user level](../settings/general.md#user-levels)
+*Intermediate*, *PID Controller* on *Advanced*; *Rates* shows on every level.
+
 The flight controller counts only acro flight while spooled up and airborne, with the heli moving: a moment counts
 only when the heli has turned at 40 deg/s or more, summed over the three axes, within the last 2 seconds, so calm
 hovering counts nothing. Time in Angle, Horizon, Trainer, Altitude hold, Rescue, GPS rescue or failsafe is left out. A useful set is about
@@ -205,7 +208,7 @@ flight controller for the active profiles before each of its writes and stops th
   does not write it, so nothing of it is recorded: the range then counts from the values you have now, or from your
   own values recorded by an earlier *Save* with Actual, Quick or Rotorflight rates. The reasons say how far it
   already is, for example "FF is already 36%
-  below your setting. Set it on the PIDs page to go further." This counts every change on a rate row: under polar
+  below your setting. Set it on the PIDs page (from user level Intermediate) to go further." This counts every change on a rate row: under polar
   cyclic the roll and pitch FF steps both move the one *Cyclic* row, and full-stick cuts lower it too. A step back toward your own value
   is never held back by this range. With FF held there, the stops are not told to fix FF first, and P is not raised.
 - **Full stick asks for more rate than the heli reaches** (roll and pitch), with the cyclic at its limit: lower
@@ -291,7 +294,7 @@ writable.
 If saving fails, you see what may still be active until a restart:
 
 - "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then
-  check PIDs, Rates and PID Controller." means every write went through and the save to the flight
+  check PIDs, Rates and PID Controller (user level Advanced)." means every write went through and the save to the flight
   controller's memory was sent, but it was refused or not answered. The new values are active, and whether they were stored cannot be told:
   the flight controller may have stored them and only its answer was lost, and one that refused the save because it
   was armed stores them when it is disarmed. After the restart the pages show what the flight controller has

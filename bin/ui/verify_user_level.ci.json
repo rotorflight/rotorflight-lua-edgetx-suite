@@ -1,0 +1,9 @@
+{
+  "id": "user-level",
+  "name": "User levels in the menu",
+  "commands": [
+    "lua5.3 bin/ui/verify_user_level.lua"
+  ],
+  "step": "Check which menu entries each user level shows, and that no level leaves an empty menu",
+  "rationale": "A new page is in the menu of every pilot unless its entry names a level, and a level on the wrong entry leaves a menu that opens onto nothing. This walks the real manifest, registry, settings store, tool and rolling menu on all three levels, opens every page a dashboard key or the setup wizard leads to as a Beginner, and checks that a settings file that cannot be read never costs the stored level."
+}

@@ -14,6 +14,7 @@ Smart ESC. Saving reboots the flight controller.
 
 *Configuration* → *Setup* → *ESC & Motors* → *SRXL2 ESC*
 
+In the menu from user level *Advanced*.
 Needs MSP API 12.10. Lit only while the flight controller reports the SRXL2 ESC telemetry
 protocol, which it sets by itself once a serial port carries the *SRXL2 ESC* function
 (*Setup* → *Ports*) and the flight controller has rebooted. Read-only while the model is armed.

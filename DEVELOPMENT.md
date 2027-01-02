@@ -227,6 +227,10 @@ values) are not enforced.
 Follow the indentation of the file you are editing and avoid reformatting untouched lines — a
 whitespace-only diff buries the change a reviewer is looking for.
 
+Lua allows 200 active locals in a file's top level. `bin/core/verify_main_chunk_locals.lua` compiles every Lua file under
+`src/`, warns below 20 free places and is red below 5. When it names a file, put new helpers into the module that owns
+the feature, or inside the function or the `do ... end` block that uses them.
+
 
 ## Continuous integration
 

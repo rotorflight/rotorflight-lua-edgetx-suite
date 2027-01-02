@@ -12,6 +12,7 @@ Configures the gyro filters that remove vibration noise: two lowpass filters, tw
 
 *Configuration* → *Flight Tuning* → *Advanced* → *Filters*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

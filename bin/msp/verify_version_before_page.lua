@@ -47,6 +47,7 @@ for _, silent in ipairs({ false, true }) do
     w.home = w.widget._toolHost.home
     w.state = find(w.home.run, "state")
     local menu = w.state.menu
+    menu.setUserLevel(3)
     for _, section in ipairs(_G.rfsuite.require("app/manifest.lua").sections) do
       if section.id == "configuration" then menu.sectionPages = section.pages end
     end

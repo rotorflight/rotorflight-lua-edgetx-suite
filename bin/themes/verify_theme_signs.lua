@@ -563,9 +563,9 @@ if selfTest then
   local RUNTIME, COMMON = "widgets/dashboard/runtime.lua", "widgets/dashboard/objects/common.lua"
   local DERIVED, API, ESC = "widgets/dashboard/derived.lua", "widgets/dashboard/theme_api.lua", "lib/esc_status.lua"
   local MUTATIONS = {
-    { "link", "the time kept through a loss", RUNTIME, "local state, upAt = self.state, connected and runtimeState.linkUpAt", "local state, upAt = self.state, runtimeState.linkUpAt or self.upBefore\n  self.upBefore = upAt" },
-    { "link", "the time counted by the dashboard itself", RUNTIME, "local state, upAt = self.state, connected and runtimeState.linkUpAt",
-      "if not connected then self.upBefore = nil elseif not self.upBefore then self.upBefore = now end\n  local state, upAt = self.state, self.upBefore" },
+    { "link", "the time kept through a loss", RUNTIME, "local upAt = connected and runtimeState.linkUpAt", "local upAt = runtimeState.linkUpAt or self.upBefore\n  self.upBefore = upAt" },
+    { "link", "the time counted by the dashboard itself", RUNTIME, "local upAt = connected and runtimeState.linkUpAt",
+      "if not connected then self.upBefore = nil elseif not self.upBefore then self.upBefore = now end\n  local upAt = self.upBefore" },
     { "link", "parts of a second handed on", RUNTIME, "(now - upAt) // 1 | 0", "(now - upAt)" },
     { "battery", "read on every tick", RUNTIME, "now - self._txBatteryAt < TX_BATTERY_SECONDS", "false" },
     { "battery", "read once for good", RUNTIME, "now - self._txBatteryAt < TX_BATTERY_SECONDS", "true" },

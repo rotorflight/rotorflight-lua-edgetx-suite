@@ -15,6 +15,7 @@ own governor, without unplugging anything.
 
 *Configuration* → *Setup* → *ESC & Motors* → *ESC Tools* → *XDFly*
 
+In the menu from user level *Advanced*.
 Lit only while the flight controller reports this ESC telemetry protocol. Read-only while
 the model is armed.
 

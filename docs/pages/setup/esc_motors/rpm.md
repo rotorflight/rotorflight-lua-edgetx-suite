@@ -13,6 +13,7 @@ Saving reboots the flight controller.
 
 *Configuration* → *Setup* → *ESC & Motors* → *RPM*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings

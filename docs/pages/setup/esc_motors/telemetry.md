@@ -13,6 +13,7 @@ wire is driven, and the correction factors applied to what the speed controller 
 
 *Configuration* → *Setup* → *ESC & Motors* → *Telemetry*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed. Needs MSP API 12.06 or later; an older flight controller
 gets a message instead of the settings.
 

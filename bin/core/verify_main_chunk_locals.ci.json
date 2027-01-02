@@ -1,0 +1,9 @@
+{
+  "id": "main-chunk-locals",
+  "name": "Every file keeps room under the Lua locals limit",
+  "commands": [
+    "lua5.3 bin/core/verify_main_chunk_locals.lua --self-test",
+    "lua5.3 bin/core/verify_main_chunk_locals.lua"
+  ],
+  "step": "Compile every source file with room to spare under 200 top-level locals"
+}

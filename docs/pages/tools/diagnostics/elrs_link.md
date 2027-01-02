@@ -18,6 +18,7 @@ still owns its existing confirmation, arming, and write gates.
 
 *Tools* → *Diagnostics* → *ELRS Link*
 
+In the menu from user level *Intermediate*.
 The menu entry is locked while the model is armed. The page needs a connected model on CRSF
 telemetry; without one it says so and reads nothing.
 
