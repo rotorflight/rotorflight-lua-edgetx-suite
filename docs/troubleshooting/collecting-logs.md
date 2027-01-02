@@ -105,7 +105,7 @@ belongs to, the date and time the session started, the radio, the screen size, t
 version, the suite version, the build and the language. *build* changes with every change to the
 installed files, so two installations of the same version can be told apart by it.
 
-**Every five seconds each part of the suite writes a state line** at *INFO*:
+**Every five seconds the dashboard, the tool and the background decoder each write a state line** at *INFO*:
 
 ```
 state: instruction budget 12% now, 41% peak/5s, 97% peak since load, 58 objects, lua 1293 kB, free 1933 kB, cpu 38%, ui 30 fps / 21%, peak work scene, lua peak 1410 kB, theme=system/grid, decoder dash, 40 frames, 0 gaps

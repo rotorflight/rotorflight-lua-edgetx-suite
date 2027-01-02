@@ -6,6 +6,8 @@
 --                  not asked for on every read; a word that turns up later is taken;
 --   stopped        a word that stops while the link stays up does not stand before a sensor that arrives;
 --   link lost      a word the radio no longer receives is not taken up again after the reset;
+--   at once        the three profiles read in one look are what three reads answer, in each of these states, on the
+--                  read that follows a change too, and ask the radio for the word once instead of three times;
 --   armed          armed from either source is armed, in both directions: an older disarmed word must
 --                  not hide armed flags, nor older disarmed flags an armed word; disarmed only when
 --                  no current source says armed. An old reading hides no current one.
@@ -137,6 +139,92 @@ for _, word in ipairs(STATES) do
   end
 end
 
+-- The three in one look (Sensors.getProfiles) against three reads, two modules over the same radio: through every change of
+-- the word and of the own sensors, on each read and not only once it has settled.
+do
+  local ROWS = { "SCFG", "PID#", "RTE#", "BAT#" }
+  local function module() return assert(loadfile("src/rfsuite/lib/sensors.lua"))() end
+  local odd, told, reads = 0, {}, 0
+  for first = 0, 80 do
+    -- What each row does: 0 none, 1 stopped, 2 arriving, for the word and for the own sensors, before and behind the change.
+    local before, after, word = first % 9, first // 9, nil
+    values, live, clock = {}, {}, clock + 4000
+    local together, apart = module(), module()
+    local function set(state, shift)
+      for i, name in ipairs(ROWS) do
+        local what = i == 1 and state % 3 or state // 3
+        if what == 0 then values[name], live[name] = nil, nil
+        else values[name], live[name] = i == 1 and SCFG + shift or 1 + shift, what == 2 end
+      end
+    end
+    for step = 1, 80 do
+      if step == 1 then set(before, 0) elseif step == 41 then set(after, 1) end
+      clock = clock + 50
+      together.passBegins() apart.passBegins()
+      local p, r, b = together.getProfiles()
+      local p3, r3, b3 = apart.getValue("pid_profile"), apart.getValue("rate_profile"), apart.getValue("battery_profile")
+      reads = reads + 1
+      if p ~= p3 or r ~= r3 or b ~= b3 then
+        odd = odd + 1
+        if #told < 3 then told[#told + 1] = string.format("states %d to %d, read %d: %s %s %s, not %s %s %s", before, after, step,
+          tostring(p), tostring(r), tostring(b), tostring(p3), tostring(r3), tostring(b3)) end
+      end
+      if step == 80 and after % 3 == 2 then word = p end
+    end
+    if after % 3 == 2 then eq(word, (SCFG + 1) & 7, "at once: the new word is what is read, states " .. before .. " to " .. after) end
+  end
+  eq(reads, 6480, "at once: every read was compared")
+  eq(odd, 0, "at once: reads that differ from three reads (" .. table.concat(told, "; ") .. ")")
+
+  -- With single reads in between, as SmartFuel makes them, and other sources that search: any of the four rows turning up late,
+  -- alone or together, is answered by the very same read.
+  odd, told, reads = 0, {}, 0
+  local met = 0
+  for singles = 0, 17 do
+    for comes = 1, 15 do
+      for stands = 0, 7 do
+        values, live, clock = {}, {}, clock + 4000
+        for i = 1, 3 do if stands >> (i - 1) & 1 == 1 then values[ROWS[i + 1]], live[ROWS[i + 1]] = 1, true end end
+        local together, apart = module(), module()
+        for read = 1, 24 do
+          clock = clock + 50
+          if read == 12 then
+            for i, name in ipairs(ROWS) do if comes >> (i - 1) & 1 == 1 then values[name], live[name] = i == 1 and SCFG or 2 + i, true end end
+          end
+          together.passBegins() apart.passBegins()
+          if read > 7 and read <= 7 + singles then together.getValue("battery_profile") apart.getValue("battery_profile") end
+          local p, r, b = together.getProfiles()
+          local p3, r3, b3 = apart.getValue("pid_profile"), apart.getValue("rate_profile"), apart.getValue("battery_profile")
+          together.getValue("altitude") apart.getValue("altitude")
+          reads = reads + 1
+          if p3 == 3 and r3 == 2 and b3 == 4 then met = met + 1 end
+          if p ~= p3 or r ~= r3 or b ~= b3 then
+            odd = odd + 1
+            if #told < 2 then told[#told + 1] = string.format("%d single reads, rows %d on %d, read %d: %s %s %s, not %s %s %s", singles, comes, stands, read,
+              tostring(p), tostring(r), tostring(b), tostring(p3), tostring(r3), tostring(b3)) end
+          end
+        end
+      end
+    end
+  end
+  eq(odd, 0, "at once: beside single reads, reads that differ from three reads (" .. table.concat(told, "; ") .. ")")
+  eq(met > 1000, true, "at once: the word was met beside single reads (control, " .. met .. " of " .. reads .. ")")
+
+  start(with({ SCFG = SCFG }))
+  settled("pid_profile")
+  local source, count = getSourceValue, 0
+  getSourceValue = function(name) if name == "SCFG" then count = count + 1 end return source(name) end
+  local pid, rate, battery = Sensors.getProfiles()
+  eq(count, 1, "at once: the word is looked at once")
+  eq(pid * 100 + rate * 10 + battery, 324, "at once: the three of the word")
+  -- Nothing kept: the next look, in the same moment, answers what the radio has by then.
+  values.SCFG = SCFG + 1
+  eq((Sensors.getProfiles()), 4, "at once: the next look sees the new word, in the same clock tick")
+  live.SCFG, live["PID#"], values["PID#"] = false, true, 6
+  eq((Sensors.getProfiles()), 6, "at once: a word that has just stopped does not stand for an own sensor that arrives")
+  getSourceValue = source
+end
+
 start({ STAT = STAT, SCFG = SCFG })
 settled("governor"); live.STAT, live.SCFG = false, false
 eq(settled("governor"), 4, "stopped: the last value stands where nothing else arrives")
@@ -157,6 +245,21 @@ start({ STAT = 1, ARM = 3 })
 eq(settled("armflags"), 3, "silent: armed before")
 values.ARM, live.STAT = 2, false
 eq(settled("armflags") & 1, 0, "silent: a word that went silent while armed does not hold the craft armed")
+-- The same where the armed state came from the word: what was read of it before does not stand once it is silent.
+start({ STAT = 1, ARM = 2 })
+eq(settled("armflags") & 1, 1, "silent: armed from the word")
+live.STAT = false
+eq(Sensors.getValue("armflags") & 1, 0, "silent: a word read as armed is not held, on the next read")
+
+-- Neither waits nor is held: a word that turns armed, or disarmed, is taken by the next read of the same pass.
+start({ STAT = 0, ARM = 2 })
+settled("armflags")
+Sensors.passBegins()
+eq(Sensors.getValue("armflags") & 1, 0, "same pass: disarmed")
+values.STAT = 1
+eq(Sensors.getValue("armflags") & 1, 1, "same pass: the word turned armed between two reads")
+values.STAT = 0
+eq(Sensors.getValue("armflags") & 1, 0, "same pass: and disarmed again")
 
 -- The flags keep their other bits, so nothing that compares the whole value sees a change but the edge.
 start({ STAT = 1, ARM = 2 })

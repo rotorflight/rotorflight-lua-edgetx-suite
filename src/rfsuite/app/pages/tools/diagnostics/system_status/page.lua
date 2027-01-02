@@ -10,8 +10,8 @@
 -- The page reads the radio's telemetry sensors and sends nothing to the flight controller. The
 -- sensors are the one path both links share: on CRSF they are written by the suite's background
 -- decoder, on S.Port by the radio itself. They are read here directly with getSourceValue(), not
--- through Sensors.getValue(): that one takes the five shared fields from the packed words whenever
--- the dedicated sensor is absent, so the comparison would set the word against itself. Only the
+-- through Sensors.getValue(): that one takes the five shared fields from the packed words
+-- themselves, so the comparison would set the word against itself. Only the
 -- sensor names are taken from lib/sensors.lua, so both read the same sensors.
 --
 -- A moving value is not a rebuild. The value column is drawn through closures that return strings
@@ -43,6 +43,9 @@ local READ_INTERVAL_SEC = 0.5
 -- A source whose sensor the model does not carry is looked for again this often: EdgeTX adds a
 -- sensor while discovery is on and the first frame carrying it arrives.
 local SEARCH_INTERVAL_SEC = 2.0
+-- Behind a longer pause between two reads, the tool stopping its pages while the model is armed
+-- above all, the word may come from another flight controller.
+local UNSEEN_SEC = 2.0
 
 local ROW_H = 30
 
@@ -138,6 +141,8 @@ local function loadNames(i18n)
       blackbox_full = pageText(i18n, "blackbox_full", "Blackbox full"),
       rpm_source_active = pageText(i18n, "rpm_source_active", "RPM source active"),
       governor_mode = pageText(i18n, "governor_mode", "Governor mode"),
+      flight_mode = pageText(i18n, "flight_mode", "Flight mode"),
+      arming_block = pageText(i18n, "arming_block", "Arming blocked by"),
     },
     -- failsafePhase_e (flight/failsafe.h)
     failsafe = {
@@ -193,6 +198,54 @@ local function loadNames(i18n)
       Common.t(i18n, "setup_governor", "mode_electric", "ELECTRIC"),
       Common.t(i18n, "setup_governor", "mode_nitro", "NITRO"),
     },
+    -- telemetryFlightMode_e (telemetry/status.h)
+    flightMode = {
+      [0] = pageText(i18n, "flight_mode_acro", "Acro"),
+      pageText(i18n, "flight_mode_angle", "Angle"),
+      pageText(i18n, "flight_mode_horizon", "Horizon"),
+      pageText(i18n, "flight_mode_trainer", "Trainer"),
+    },
+    -- What a 0 in these two fields reads as until the firmware is known to send them (fieldsSent)
+    unproven = {
+      flight_mode = pageText(i18n, "flight_mode_unproven", "Acro or not sent"),
+      arming_block = pageText(i18n, "arming_block_unproven", "Nothing or not sent"),
+    },
+  }
+end
+
+-- What blocks the arming, by the number in the word: armingDisableFlags_e (fc/runtime_config.h), each
+-- flag at its bit number plus 1, in the words the dashboard has for them. Resolved with the first word
+-- that needs it, so the pass that builds the page does not carry it.
+local function loadArmingReasons(i18n)
+  return {
+    [0] = pageText(i18n, "arming_block_none", "Nothing"),
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_0") or "No Gyro",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_1") or "Fail Safe",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_2") or "RX Fail Safe",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_3") or "Bad RX Recovery",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_4") or "Box Fail Safe",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_5") or "Governor",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_6") or "RPM Signal",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_7") or "Throttle",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_8") or "Angle",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_9") or "Boot Grace Time",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_10") or "No Pre Arm",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_11") or "Load",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_12") or "Calibrating",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_13") or "CLI",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_14") or "CMS Menu",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_15") or "BST",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_16") or "MSP",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_17") or "Paralyze",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_18") or "GPS",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_19") or "Resc",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_20") or "RPM Filter",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_21") or "Reboot Required",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_22") or "DSHOT Bitbang",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_23") or "Acc Calibration",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_24") or "Motor Protocol",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_25") or "Override",
+    i18n and i18n.t and i18n.t("app.modules.fblstatus.arming_disable_flag_26") or "Arm Switch",
   }
 end
 
@@ -210,6 +263,8 @@ local ENUM_NAMES = {
   rescue_state = "rescue",
   governor_state = "govState",
   governor_mode = "govMode",
+  flight_mode = "flightMode",
+  arming_block = "armingBlock",
 }
 
 local function enum(table_, value)
@@ -301,6 +356,21 @@ local function kindText(names, entry)
   return names[entry.kind] or names.none
 end
 
+-- The flight mode and the arming block came to System Config later than the word itself, and under
+-- the same MSP API version: from firmware without them both read 0, which is also "acro" and
+-- "nothing". Any other value in either proves that this firmware sends them, and that holds for as
+-- long as the page sees the word arrive; behind a gap it may be another flight controller.
+local function fieldsSent(entry, decoded)
+  local inWord = decoded ~= nil and ((decoded.flight_mode or 0) ~= 0 or (decoded.arming_block or 0) ~= 0)
+  local known = entry.sent
+  entry.sent = entry.kind == "live" and (known or inWord)
+  local Log = _G.rfsuite.Log
+  if entry.sent and not known and Log then
+    Log.emit("rfsuite.system_status", "this firmware sends the flight mode and the arming block", "debug")
+  end
+  return entry.sent or inWord
+end
+
 local function formatWord(names, prefix, entry, fields)
   local text = state.text
   text[prefix] = kindText(names, entry)
@@ -309,6 +379,8 @@ local function formatWord(names, prefix, entry, fields)
   local source = prefix == "status" and "system_status" or "system_config"
   local decoded = SystemState and SystemState.decode(source, word)
   entry.decoded = decoded
+  local sent = fieldsSent(entry, decoded)
+  if sent and not names.armingBlock then names.armingBlock = loadArmingReasons(state.i18n) end
   if not decoded then
     text[prefix .. "_raw"] = nil
     for i = 1, #fields do text[fields[i][1]] = nil end
@@ -316,8 +388,9 @@ local function formatWord(names, prefix, entry, fields)
   end
   text[prefix .. "_raw"] = string.format("0x%08X", word)
   for i = 1, #fields do
-    local f = fields[i]
-    text[f[1]] = formatField(names, f[1], decoded[f[1]])
+    local key = fields[i][1]
+    local value = decoded[key]
+    text[key] = not sent and value == 0 and names.unproven[key] or formatField(names, key, value)
   end
 end
 
@@ -347,6 +420,7 @@ local function shapeOf()
 end
 
 local function readAll(now)
+  if now - state.lastReadAt > UNSEEN_SEC then sourceEntry("system_config").sent = nil end
   state.lastReadAt = now
   -- Loaded on the first read rather than in the build: only the read needs its name lists.
   if not Sensors then Sensors = loadModule("lib/sensors.lua") end

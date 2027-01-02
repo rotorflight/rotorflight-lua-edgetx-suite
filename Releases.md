@@ -1,5 +1,95 @@
 # 0.4.1
 
+### Please read first
+
+These faults are known and not repaired in this snapshot. 0.4.0 has them as well.
+
+- **A motor can still start again by itself in the setup wizard. Before any motor test take the main and tail blades off, secure the helicopter, and stay clear also after the motor has stopped.** When a value is lost on a weak link in *ESC & spin test* or *Tail motor*, the motor can stop and start again before the page notices (#1530). In the ESC calibration that can be full throttle with the battery connected. Take the pinion out of mesh, or hold the helicopter down with your hands clear of the rotor head and the gears. Do not calibrate an ESC over a slow link.
+- **Enter the right *Cell count* under *Setup* → *Power* → *Battery*, save, and plug the pack in again.** Where the page has *Edit Battery*, do it for each battery profile you use. At 0, SmartFuel calculated on the radio from the voltage can show 100 % for a pack that is far from full when there is no *Cel#* sensor (#1526).
+- **Do not fly by a SmartFuel calculated on the radio alone.** When the radio reads the pack voltage as 0 for a moment in flight, the estimate starts anew and is far too low for the rest of the flight. The callouts and the empty alarm go by it (#1561). Fly by time and voltage as well.
+- **Check ranges on *Modes* and *Adjustments* that you set before 0.4.0 on a channel that is reversed on the radio's *Outputs* page, or whose end points were changed** (#1513). Disconnect the motor, move the switch through, wait two seconds at each position, and compare the position shown with the range.
+
+### What is different now
+
+- **After three saves the flight controller restarts by itself:** *Blackbox* → *Configuration* when the device, the logging rate or a debug value was changed, *Servos* → *PWM Output* when the *Rate* was changed, and *ELRS Link* with *ELRS -> RF* where it is needed. Until now you had to disconnect the battery for the new value to count. The servo page asks first, since the servos can move. If the notice says that the restart was not confirmed, switch the flight controller off and on.
+- **The dashboard shows a dash for what it has not read.** *Disarmed*, *Safe* and *Ready* come only once the arm state was read, and the figures of the last helicopter, its battery level among them, are gone when you connect another one. A dash that stays usually means that a sensor does not arrive. Look under *Setup* → *Telemetry*.
+- **Outputs held with `*` let go by themselves.** On *Trims*, *Tail* and *Geometry* under *Setup* → *Mixer* and on the two *Servos* pages a servo or mixer output is released a few seconds after the radio falls silent. This needs firmware that knows the time limit (the coming 4.7); with 4.6 the output stays held until it is released or the flight controller is restarted. *Back* asks on these pages before it drops a change.
+- **The tool closes behind its last writes.** From the *Tools* menu it waits up to five seconds for a save that is still running. If it says *Not everything reached the flight controller. Switch it off and on before you fly.*, do that and check the values.
+- **The suite opens again sooner.** With the flight controller connected and the model disarmed, the dashboard returns the closed suite's memory in small steps. From about five seconds after the close it usually opens without the wait there was before; opened at once, it can still take a moment.
+- **Arming ends a save that is still running while the tool closes.** If you armed right behind a save, switch the flight controller off and on before you fly. Then open that page again and check its values: where they are the old ones, save again. The dashboard usually tells you after the disarm, at its lower edge, that a save was cut short. Better: wait for the result of a save before you arm.
+- **The quick menu of the dashboard can open 22 pages of the suite,** PIDs, Governor, ELRS Link and the Tune Advisor (firmware 4.7) among them. Choose under *System* → *Settings* → *Dashboard* → *Quick Settings* first the area and then the page. They do not open while the suite reads the model as armed.
+- **Six governor settings are on the radio now:** *Autorotation timeout* under *Setup* → *Governor* → *General*; *Throttle fallback drop*, *Fallback precompensation*, *Governed spoolup*, *Voltage compensation* and *Dynamic minimum throttle* under *Flight Tuning* → *Governor*.
+- **Buttons of the full-screen dashboard answer a longer press,** and the small menu and tool controls answer a tap just beside them.
+- **A theme from the updater can take the place of the shipped one of the same name.** The list then says *(installed)* behind it, and your settings stay. If you remove it, the shipped one is back. If you had chosen an installed theme of such a name before, look at its settings once: it has those of the shipped one now.
+- **A theme made for a newer suite says so** on the dashboard and on the *Theme* page. Some of it may not work then.
+- **In-flight tuning refuses what it cannot do safely** and names it: a slot of yours that would step its value by itself, and a tuning channel that is reversed or changed on the *Outputs* page.
+
+### Please test
+
+This snapshot is for testing. Check your settings, the failsafe and every control before you fly with it. On a radio two test builds were tried. The last one, with everything that is in this snapshot but the lighter start of a flight with @KSE4, @KSE5 and @Kevd (#1613) and two small repairs in #1611, was flown with a TX15 and the theme Cockpit, on a development build of firmware 4.7, without a problem. The one before was tried on the bench with a TX15: six run-ups with Deck and Urban in full screen, pages opened from the quick menu, a change of theme and the buttons. Everything else ran only in the radio simulator with a simulated flight controller or in tests on a computer, two helicopters one after the other among it. Please try these in particular and report what you see, with your radio, its EdgeTX version and the Rotorflight version:
+
+- **The dashboard through a whole flight,** in full screen with the theme you use: connect, arm, fly, land, and after the landing. If it stops, shows a message or stays empty, take a photo of it and send the log.
+- **Two helicopters with one radio model:** connect one, disconnect it, connect the other. No figure of the first one may be left.
+- **The saves that restart the flight controller,** with the motor disconnected and the linkages free: change the Blackbox logging rate, save, and check that a log is written.
+- **The buttons in full screen,** short, long and just beside the glyph.
+
+EdgeTX 2.12.6 or later is recommended, 2.11.9 or later on the 2.11 line: earlier versions lose a little memory each time a script rebuilds its screen.
+
+### Features & Enhancements
+
+- **Back asks about unsaved changes on *Trims*, *Swash Geometry* and both *Servos* pages (`setup/mixer`, `setup/servos`) (#1578)**
+- **Autorotation timeout, fallback drop and the four governor switches can now be set on the radio (`flight_tuning/governor`) (#1597)** (#1461)
+- **The dashboard's quick menu can open pages of the suite, chosen by area and entry (`settings/dashboard/quick_menu`) (#1602)**
+- **A theme installed with the updater takes the place of the shipped one of the same name, with its settings (`widgets/dashboard/theme_api`) (#1611)**
+- **A dashboard theme can take more from the suite, and one made for a newer suite says so (`widgets/dashboard/theme_api`) (#1611)**
+
+### Bug Fixes & Improvements
+
+- **A model armed while the tool closes gets no more of a running save, and no restart; the dashboard says so after the disarm (`ui/home`) (#1590)**
+- **The start of a flight leaves more room under EdgeTX's instruction limit with the @KSE4, @KSE5 and @Kevd themes (`widgets/dashboard`) (#1613)**
+- **The low-voltage alert keeps the detected cell count when the dashboard starts anew in flight (`dashboard`) (#1598)**
+- **The dashboard shows a dash, not disarmed, safe or ready, until the arm state was read, and announces no governor state at connect (`widgets/dashboard`) (#1596)** (#1552)
+- **Buttons of the full-screen dashboard also answer a press held longer than 0.4 seconds, the menu and tool controls a tap just beside them (`widgets/dashboard`) (#1581)**
+- **@KSE4, @KSE5 and @Kevd, and @AERC before the flight, show a lost head speed signal in red instead of the green of a working governor (`widgets/dashboard`) (#1473)** (#1459)
+- **The governor box of the classic themes shows its states and the reasons against arming in German too, written out: a long text takes two lines or a smaller font (`widgets/dashboard/objects/text`) (#1473)**
+- **Opening a page from the dashboard's rolling menu could switch the widget off with trace logging on; the menu now leaves the screen before the page loads (`widgets/dashboard`) (#1602)**
+- **The dashboard no longer shows the last helicopter's figures; a value this one has not sent is a dash (`widgets/dashboard`) (#1610)** (#1585)
+- **A flight begins without loading Deck, Grid or Urban a second time, which leaves more room under EdgeTX's instruction limit (`widgets/dashboard`) (#1609)**
+- **German pages use German words for telemetry, pitch, yaw, the sticks and the selected battery (`i18n/de`) (#1604)**
+- **A user theme's governor box without a `bgcolor` stands on a white tile: a state colour that is white gives way to the text colour there too (`widgets/dashboard/objects/text`) (#1473)**
+- **In-flight tuning's setup check names a reversed or moved output of its channels (`settings/dashboard/inflight`) (#1582)** (#1451)
+- **In-flight tuning holds no slot that would step its parameter by itself, and names it (`widgets/dashboard/inflight`) (#1582)** (#1469)
+- **The documentation of Modes says that ARM has to be off once before the model can arm after a save: with several ranges joined by OR the switch has to leave all of them (`setup/controls/modes`) (#1598)**
+- **`*` on a setup page is shown as on once the flight controller has confirmed it (`app/pages/lib/live_override`) (#1578)**
+- **A servo or mixer output held with `*` on a setup page is let go by itself soon after the radio falls silent (`app/pages/lib/live_override`) (#1578)** (#1436)
+- **Leaving a page or switching `*` off lets the outputs go also when the link drops right after it (`app/pages/lib/live_override`) (#1578)**
+- **A moment's SD card fault no longer puts the defaults, or values the pilot has discarded, into the radio's settings file (`lib/preferences`, `settings`) (#1571)**
+- **A changed Blackbox device, logging rate or debug value, servo rate, or ELRS link taken over into the flight controller now restarts it after the save, so that the new value is used (`tasks/msp/save_pipeline`) (#1599)** (#1553)
+- **Rows with several fields end in one column with the other rows, and section titles clear their line (`ui/controls`) (#1604)**
+- **The suite's colours no longer stay wrong when the radio cuts a call short while they are prepared (`lib/color_schemes`) (#1567)** (#1543)
+- **The dashboard searches for few sensors at a time also behind a long memory collection (`tasks/events/runtime.lua`, `lib/sensors.lua`, `docs/developer/background-tasks.md`) (#1580)**:
+  - Two seconds after the link is lost, and once a connect is through, the suite collects its memory. Where that takes longer than a second on a radio, a telemetry read behind it in the same pass could search for all sensors that were due in one go, instead of a few. That adds to a pass that EdgeTX stops at its instruction limit. The limit on searches now holds there too.
+- **Armed again right after a landing with a loss of telemetry, the model now usually keeps its battery warnings and fuel reading (#1586)** (`tasks/events/onconnect`) (#1446)
+- **The dashboard no longer keeps the last helicopter's theme, or misses a changed theme setting, where the radio cut the change off (`widgets/dashboard`) (#1587)**
+- **The theme checker asks `active` and `file` as the radio does, and a theme that shows a lost link is held to it without the optional facts, too (`bin/themes/validate.lua`) (#1584)**
+- **The transmitter's battery is no longer read for a theme's view that the waiting screen has closed (`widgets/dashboard/runtime.lua`) (#1584)**
+- **The dashboard is less likely to stop at the landing after a lost link, with a theme that draws itself (`widgets/dashboard`) (#1592)**
+- **Deck shows MAIN POWER LOST and long German names in full, and Default draws 100 % link quality as large as its neighbours (`themes/deck`, `themes/default`) (#1604)**
+- **Long tile names break between syllables and stay inside their tile (`ui/tiles`) (#1604)**
+- **Closing the tool from the Tools page waits up to five seconds for a running save, a tried value and an override's release, and says so if they did not arrive (`ui/home`) (#1578)**
+- **The dashboard no longer stops with an error when it has to drop the main menu while Alignment or Model is open (`widgets/dashboard/tool_host`, `ui/home`) (#1566)** (#1532)
+- **Opening the suite again soon after it was closed can take less long: the dashboard returns its memory in small steps meanwhile (`widgets/dashboard`) (#1601)**
+- **A long name in a row with two fields gets more room, and the fields give it (`flight_tuning/advanced`, `setup/radio_config`) (#1604)**
+- **A theme of the pilot's own is loaded like a shipped one (`widgets/dashboard`): (#1607)**
+  - It is no longer loaded while the radio creates the widget, where it shared one call with the settings, but on the first passes behind the waiting screen. That leaves both more room to EdgeTX's instruction limit.
+  - Where the file of its screen is stopped at that limit there, or behind a change of theme, the dashboard asks for it again on the next passes, three times in all, before the Default theme takes its place.
+- **A voltage gauge follows the flight controller's cell voltages when they arrive after the first screen or are changed (`widgets/dashboard`) (#1596)** (#1551, #1523)
+- **The German link card and the button that reverses the mixer show their whole text (`helicopter_setup`) (#1604)**
+
+### Performance & Build System
+
+- **"SNR" and "Downlink SNR" have entries of their own again in the English and the German word list, so a language translated from it gets both; CI now compares the lists with the recordings (`bin/sound-generator`) (#1560)**
+
 # 0.4.0
 
 ### Please read first

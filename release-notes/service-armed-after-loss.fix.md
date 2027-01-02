@@ -1,0 +1,1 @@
+- **With only the service widget on a model, the suite connects again after a link lost in flight, even if no armed state is received any more (`widgets/service`)** (#1331)

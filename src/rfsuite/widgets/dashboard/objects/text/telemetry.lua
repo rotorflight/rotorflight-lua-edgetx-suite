@@ -99,6 +99,12 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
   local lastTransform = nil
   local cachedText = nil
 
+  -- Where the box gives none of its parts as a function, its text goes by the reading alone: the units are settings, and
+  -- saving one builds the dashboard again. So a reading that has not moved is seen as such before anything is worked out.
+  local still = type(cfg.source) == "string"
+    and not (cfg.unitDynamic or cfg.transformDynamic or cfg.decimalsDynamic)
+  local lastRead = nil
+
   local textGetter = function()
     local source = cfg.source
     if cfg.sourceDynamic then
@@ -106,6 +112,8 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
     end
 
     local raw = source ~= nil and mapSourceFast(source, state, utils) or nil
+    if still and raw == lastRead and cachedText ~= nil then return cachedText end
+    local read = raw
 
     local unit = cfg.unit
     if cfg.unitDynamic then
@@ -142,6 +150,7 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
     end
 
     if raw == lastRaw and source == lastSource and unit == lastUnit and decimals == lastDecimals and transform == lastTransform and cachedText ~= nil then
+      lastRead = read
       return cachedText
     end
 
@@ -164,6 +173,7 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
 
     valueText = utils.applyLowResMaxChars(valueText, box, state, "max_chars_lowres")
     cachedText = valueText or "--"
+    lastRead = read
     return cachedText
   end
 
@@ -230,12 +240,15 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
   if colorRef == nil then
     local lastColorRaw = nil
     local cachedColor = nil
+    local lastColorRead = nil
     colorRef = function()
       local source = cfg.source
       if cfg.sourceDynamic then
         source = utils.resolveValue(source, box, state)
       end
       local raw = source ~= nil and mapSourceFast(source, state, utils) or nil
+      if still and raw == lastColorRead and cachedColor ~= nil then return cachedColor end
+      local read = raw
       local isTemp = (source == "esc_temp" or source == "mcu_temp" or source == "temp_esc" or source == "temp_mcu")
       local isFahr = isTemp and useFahrenheit()
       if isTemp and isFahr and type(raw) == "number" then
@@ -248,10 +261,12 @@ function Render.render(nodes, rect, box, state, themeCommon, utils)
       raw = utils.applyTransform(raw, transform)
 
       if raw == lastColorRaw and cachedColor ~= nil then
+        lastColorRead = read
         return cachedColor
       end
       lastColorRaw = raw
       cachedColor = utils.resolveTextColor(box, state, WHITE, raw, isFahr, compiledThresholds)
+      lastColorRead = read
       return cachedColor
     end
   end

@@ -3707,6 +3707,15 @@ return {
         rescue_climb = "Climb",
         rescue_hover = "Hover",
         rescue_exit = "Exit",
+        flight_mode = "Flight mode",
+        arming_block = "Arming blocked by",
+        flight_mode_acro = "Acro",
+        flight_mode_angle = "Angle",
+        flight_mode_horizon = "Horizon",
+        flight_mode_trainer = "Trainer",
+        arming_block_none = "Nothing",
+        flight_mode_unproven = "Acro or not sent",
+        arming_block_unproven = "Nothing or not sent",
         shared_fields = "Shared fields",
         column_word = "Packed",
         column_sensor = "Own sensor",
@@ -3714,7 +3723,7 @@ return {
         waiting = "Reading the telemetry sensors",
         no_sensors = "No sensor: press Discover new on the model's telemetry page. Both need MSP API 12.10 or later.",
         no_words = "Neither System Status nor System Config is received. Both need MSP API 12.10 or later.",
-        help_message = "The flight controller's packed status sensors, decoded; read from the radio twice a second.\nSystem Status: Receiving, Not current, Not received or No sensor in this model.\nSystem Config: the same for the configuration sensor.\nSensor: the radio sensor read. Raw value: the word as it arrived.\nShared fields: each value packed and from its own sensor (ARM, Gov, PID#, RTE#, BAT#); a mismatch shows (differs)."
+        help_message = "The flight controller's packed status sensors, decoded; read from the radio twice a second.\nSystem Status: Receiving, Not current, Not received or No sensor in this model.\nSystem Config: the same for the configuration sensor.\nSensor: the radio sensor read. Raw value: the word as it arrived.\nFlight mode: the mode in use; rescue and failsafe override it.\nArming blocked by: the most critical reason against arming; there can be more. With \"or not sent\" the firmware may not send it yet.\nShared fields: each value packed and from its own sensor (ARM, Gov, PID#, RTE#, BAT#); a mismatch shows (differs)."
       },
       diagnostics_fblstatus = {
         date = "Date",

@@ -1,0 +1,5 @@
+{
+  "id": "text-box",
+  "name": "The text of a box follows its reading in every frame, whatever the unit, the transform and the parts given as functions",
+  "commands": ["lua5.3 bin/dashboard/verify_text_box.lua"]
+}

@@ -4690,8 +4690,11 @@ function M.run(event, touchState)
         end
       end
 
-      -- Run MSP ticks to process the queued packets during shutdown (ticks 1 to 15)
-      if state.closeTicks <= 15 then
+      -- Run MSP ticks to process the queued packets during shutdown (ticks 1 to 15). In the dashboard only until the MSP runtime
+      -- has taken the model as armed: it has emptied the queue then, and until the tool is gone the dashboard announces nothing
+      -- and does not open the flight's record.
+      if state.closeTicks <= 15
+          and not (state.hosted and state.closeTicks > 0 and MspRuntime and MspRuntime.getState().lastArmed == true) then
         if MspRuntime and type(MspRuntime.tick) == "function" then
           pcall(MspRuntime.tick)
         end
@@ -5270,9 +5273,10 @@ function M.run(event, touchState)
           -- Sensors.active_paths is filled on the telemetry path only, so this stays nil under
           -- the simulator and a consumer has to cope with not being told.
           ts.lqSource = (Sensors.active_paths and Sensors.active_paths.link) or ts.lqSource
-          ts.profile = roundInt(Sensors.getValue("pid_profile") or ts.profile, ts.profile)
-          ts.rateProfile = roundInt(Sensors.getValue("rate_profile") or ts.rateProfile, ts.rateProfile)
-          ts.batteryProfile = roundInt(Sensors.getValue("battery_profile") or ts.batteryProfile, ts.batteryProfile)
+          local pid, rate, battery = Sensors.getProfiles()
+          ts.profile = roundInt(pid or ts.profile, ts.profile)
+          ts.rateProfile = roundInt(rate or ts.rateProfile, ts.rateProfile)
+          ts.batteryProfile = roundInt(battery or ts.batteryProfile, ts.batteryProfile)
           ts.armFlags = roundInt(armFlagsValue or ts.armFlags, ts.armFlags or 0)
           local armDisableFlagsValue = Sensors.getValue("armdisableflags")
           if type(armDisableFlagsValue) == "number" then
