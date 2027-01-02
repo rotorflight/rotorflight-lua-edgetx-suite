@@ -140,6 +140,7 @@ local function newHost()
     assert(module, "unstubbed module: " .. relative)
     return function() return module end
   end
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   host.page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(pageDir .. "/page.lua"))())
 
   function host:buildIfAsked()

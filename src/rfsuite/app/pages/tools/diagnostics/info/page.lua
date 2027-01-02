@@ -1,12 +1,6 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = assert(loadScript(fullPath, "t"))
-  return chunk()
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Version = nil
 local MspRuntime = nil
@@ -88,13 +82,13 @@ local state = {
 
 local function ensureCoreDeps()
   if not Version then
-    Version = loadModule("lib/version.lua")
+    Version = assert(_G.rfsuite.require("lib/version.lua"))
   end
   if not MspRuntime then
-    MspRuntime = loadModule("tasks/msp/runtime.lua")
+    MspRuntime = assert(_G.rfsuite.require("tasks/msp/runtime.lua"))
   end
   if not AsyncLoadUi then
-    AsyncLoadUi = loadModule("app/pages/lib/async_load_ui.lua")
+    AsyncLoadUi = assert(_G.rfsuite.require("app/pages/lib/async_load_ui.lua"))
   end
 end
 
@@ -117,16 +111,16 @@ end
 local function ensureLiveDeps()
   ensureCoreDeps()
   if not VariantApi then
-    VariantApi = loadModule("tasks/msp/api/variant.lua")
+    VariantApi = assert(_G.rfsuite.loadForVisit("tasks/msp/api/variant.lua"))
   end
   if not BoardInfoApi then
-    BoardInfoApi = loadModule("tasks/msp/api/board_info.lua")
+    BoardInfoApi = assert(_G.rfsuite.loadForVisit("tasks/msp/api/board_info.lua"))
   end
   if not BuildInfoApi then
-    BuildInfoApi = loadModule("tasks/msp/api/build_info.lua")
+    BuildInfoApi = assert(_G.rfsuite.loadForVisit("tasks/msp/api/build_info.lua"))
   end
   if not TelemetryConfigApi then
-    TelemetryConfigApi = loadModule("tasks/msp/api/telemetry_config.lua")
+    TelemetryConfigApi = assert(_G.rfsuite.loadForVisit("tasks/msp/api/telemetry_config.lua"))
   end
 end
 
@@ -262,8 +256,8 @@ local function readLiveRfInfo()
   for i = 1, #RFMD_SENSOR_CANDIDATES do
     local value = readLiveRfmd(RFMD_SENSOR_CANDIDATES[i])
     if value ~= nil then
-      if not LinkRates then LinkRates = loadModule("lib/link_rates.lua") end
-      if not Crsf then Crsf = loadModule("lib/crsf.lua") end
+      if not LinkRates then LinkRates = assert(_G.rfsuite.require("lib/link_rates.lua")) end
+      if not Crsf then Crsf = assert(_G.rfsuite.loadForVisit("lib/crsf.lua")) end
       local generation = LinkRates.resolveGeneration(state, Crsf, _G.crossfireTelemetryPush)
       local info = LinkRates.forMode(value, generation)
       return info and info.rate or "-", rfBandForMode(value, generation, info)

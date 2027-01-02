@@ -43,6 +43,7 @@ local function newPage(present, values)
     end
     return loadfile("src/rfsuite/" .. relative)
   end
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("src/rfsuite/app/pages/tools/diagnostics/system_status/page.lua"))()
   -- What the page shows, joined; it is built again whenever it asks for that, as the tool does.
   local children = {}

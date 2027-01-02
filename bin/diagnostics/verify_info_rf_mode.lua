@@ -86,6 +86,7 @@ _G.loadScript = function(path)
 end
 
 local function loadPage()
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   return assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(pagePath))())
 end
 
@@ -206,8 +207,8 @@ scenario("ping not taken at first", function()
   equal(b, "900MHz", "retried ping RF Band")
 end)
 
--- The page module survives being left. Closing drops the generation and the modules, and the
--- next visit must load them again, ping again and decode for the module now fitted.
+-- The page module survives being left. Closing drops the generation, and the next visit must
+-- ping again and decode for the module now fitted, with the link_rates.lua the Lua state holds.
 scenario("close and reopen", function()
   resetLink(10)
   local page = loadPage()
@@ -215,7 +216,7 @@ scenario("close and reopen", function()
   page.closePage()
   link.pings, link.rebuilds = 0, 0
   lateAnswer(page, "second visit", 3, "D250", "-")
-  equal(link.rateLoads, 2, "close and reopen loads link_rates.lua again")
+  equal(link.rateLoads, 0, "close and reopen takes the link_rates.lua that the Lua state holds")
 end)
 
 print("Info RF Mode: " .. checks .. " checks, " .. failures .. " failures")

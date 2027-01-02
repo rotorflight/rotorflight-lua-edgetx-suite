@@ -1,14 +1,5 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 local Common = nil
 local MspRuntime = nil
 local SavePipeline = nil
@@ -33,9 +24,9 @@ local state = {
 }
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
   if not t then t = Common and Common.pageT("tools_copy_profiles") or nil end
 end
 
@@ -78,7 +69,7 @@ local function requestCounts()
   if state.isReading then return end
   local mspState = MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState()
   if not mspState or not mspState.queue then return end
-  local statusApi = loadModule("tasks/msp/api/status.lua")
+  local statusApi = _G.rfsuite.loadForVisit("tasks/msp/api/status.lua")
   if not statusApi then return end
 
   mspState.queue:add({
@@ -113,7 +104,7 @@ end
 local function claimSaveOutcome()
   local shared = sharedSave()
   if type(shared) ~= "table" or shared.run or not shared.pending or not shared.pending[PAGE_ID] then return end
-  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
+  if not SavePipeline then SavePipeline = _G.rfsuite.require("tasks/msp/save_pipeline.lua") end
   if SavePipeline and type(SavePipeline.takeResult) == "function" then SavePipeline.takeResult(PAGE_ID) end
 end
 
@@ -201,7 +192,7 @@ function M.onSave(ctx)
       "The flight controller has fewer profiles than were offered. Check the selection and save again.")
   end
 
-  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
+  if not SavePipeline then SavePipeline = _G.rfsuite.require("tasks/msp/save_pipeline.lua") end
   if not SavePipeline or type(SavePipeline.start) ~= "function" then
     return false, pageText(i18n, "msp_unavailable", "No connection to the flight controller.")
   end
@@ -231,7 +222,7 @@ function M.onSave(ctx)
 end
 
 function M.onHelp(ctx)
-  local help = loadModule("app/pages/tools/copy_profiles/help.lua")
+  local help = _G.rfsuite.loadForVisit("app/pages/tools/copy_profiles/help.lua")
   if type(help) == "function" then
     return help(ctx)
   end

@@ -163,6 +163,7 @@ end
 SMLSIZE,COLOR_THEME_PRIMARY1,COLOR_THEME_SECONDARY1,COLOR_THEME_PRIMARY2=0,1,2,3
 values={STAT=1 | (9<<25),SCFG=1 | (2<<3) | (3<<6),["PID#"]=4}
 live={STAT=true,SCFG=true,["PID#"]=true}
+assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
 local Page=assert(loadfile("src/rfsuite/app/pages/tools/diagnostics/system_status/page.lua"))()
 local rebuilds=0
 local ctx={x=0,y=0,w=800,h=480,children={},requestRebuild=function() rebuilds=rebuilds+1 end}
