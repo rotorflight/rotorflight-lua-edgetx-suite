@@ -1,0 +1,1 @@
+- **A theme chosen under its own name before shows the shipped one once it is removed, and the notice about a newer theme is not lost (`widgets/dashboard/theme_api`)**

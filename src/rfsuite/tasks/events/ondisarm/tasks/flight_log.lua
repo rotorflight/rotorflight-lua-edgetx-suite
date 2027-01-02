@@ -162,7 +162,7 @@ end
 
 -- The flight record onto the log's statistics columns.
 --
--- The record is closed by the first task of this manifest, which runs a wakeup before this one, so
+-- The event runtime closes the record in the call that sees the disarm, a wakeup before this one, so
 -- `last` here is the flight that has just ended and `current` is already the empty one waiting for
 -- the next arm. Reading `current` would log nothing.
 --

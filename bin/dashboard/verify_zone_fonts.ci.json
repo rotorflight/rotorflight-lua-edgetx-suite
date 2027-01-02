@@ -1,0 +1,5 @@
+{
+  "id": "zone-fonts",
+  "name": "A font that goes by the zone's size is asked once for a scene, any other in every frame",
+  "commands": ["lua5.3 bin/dashboard/verify_zone_fonts.lua"]
+}

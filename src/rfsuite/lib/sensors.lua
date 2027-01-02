@@ -901,6 +901,19 @@ function Sensors.getValue(source)
   return value
 end
 
+--- The PID, rate and battery profile, as three reads of Sensors.getValue answer them. All three stand in one word, so while the
+-- radio is receiving it one look serves the three. In any other case it is the three reads.
+function Sensors.getProfiles()
+  local pid = DERIVED.pid_profile
+  if wordSeen[pid.word] and not wordStopped(pid.word) then
+    local word = readValue(pid.word)
+    if type(word) == "number" then
+      return wordField(pid, word), wordField(DERIVED.rate_profile, word), wordField(DERIVED.battery_profile, word)
+    end
+  end
+  return Sensors.getValue("pid_profile"), Sensors.getValue("rate_profile"), Sensors.getValue("battery_profile")
+end
+
 -- The value the telemetry decoder in this Lua state decoded for a source, when this state is the one
 -- decoding (tasks/events/telemetry_bg/drain.lua, directValues); nil to read the radio's sensors as
 -- before. A source with a search list is walked in its order for as long as the names are sensors of
@@ -947,10 +960,9 @@ local function directPlan(decoder, source, resolved)
   return plan
 end
 
-local function directValue(source, resolved)
+local function directValue(source)
   if radioOnly then return nil end
-  local root = _G.rfsuite
-  local decoder = root and root.telemetryDecoder
+  local decoder = _G.rfsuite.telemetryDecoder
   if not decoder then return nil end
   local plan = directPlans[source]
   if plan == false then return nil end
@@ -959,12 +971,14 @@ local function directValue(source, resolved)
   local values = decoder.directValues()
   if not values then return nil end
   if plan == nil then
+    -- In the simulator the sensor tool's files answer (readValue), so no source gets a plan there.
+    if type(source) ~= "string" or Sensors.isSimulator() then return nil end
     local tick = type(getTime) == "function" and getTime() or 0
     local key = tick
     if tick / 100 < passMarkUntil then key = passMark end
     if key ~= directPlanPass then directPlanPass, directPlansThisPass = key, 0 end
     if directPlansThisPass >= DIRECT_PLANS_PER_PASS then return nil end
-    plan = directPlan(decoder, source, resolved)
+    plan = directPlan(decoder, source, Sensors.resolveName(source))
     if plan == nil then
       -- The decoder cannot answer yet (its table or name index is still coming), and it will not
       -- within this pass: no further attempt until the next one.
@@ -987,13 +1001,24 @@ local function directValue(source, resolved)
 end
 
 readValue = function(source)
-  if type(source) ~= "string" then return nil end
-
   if not loggedSimulatorState then
     loggedSimulatorState = true
     debugLog(nil, "simulator detected = " .. tostring(Sensors.isSimulator()))
   end
 
+  -- While this Lua state decodes the custom telemetry itself, its own decoded value answers. Asked first, ahead of the source's
+  -- name and the simulator: a read of the dashboard asks for some 25 sources, and most of them end here.
+  local direct, directName = directValue(source)
+  if direct ~= nil then
+    -- Said once per source; the key is checked before the text is built, as on the steady path below.
+    if debugEnabled ~= false and debugWanted() then
+      local key = "direct:" .. source
+      if not loggedSources[key] then debugLog(key, source .. " read from the decoder (" .. directName .. ")") end
+    end
+    return direct
+  end
+
+  if type(source) ~= "string" then return nil end
   local resolved = Sensors.resolveName(source)
 
   -- In simulator mode we prefer file-based values so widget updates follow the sensor tool.
@@ -1028,17 +1053,6 @@ readValue = function(source)
     
     -- IMPORTANT: no hardware fallback in the simulator!
     return nil
-  end
-
-  -- While this Lua state decodes the custom telemetry itself, its own decoded value answers.
-  local direct, directName = directValue(source, resolved)
-  if direct ~= nil then
-    -- Said once per source; the key is checked before the text is built, as on the steady path below.
-    if debugWanted() then
-      local key = "direct:" .. source
-      if not loggedSources[key] then debugLog(key, source .. " read from the decoder (" .. directName .. ")") end
-    end
-    return direct
   end
 
   -- At most one clock reading for the whole call, taken where it is first needed and handed to

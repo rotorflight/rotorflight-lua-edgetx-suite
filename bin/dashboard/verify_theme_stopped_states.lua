@@ -81,6 +81,8 @@ local CASES = {
   { "view file", { file = free({}), views = true, view = "ENDLESS()" } },
   { "view build", { file = free({}), views = true, view = "return { build = " .. FN .. " }" } },
   { "view sources", { file = free({}), views = true, view = "return { sources = " .. FN .. ", build = " .. FREE.build .. " }" } },
+  -- The file a theme is run by where its init.lua names none.
+  { "init.lua, and a widget.lua", { init = "ENDLESS()", widget = "ENDLESS()" } },
   { "view renderKey", { file = free({}), views = true, view = "return { renderKey = " .. FN .. ", build = " .. FREE.build .. " }" } },
 }
 local PLACES = { { "zone" }, { "menu", full = true }, { "theme", full = true, mode = "theme" },
@@ -100,6 +102,7 @@ local function run(case, place, air, also)
   local file = assert(io.open("/SCRIPTS/RFSUITE/user/preferences.lua", "w"))
   io.write(file, 'return {\n  dashboard = { theme_preflight = "' .. (case.theme or "user/mine") .. '", standby_intro_seen = true },\n}\n-- generation 1 \n')
   io.close(file)
+  _G.RUNS = 0
   local left, r = true, { calls = 0, hangs = 0, reads = 0, behind = 0, both = 0 }
   _G.ENDLESS = function()
     r.calls = r.calls + 1
@@ -114,7 +117,7 @@ local function run(case, place, air, also)
   local init = "return { name = 'Mine', preflight = 'ground.lua', inflight = 'air.lua', postflight = 'ground.lua'"
     .. (place.mode and ", fullscreen = 'theme'" or "") .. views .. " }"
   local planted = { [USER .. "init.lua"] = case.init or init, [USER .. "ground.lua"] = case.ground or case.file or screen(), [USER .. "air.lua"] = case.file or screen(),
-    [USER .. "view.lua"] = case.view }
+    [USER .. "view.lua"] = case.view, [USER .. "widget.lua"] = case.widget }
   local load = _G.loadScript
   _G.loadScript = function(path, mode)
     if string.sub(path, 1, 9) == "/WIDGETS/" then return loadfile("src/widgets/" .. string.sub(path, 10)) end
@@ -196,7 +199,8 @@ local VIEW_READ = { 89, 67, 89 }
 local FLOOR = { ["header_boxes and renderKey"] = EVERY_CALL, boxes = THREE_STOPS, ["broken entry in the air"] = ONE_CALL, ["broken header entry"] = ONE_CALL, ["shipped @kse5"] = ONE_CALL, layout = THREE_STOPS, build = THREE_STOPS, ["view build"] = VIEW_READ, renderKey = EVERY_CALL, ["view renderKey"] = EVERY_CALL }
 local EXPECTED = {}
 if not record then EXPECTED = assert(loadfile("bin/dashboard/theme_stopped_states_expected.lua"))() end
-local HANGS = { ["init.lua, menu, air"] = 1, ["init.lua, theme, air"] = 1, ["header_boxes and renderKey, zone, air"] = 1, ["header_boxes and renderKey, theme, air"] = 1 }
+local HANGS = { ["init.lua, menu, air"] = 1, ["init.lua, theme, air"] = 1,
+  ["init.lua, and a widget.lua, menu, air"] = 1, ["init.lua, and a widget.lua, theme, air"] = 1, ["header_boxes and renderKey, zone, air"] = 1, ["header_boxes and renderKey, theme, air"] = 1 }
 for _, place in ipairs({ "zone", "menu", "theme", "battery" }) do
   HANGS["header_boxes and sources, " .. place .. ", ground"], HANGS["header_boxes and sources, " .. place .. ", air"] = 1, 2
 end
@@ -219,6 +223,8 @@ for index, case in ipairs(CASES) do
       check(case[1] == "nothing" or case[2].broken or r.calls > 0 or case[1] == "view sources" and not place.full, label .. ": it was run (control)", r.calls)
       -- A screen file that is always stopped is asked for three times in the first load, and once more where the flight begins.
       if case[1] == "screen file" then check(r.calls == (air and 4 or 3), label .. ": it is asked for three times, and once for the flight", r.calls) end
+      -- So is an init.lua, which the dashboard in the zone has no other use for.
+      if case[1] == "init.lua" and not place.full and not air then check(r.calls == 3, label .. ": it is asked for three times", r.calls) end
       -- The quick menu where the theme does not ask for the full screen, or has no init.lua that says so. A view of the theme's
       -- own opens over it.
       -- A view of the theme's own that is always open lies over the question.
@@ -257,6 +263,70 @@ for index, case in ipairs(CASES) do
     end
   end
   end
+end
+-- Full screen reads init.lua as well. While a stopped one is still to be asked for again, it does not: one without an end would
+-- meet no limit the second time in a call.
+if part == 1 and not record then
+  for open = 1, 6 do
+    run({ init = "RUNS = RUNS + 1; ENDLESS()" }, { "menu", full = true }, false, function(_, inner, pass)
+      local most, all = 0, 0
+      for i = 1, 60 do
+        _G.RUNS = 0
+        pass(i >= open and 0 or nil)
+        most, all = math.max(most, _G.RUNS), all + _G.RUNS
+      end
+      check(most == 1 and all == 4 and inner()._themeShown == "system/default",
+        "full screen opened in pass " .. open .. " of the first load: a stopped init.lua is run once in a call, three times for the load and once for full screen",
+        most .. " " .. all .. " " .. tostring(inner()._themeShown))
+    end)
+  end
+  -- Nor for a key of the theme before, which opens a view that asks the init.lua of the one to come. Pressed in each call around the
+  -- change in turn.
+  local opened = 0
+  _G.EVT_MODEL_BREAK = _G.EVT_MODEL_BREAK or 4711
+  for press = 0, 12 do
+    local before = "if not NEXT then return { name = 'Mine', preflight = 'ground.lua', inflight = 'air.lua', postflight = 'ground.lua',"
+      .. " fullscreen = 'theme', keys = { mdl = 'openView:detail_battery' } } end RUNS = RUNS + 1; ENDLESS()"
+    _G.NEXT = nil
+    run({ init = before }, { "theme", full = true, mode = "theme" }, false, function(_, inner, pass)
+      for _ = 1, 300 do pass(0) end
+      if press == 0 then
+        pass(_G.EVT_MODEL_BREAK)
+        for _ = 1, 5 do pass(0) end
+        opened = inner()._viewId == "detail_battery" and 1 or 0
+        return
+      end
+      _G.NEXT = true
+      -- Another theme by its path, whose files are the same ones here.
+      inner()._themeFolder, inner()._themeFolderPath, inner().themePath = "other", nil, "user/other"
+      local most, all = 0, 0
+      for i = 1, 60 do
+        _G.RUNS = 0
+        pass(i == press and _G.EVT_MODEL_BREAK or 0)
+        most, all = math.max(most, _G.RUNS), all + _G.RUNS
+      end
+      check(most == 1 and all >= 4 and inner()._themeShown == "system/default",
+        "a view opened by a key in pass " .. press .. " of a change of theme: a stopped init.lua is run once in a call", most .. " " .. all .. " " .. tostring(inner()._themeShown))
+    end)
+    _G.NEXT = nil
+  end
+  check(opened == 1, "the key opens the view where no theme changes (control)", opened)
+  -- A view that is open stays so where the screen file of the theme to come is stopped once: its init.lua can be read.
+  run({ init = "return { name = 'Mine', preflight = 'ground.lua', inflight = 'air.lua', postflight = 'ground.lua', fullscreen = 'theme',"
+    .. " keys = { mdl = 'openView:detail_battery' } }", ground = "if NEXT then NEXT = nil; ENDLESS() end " .. screen() },
+    { "theme", full = true, mode = "theme" }, false, function(_, inner, pass)
+      _G.NEXT = nil
+      for _ = 1, 300 do pass(0) end
+      pass(_G.EVT_MODEL_BREAK)
+      for _ = 1, 5 do pass(0) end
+      local before = inner()._viewId
+      _G.NEXT = true
+      inner()._themeFolder, inner()._themeFolderPath, inner().themePath = "other", nil, "user/other"
+      for _ = 1, 60 do pass(0) end
+      check(before == "detail_battery" and _G.NEXT == nil and inner()._viewId == before and inner()._themeShown == "user/mine",
+        "an open view stays through a change of theme whose screen file is stopped once",
+        tostring(before) .. " " .. tostring(_G.NEXT) .. " " .. tostring(inner()._viewId) .. " " .. tostring(inner()._themeShown))
+    end)
 end
 Stubs.releaseCard()
 if record then os.exit(0) end

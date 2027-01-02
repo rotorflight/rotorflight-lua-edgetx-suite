@@ -45,12 +45,12 @@ return {
     -- telemetry frames the run feeds became the firmware's, and it keeps more than a quarter of
     -- its target, so there is no margin here to widen.
     ----------------------------------------------------------------------------
-    ["pass.state"] = { target = 12200, measured = 8943, proposed = 8000 },
+    ["pass.state"] = { target = 12200, measured = 10341, proposed = 8000 },
     -- The same class of pass with the model ARMED and telemetry moving between passes.
     -- It shares pass.state's ceiling because it is the same class of pass; it has a row
     -- of its own because every other steady-state row here is measured disarmed against
     -- a frozen sensor set, and a flight is neither.
-    ["pass.state.armed"] = { target = 12200, measured = 9541 },
+    ["pass.state.armed"] = { target = 12200, measured = 11218 },
     ["pass.job.prepare"] = { target = 1250, measured = 924 },
     -- Raised from 5700 when the object renderers began compiling a box's thresholds where the
     -- box is rendered instead of on the first value change in the sweep. The build is chunked at
@@ -70,19 +70,19 @@ return {
     ["pass.standby.build"] = { target = 14000, measured = 12004 },
     -- The dearest is a dashboard's first pass, which loads the modules behind the link. A shipped theme, which create() leaves to
     -- the first ticks, comes in on passes behind it.
-    ["pass.standby.state"] = { target = 12000, measured = 10940 },
+    ["pass.standby.state"] = { target = 12000, measured = 11896 },
     -- The sweep calls every function of the tree, so also the `longpress` of the tool control, which a radio runs only for a
     -- finger that is held: about 140 of these.
-    ["sweep.standby"] = { target = 1250, measured = 1094, proposed = 950 },
+    ["sweep.standby"] = { target = 1250, measured = 1140, proposed = 950 },
     ["pass.standby.intro"] = { target = 6000, measured = 4793 },
-    ["pass.standby.intro_save"] = { target = 8750, measured = 6993 },
+    ["pass.standby.intro_save"] = { target = 8750, measured = 7841 },
 
     -- The cold start, before the link is up and the first scene is on screen. It is
     -- the pass that loads modules, and it is the closest any pass comes to the
     -- firmware's hard limit -- which is why the entry point's "CPU limit" back-off
     -- is still in place. The target holds it at today's cost; it is not a share of
     -- a budget anyone would call comfortable.
-    ["pass.startup.worst"] = { target = 18000, measured = 12088 },
+    ["pass.startup.worst"] = { target = 18000, measured = 14416 },
 
     -- The connect of a model whose own dashboard theme differs from the radio's: the pass that
     -- reads the model's preferences off the card and moves the widget to its theme, and the passes
@@ -115,7 +115,7 @@ return {
     -- sends (measure.lua, WIRE_WIDTH): the old frame stopped the decoders after five of its
     -- entries, so every pass here priced a drain that decoded almost nothing. The new target is
     -- the measurement with the margin --emit gives a new row.
-    ["pass.service"] = { target = 7850, measured = 6257, proposed = 6000 },
+    ["pass.service"] = { target = 7850, measured = 6122, proposed = 6000 },
 
     -- One run() of SCRIPTS/FUNCTIONS/rfsbg.lua with a full frame backlog waiting,
     -- every frame of it decoded. This row is NOT a share of the widget ceiling
@@ -168,16 +168,16 @@ return {
     -- second, which is the overlay's own answer to a setting that needed a radio restart. The
     -- steady pass was measured at 12 961 in the air and 13 080 on the ground; the target is set
     -- above the second of those and not the first.
-    ["pass.tuning.state"] = { target = 14200, measured = 10790, proposed = 13000 },
+    ["pass.tuning.state"] = { target = 14200, measured = 12555, proposed = 13000 },
     -- Raised from 16 700 when the telemetry frames the run feeds became the ones the firmware
     -- sends (measure.lua, WIRE_WIDTH), which put the pass inside the last tenth of its target. The
     -- new target is the measurement with the 10 % floor named above, rounded up to the next hundred.
-    ["pass.tuning.prime"] = { target = 16900, measured = 15139, proposed = 16700 },
+    ["pass.tuning.prime"] = { target = 16900, measured = 16134, proposed = 16700 },
     ["pass.job.tuning"] = { target = 11100, measured = 10622, proposed = 10600 },
     -- New setup rows use the measured pass.job.build margin (6200 / 5574), rounded up
     -- to the next hundred. This one was set so at 9 178, before the walk left the count.
     ["pass.job.tuning_setup"] = { target = 8250, measured = 6114 },
-    ["pass.tuning.setup"] = { target = 19200, measured = 17251 },
+    ["pass.tuning.setup"] = { target = 19200, measured = 18516 },
 
     ----------------------------------------------------------------------------
     -- The ceiling, and the row that carries the safety argument: the worst pass of
@@ -194,20 +194,20 @@ return {
     -- most rows carry, rounded up to the next hundred. Not the 20 % --emit gives a new row: this
     -- is the row whose distance to 20 000 is the safety argument.
     ----------------------------------------------------------------------------
-    ["theme.@aerc"] = { target = 16200, measured = 13726, proposed = 14000 },
-    ["theme.@aerc-n"] = { target = 16200, measured = 13675, proposed = 14000 },
-    ["theme.@rt-rc"] = { target = 16200, measured = 13296, proposed = 14000 },
-    ["theme.@rt-rc-n"] = { target = 16200, measured = 13235, proposed = 14000 },
-    ["theme.@srb-rc"] = { target = 16200, measured = 12936, proposed = 14000 },
+    ["theme.@aerc"] = { target = 16200, measured = 13823, proposed = 14000 },
+    ["theme.@aerc-n"] = { target = 16200, measured = 13627, proposed = 14000 },
+    ["theme.@rt-rc"] = { target = 16200, measured = 13411, proposed = 14000 },
+    ["theme.@rt-rc-n"] = { target = 16200, measured = 13307, proposed = 14000 },
+    ["theme.@srb-rc"] = { target = 16200, measured = 12893, proposed = 14000 },
     -- The ports of the Ethos suite's KSE4, KSE5 and Kevd are themes of boxes like the five above,
     -- and are held to the same ceiling. @KSE5 is the closest of the three: its preflight draws four
     -- rings, each with a fill colour that follows its value, and its percentage ring a value colour
     -- as well.
-    ["theme.@kse4"] = { target = 16200, measured = 15260 },
-    ["theme.@kse5"] = { target = 16200, measured = 15928 },
-    ["theme.@kevd"] = { target = 16200, measured = 15729 },
-    ["theme.default"] = { target = 16200, measured = 10095, proposed = 14000 },
-    ["theme.rfstatus"] = { target = 16200, measured = 10217, proposed = 14000 },
+    ["theme.@kse4"] = { target = 16200, measured = 12970 },
+    ["theme.@kse5"] = { target = 16200, measured = 13618 },
+    ["theme.@kevd"] = { target = 16200, measured = 13428 },
+    ["theme.default"] = { target = 16200, measured = 11525, proposed = 14000 },
+    ["theme.rfstatus"] = { target = 16200, measured = 11779, proposed = 14000 },
     -- A free-form theme builds its whole tree in the one pass that prepares the scene, where a
     -- theme of boxes spreads its build over passes of eight boxes each. That pass used to be the
     -- worst one of the three themes below and put Urban's and Deck's targets above the ceiling the
@@ -219,13 +219,13 @@ return {
     --
     -- Urban's tree holds 50 references, more than any theme above, and that is what would move this
     -- row first. `proposed` stays the shared ceiling this row was first written against.
-    ["theme.urban"] = { target = 13700, measured = 12145, proposed = 14000 },
+    ["theme.urban"] = { target = 13700, measured = 12872, proposed = 14000 },
     -- Grid is built from Urban's. Its tree is smaller -- 31 references, at its default 3 x 2 grid.
-    ["theme.grid"] = { target = 14400, measured = 11629 },
+    ["theme.grid"] = { target = 14400, measured = 12302 },
     -- Deck is built from Urban's. It draws more figures than Urban at its defaults -- four value
     -- cards and the big card each with the least and the most of the flight under them, the big
     -- card's side column, the battery strip -- in a smaller tree (38 references).
-    ["theme.deck"] = { target = 13800, measured = 12298 },
+    ["theme.deck"] = { target = 13800, measured = 12987 },
 
     ----------------------------------------------------------------------------
     -- Per box type: one render into the node table, and one sweep of the reactive
@@ -306,7 +306,7 @@ return {
     -- run feeds became the ones the firmware sends (measure.lua, WIRE_WIDTH): the drain in it now
     -- walks every entry of a frame instead of five, and the row rose by about 800 to within 11 %
     -- of its old target. The new target is the measurement with the margin --emit gives a new row.
-    ["unit.events.wakeup"] = { target = 6250, measured = 4977, proposed = 5600 },
+    ["unit.events.wakeup"] = { target = 6250, measured = 4961, proposed = 5600 },
     -- The same wakeup with the model ARMED and telemetry moving, which is the only
     -- shape in which the flight record does its work: it advances the flight clock on
     -- every wakeup and samples the tracked sensors on its own 0.5 s cadence, so the
@@ -316,7 +316,7 @@ return {
     -- With the clock advancing per pass the sample is in the worst wakeup by
     -- construction, which is what this row is for, and it costs 6137. The previous
     -- figure is kept in `proposed` so the report says so on every run.
-    ["unit.events.wakeup.armed"] = { target = 7700, measured = 5662, proposed = 5600 },
+    ["unit.events.wakeup.armed"] = { target = 7700, measured = 6356, proposed = 5600 },
     -- The custom-telemetry drain with a full frame backlog waiting: POP_CAP frames
     -- popped and accounted, DECODE_CAP of them walked through the per-sensor
     -- decoders. This is what the two counts in telemetry_bg/drain.lua buy.
@@ -392,29 +392,29 @@ return {
     -- Raised when the tool's colours moved into ui/palette.lua: the row stood 9 under its target
     -- before, and reading the palette costs every page a few instructions. Measured x 1.25,
     -- rounded up to the next 50; `proposed` keeps the previous target.
-    ["page.diagnostics_elrs_link_page.build"] = { target = 5550, measured = 4415, proposed = 4400 },
+    ["page.diagnostics_elrs_link_page.build"] = { target = 5550, measured = 3107, proposed = 4400 },
     ["page.diagnostics_fblstatus_page.build"] = { target = 6300, measured = 5023 },
-    ["page.diagnostics_info_page.build"] = { target = 7250, measured = 5783 },
-    ["page.diagnostics_rfstatus_page.build"] = { target = 7750, measured = 6162 },
+    ["page.diagnostics_info_page.build"] = { target = 7250, measured = 3787 },
+    ["page.diagnostics_rfstatus_page.build"] = { target = 7750, measured = 6346 },
     ["page.diagnostics_session_logs_page.build"] = { target = 3700, measured = 2942 },
-    ["page.diagnostics_smartfuel_page.build"] = { target = 9000, measured = 7194 },
+    ["page.diagnostics_smartfuel_page.build"] = { target = 9000, measured = 4797 },
     ["page.diagnostics_system_status_page.build"] = { target = 12850, measured = 10278 },
-    ["page.diagnostics_validate_sensors_page.build"] = { target = 10650, measured = 8502 },
-    ["page.flight_tuning_advanced_autolevel_page.build"] = { target = 5150, measured = 4107 },
+    ["page.diagnostics_validate_sensors_page.build"] = { target = 10650, measured = 8669 },
+    ["page.flight_tuning_advanced_autolevel_page.build"] = { target = 5150, measured = 3390 },
     ["page.flight_tuning_advanced_filters_page.build"] = { target = 8550, measured = 6827 },
-    ["page.flight_tuning_advanced_main_rotor_page.build"] = { target = 5250, measured = 4169 },
-    ["page.flight_tuning_advanced_pid_bandwidth_page.build"] = { target = 5250, measured = 4169 },
+    ["page.flight_tuning_advanced_main_rotor_page.build"] = { target = 5250, measured = 3139 },
+    ["page.flight_tuning_advanced_pid_bandwidth_page.build"] = { target = 5250, measured = 3139 },
     ["page.flight_tuning_advanced_pid_controller_page.build"] = { target = 5400, measured = 4287 },
-    ["page.flight_tuning_advanced_rates_advanced_advanced_page.build"] = { target = 5150, measured = 4095 },
-    ["page.flight_tuning_advanced_rates_advanced_cyclic_behaviour_page.build"] = { target = 5050, measured = 4039 },
-    ["page.flight_tuning_advanced_rates_advanced_table_page.build"] = { target = 5000, measured = 3977 },
+    ["page.flight_tuning_advanced_rates_advanced_advanced_page.build"] = { target = 5150, measured = 4103 },
+    ["page.flight_tuning_advanced_rates_advanced_cyclic_behaviour_page.build"] = { target = 5050, measured = 3145 },
+    ["page.flight_tuning_advanced_rates_advanced_table_page.build"] = { target = 5000, measured = 3145 },
     ["page.flight_tuning_advanced_rescue_page.build"] = { target = 5500, measured = 4390 },
     ["page.flight_tuning_advanced_tail_rotor_page.build"] = { target = 5750, measured = 4600 },
     -- Opened with the governor on, in ELECTRIC (measure.lua, openGovernorPage). The simulator replies report it off, and
     -- there the page has a short message instead of its rows.
-    ["page.flight_tuning_governor_page.build"] = { target = 8650, measured = 7887 },
-    ["page.flight_tuning_pids_page.build"] = { target = 6300, measured = 5013 },
-    ["page.flight_tuning_rates_page.build"] = { target = 5000, measured = 3998 },
+    ["page.flight_tuning_governor_page.build"] = { target = 8650, measured = 7843 },
+    ["page.flight_tuning_pids_page.build"] = { target = 6300, measured = 3203 },
+    ["page.flight_tuning_rates_page.build"] = { target = 5000, measured = 3152 },
     -- Opened in a world of its own at MSP API 12.10, on five saved flights (measure.lua, openTuneAdvisorPage).
     ["page.flight_tuning_tune_advisor_page.build"] = { target = 13300, measured = 10612 },
     ["page.logs_page.build"] = { target = 3600, measured = 2875 },

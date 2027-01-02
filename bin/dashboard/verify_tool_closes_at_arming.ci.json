@@ -1,0 +1,8 @@
+{
+  "id": "tool-closes-at-arming",
+  "name": "Tool gone as the model arms",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_tool_closes_at_arming.lua"
+  ],
+  "step": "Check that the dashboard is back soon when the model arms with the tool open"
+}

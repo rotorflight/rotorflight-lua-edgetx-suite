@@ -95,7 +95,8 @@ local function countCommand(h, command)
   return count
 end
 
-local function prepare(h, field, eq)
+-- To the question for the profile, which goes ahead of the write. Returns it and the edited value.
+local function saveAsked(h, field, eq)
   eq(h.pipeline.isActive(), false, "fresh pipeline is idle")
   eq(h.pipeline.hasOutcome(), false, "fresh pipeline has no outcome")
   h.page.wakeup(h.ctx)
@@ -116,6 +117,11 @@ local function prepare(h, field, eq)
   eq(#h.queue.entries, 2, "only the profile question queued before reply")
   local status = assert(h.queue.entries[2])
   eq(status.command, 101, "profile is checked on the controller")
+  return status, value
+end
+
+local function prepare(h, field, eq)
+  local status, value = saveAsked(h, field, eq)
   answer(h, status, status.simulatorResponse)
   eq(#h.queue.entries, 3, "only PID write follows the profile check")
   local write = assert(h.queue.entries[3], "PID write missing")
@@ -301,8 +307,25 @@ local function verifySaveVisit(name, field, eq)
   eq(countCommand(h, h.api.command), 2, "nor does anything read over it")
 end
 
+-- The flight controller knows of an arming before the radio's sensor does, and says so in the answer to the question for the
+-- profile: byte 7, bit 0 of MSP_STATUS.
+local function verifyArmedAnswer(name, field, eq)
+  local h = newPage(name)
+  local status = saveAsked(h, field, eq)
+  local armed = { table.unpack(status.simulatorResponse) }
+  armed[7] = 1
+  answer(h, status, armed)
+  eq(countCommand(h, h.api.writeCommand), 0, "armed on the flight controller: no write goes out")
+  eq(countCommand(h, h.eeprom.command), 0, "armed on the flight controller: no EEPROM write")
+  eq(#h.queue.entries, 2, "armed on the flight controller: nothing more is asked")
+  local result = expectOutcome(h, "failed", false, eq)
+  eq(result.reason, "armed", "the notice says that it is armed")
+  eq(h.pipeline.offersRestart(result), false, "nothing was sent, so no restart is offered")
+  eq(h.page.hasUnsavedChanges(), true, "the edit stays on the page")
+end
+
 for _, spec in ipairs(PAGES) do
-  for _, checkVisit in ipairs({ verifyReadState, verifySaveVisit }) do
+  for _, checkVisit in ipairs({ verifyReadState, verifySaveVisit, verifyArmedAnswer }) do
     local function eq(actual, expected, detail)
       equal(actual, expected, spec[1] .. " visit " .. detail)
     end

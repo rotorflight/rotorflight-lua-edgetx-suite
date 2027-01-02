@@ -311,6 +311,20 @@ end
 -- since that says whose code its settings page is.
 local function installedInPlace(path) return themeApi().files(path) ~= path end
 
+--- The list `themes` as it stands now. It is kept, and an installed theme can have given its place back since it was read: a new
+--- list has the shipped one's entry there.
+function M.currentThemes(themes)
+  local now = themes
+  for i = 1, #themes do
+    local theme = themes[i]
+    if theme.installed and not installedInPlace(theme.path) then
+      if now == themes then now = table.move(themes, 1, #themes, 1, {}) end
+      now[i] = theme.installed
+    end
+  end
+  return now
+end
+
 --- A stored theme's path as it goes by now: that of an installed theme which was an entry of its own is the shipped one's.
 function M.canonicalPath(path)
   return type(path) == "string" and string.sub(path, 1, 5) == "user/" and themeApi().canonical(path) or path
@@ -426,8 +440,8 @@ function M.newThemeScan(forceRefresh)
         #log.skipped > 0 and table.concat(log.skipped, ", ") or "none", table.concat(paths, ","))
     end
 
-    themesCache = themes
-    job.themes = themes
+    themesCache = M.currentThemes(themes)
+    job.themes = themesCache
     return true
   end
 
@@ -445,6 +459,7 @@ function M.newThemeScan(forceRefresh)
     if job.themes then return true end
     if useCache and type(themesCache) == "table" then
       debugLog("listThemes cache hit count=%s", #themesCache)
+      themesCache = M.currentThemes(themesCache)
       job.themes = themesCache
       return true
     end
@@ -471,11 +486,10 @@ function M.newThemeScan(forceRefresh)
         local theme = scanEntry(at.entries[at.entry], src.load, src.source, at.id, log)
         local shipped = theme and src.source == "user" and M.getThemeByPath(themes, "system/" .. theme.folder)
         if shipped and M.canonicalPath(theme.path) == shipped.path then
-          -- One that has given its place back is not listed: the shipped one is what the pilot gets.
-          if installedInPlace(shipped.path) then
-            theme.id, theme.path, theme.installed = shipped.id, shipped.path, true
-            themes[shipped.id] = theme
-          end
+          -- One that has given its place back gives it back at the end of the scan as well (currentThemes). Where a stopped step
+          -- is taken again, the installed one stands there already.
+          theme.id, theme.path, theme.installed = shipped.id, shipped.path, shipped.installed or shipped
+          themes[shipped.id] = theme
           theme = nil
         end
         if theme then themes[at.id] = theme end
@@ -563,9 +577,9 @@ function M.getThemeIdByPath(themes, path, fallbackId)
   return fallbackId
 end
 
--- An installed theme in the place of a shipped one says so, for as long as it stands there: the list is kept between visits.
+-- An installed theme in the place of a shipped one says so, for as long as it stands there (currentThemes).
 local function listedName(theme)
-  if not theme.installed or not installedInPlace(theme.path) then return theme.name end
+  if not theme.installed then return theme.name end
   return theme.name .. " (" .. "@i18n(app.pages.settings_dashboard_theme.theme_installed)@" .. ")"
 end
 

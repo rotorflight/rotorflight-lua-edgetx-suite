@@ -120,10 +120,12 @@ local function ensureDir(path)
   os.execute(string.format('mkdir "%s" 2>%s', path, NULL_DEVICE))
 end
 
--- The tree walk for the cleanup uses the same `ls -1` the rest of the instrument lists
--- with, for the same reason: one listing means two hosts enumerate in one order.
+-- The names in a folder of the host, sorted, so that two hosts enumerate in one order. A Windows
+-- shell has no `ls`, and `dir` takes no forward slash.
 local function listDir(path)
-  local pipe = io.popen(string.format('ls -1 "%s" 2>%s', path, NULL_DEVICE))
+  local windows = string.sub(package.config, 1, 1) == "\\"
+  local pipe = io.popen(windows and string.format('dir /b "%s" 2>%s', string.gsub(path, "/", "\\"), NULL_DEVICE)
+    or string.format('ls -1 "%s" 2>%s', path, NULL_DEVICE))
   if not pipe then return {} end
   local names = {}
   for name in pipe:lines() do names[#names + 1] = name end
@@ -131,6 +133,7 @@ local function listDir(path)
   table.sort(names)
   return names
 end
+Stubs.listDir = listDir
 
 -- madeDirs is a cache of what has been made, and it is the one thing here that can be
 -- wrong without any visible error: forget an entry and the cost is a few extra mkdirs,
@@ -224,7 +227,10 @@ io.open = function(path, mode)
   -- io.open does not create a missing directory, and the firmware's card layout has the
   -- user directory below two that may not be there -- lib/preferences.lua:335 says as much.
   if mode and string.find(mode, "[wa+]") then ensureDir(card:match("^(.*)[/\\][^/\\]*$") or card) end
-  return realOpen(card, mode)
+  -- As bytes, as the radio's card holds them. Windows writes a line's end as two bytes into a file opened as text, so that a
+  -- store finds its file longer than what it wrote and takes that for a write that fell short.
+  mode = mode or "r"
+  return realOpen(card, string.find(mode, "b", 1, true) and mode or mode .. "b")
 end
 
 os.remove = function(path)
@@ -351,7 +357,7 @@ end
 -- The names installTool() below sets as globals. install() takes them away again, so a world is
 -- built without them unless the scenario that builds it asks for them.
 local TOOL_GLOBALS = {
-  "getRSSI", "getSourceValue", "getGeneralSettings", "getDateTime", "getRtcTime",
+  "getRSSI", "getGeneralSettings", "getDateTime", "getRtcTime",
   "getAvailableMemory", "dir", "mkdir", "GREY_DEFAULT", "EVT_EXIT_BREAK", "EVT_VIRTUAL_EXIT",
   "UNIT_RAW", "UNIT_VOLTS", "UNIT_AMPS", "UNIT_METERS_PER_SECOND", "UNIT_METERS", "UNIT_CELSIUS",
   "UNIT_PERCENT", "UNIT_MAH", "UNIT_RPMS", "UNIT_G", "UNIT_DEGREE",
@@ -522,6 +528,17 @@ function Stubs.install(root)
       return { id = name, name = name }
     end
     return nil
+  end
+
+  -- The value of a sensor and whether it still arrives, which every EdgeTX the suite runs on answers
+  -- (luaGetSourceValue, radio/src/lua/api_general.cpp): nothing at all for a sensor the radio does not have or has
+  -- never received, else the value, whether it is current and whether it came within the last moment. lib/sensors.lua
+  -- asks it on each read of the arming state and of the packed status words, so a world without it prices a read no
+  -- radio makes. A sensor here always arrives; a test of one that has stopped sets its own.
+  _G.getSourceValue = function(name)
+    local value = Stubs.sensors[name]
+    if value == nil then return nil end
+    return value, true, true
   end
 
   _G.getSensor = function(name)
@@ -739,11 +756,6 @@ function Stubs.installTool()
   _G.getRSSI = function()
     -- The reading, then the radio's low and critical warning levels.
     return 99, 45, 42
-  end
-
-  -- The sensor's last value, or nothing for a sensor the radio does not have.
-  _G.getSourceValue = function(name)
-    return Stubs.sensors[name]
   end
 
   _G.getGeneralSettings = function()

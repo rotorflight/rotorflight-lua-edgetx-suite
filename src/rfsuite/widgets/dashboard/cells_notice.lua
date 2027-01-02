@@ -7,7 +7,7 @@
 --   for a moment that the theme is written for a newer suite, while `widget._newerTheme` says so (`noteTheme`)
 --   and the arm state is read as disarmed. Once for each theme while the radio is on.
 --
--- `widget._cellsTile` is the line made for the zone, the language and the color scheme: made once in a job of its
+-- `widget._cellsTile` is the line made for the zone, the language and the color scheme: made in a job of its
 -- own, because fitting the text is most of its cost, and laid again over every scene built after that. The notice
 -- goes with a new build of the scene. The others hide themselves instead, the count as it comes with every pack, the
 -- save and the word on the theme as they must not stand over an armed model: their nodes stay in the scene unseen until
@@ -27,6 +27,8 @@ local PADDING_X, PADDING_Y = 8, 5
 -- How long the count and the word on the theme stand, in hundredths of a second from when it is drawn: the pilot
 -- plugs the pack in at the model and looks at the radio after that.
 local COUNT_SHOWN_TICKS = 1000
+-- How often a line is begun that does not come to its end, as one stopped at the radio's instruction limit.
+local TRIES = 3
 local UNCLEAR = "unclear"
 
 local function log(level, fmt, ...)
@@ -95,7 +97,8 @@ end
 
 -- The line is over: nothing of it is kept, this file neither. One due again loads it anew.
 local function drop(widget, tile)
-  log("debug", "%s gone", kind(tile.what))
+  -- Nil where the radio has stopped this at its instruction limit before.
+  if tile.what ~= nil then log("debug", "%s gone", kind(tile.what)) end
   -- A line still in the scene hides itself by this, and holds no more than its empty table.
   tile.what, tile.nodes = nil, nil
   widget._cellsTile = nil
@@ -120,8 +123,10 @@ function M.make(widget)
   if not what then return end
   local told = what ~= UNCLEAR and what or {}
   local count, newer, cut = told.cells and told, told.path and told, told.result and told
-  -- Noted first, so that a step that raises is not run again for the same.
-  local tile = { w = zone.w, h = zone.h, i18n = widget.i18n, scheme = scheme(widget), what = what }
+  -- Noted first, with the tries that are left, so that a step that raises is not run again for the same without end.
+  local last = widget._cellsTile
+  local tile = { w = zone.w, h = zone.h, i18n = widget.i18n, scheme = scheme(widget), what = what,
+    tries = (last and last.what == what and last.tries or TRIES) - 1 }
   widget._cellsTile = tile
   if count or newer then told.till = told.till or getTime() + COUNT_SHOWN_TICKS end
   local Notice = assert(loadScript(_G.rfsuite.paths.core .. "/widgets/dashboard/notice.lua", _G.rfsuite.loadMode or "t"))()
@@ -174,9 +179,10 @@ function M.make(widget)
     shown = Notice.append(nodes, x, 0, w, room, text, {}, colors) or short and Notice.append(nodes, x, 0, w, room, short, {}, colors)
   end
   if not shown then
-    log("debug", "line at the lower edge: no room in %sx%s", tostring(zone.w), tostring(zone.h))
     -- For the cut save alone: another kind that finds no room either would call it back, and the two would take turns for ever.
     if cut then widget._cutTooBig = { cut = cut, w = zone.w, h = zone.h } end
+    tile.tries = 0
+    log("debug", "line at the lower edge: no room in %sx%s", tostring(zone.w), tostring(zone.h))
     return
   end
   -- As high as its rows, down at the edge: it covers no more of the theme than it has to.
@@ -230,9 +236,10 @@ end
 --- With the scene up and nothing else to do: makes the line, or takes it off.
 function M.step(widget)
   local tile, what = widget._cellsTile, due(widget)
-  if what and tile == nil then
-    widget._job = { kind = "cells_notice", step = makeStep, oneShot = true }
-  elseif tile ~= nil and not (tile.what == what and fits(tile, widget)) then
+  local current = tile ~= nil and tile.what == what and fits(tile, widget)
+  if what and (tile == nil or current and not tile.nodes and tile.tries > 0) then
+    widget._job = { kind = "cells_notice", step = makeStep, oneShot = true, fullscreen = false }
+  elseif tile ~= nil and not current then
     if tile.nodes and tile.what == UNCLEAR then
       -- The build of the scene drops it (`lay`); one that was never drawn needs none.
       widget.built = false

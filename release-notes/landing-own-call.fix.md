@@ -1,0 +1,1 @@
+- **A landing with many alerts switched on leaves more room under EdgeTX's instruction limit (`tasks/events`)**

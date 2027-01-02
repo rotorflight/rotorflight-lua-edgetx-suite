@@ -1,1 +1,0 @@
-- **A long name in a row with two fields gets more room, and the fields give it (`flight_tuning/advanced`, `setup/radio_config`)**

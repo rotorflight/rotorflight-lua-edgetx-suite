@@ -1,0 +1,1 @@
+- **While the dashboard returns the memory of the closed suite, a touch right behind a stopped pass is noticed, and an arming in one as well (`widgets/dashboard`)**

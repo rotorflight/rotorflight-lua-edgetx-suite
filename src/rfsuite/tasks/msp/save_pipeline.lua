@@ -290,6 +290,7 @@ end
 local function dropOutcome(pageId)
   local cut = S.cutByArm and S.cutByArm.result
   if cut and (S.outcome and cut == S.outcome.result or pageId and cut.pageId == pageId) then S.cutByArm = nil end
+  S.failed = nil
   S.outcome = nil
 end
 
@@ -545,6 +546,13 @@ settle = function()
   -- The outcome waits for the tool, or for its page: the dashboard tells the pilot behind the disarm (widgets/dashboard/cells_notice.lua).
   -- Behind the callback, since a page can take the notice down in there for words of its own, and the tool be closing over them.
   if run.cutByArm then S.cutByArm = { result = result } end
+  -- An armed flight controller refuses the EEPROM write, and while it is logging it leaves its Blackbox configuration as it was.
+  -- The radio can read the arm only behind that. So a save that has just failed is kept for the MSP runtime, which marks it if
+  -- the model is read as armed right behind it (tasks/msp/runtime.lua, noteFailedSave).
+  S.failed = nil
+  if not run.cutByArm and not result.saved and not run.background and not run.applyOnly and not run.restart then
+    S.failed = { result = result, at = nowSeconds() }
+  end
   -- The notice is written above; the redraw it asks for comes after the run is let go, as the log line does.
   changed()
   -- info rather than debug: whether a save reached the board is not a detail, and this is the
@@ -1067,7 +1075,9 @@ local function verifyRead(run, command, simulated, holds, onMatch, onFailure)
   })
 end
 
-local function askProfile(run, profile, onMatch, onFailure)
+-- `ahead`: a write follows. An armed flight controller says so in the same answer (byte 7, bit 0: BOXARM), before the radio's
+-- sensor does, and the write would still be taken: the reason is "armed" then.
+local function askProfile(run, profile, onMatch, onFailure, ahead)
   if type(profile.expected) ~= "number" then return onFailure("unanswered") end
   -- MSP_STATUS: zero extra mode flags at byte 16, PID and rate indices at 24 and 26.
   -- Only these bytes are needed for a profile check, including the simulator reply.
@@ -1077,11 +1087,13 @@ local function askProfile(run, profile, onMatch, onFailure)
   for i = 1, last do simulated[i] = 0 end
   simulated[offset] = profile.expected - 1
   if profile.rateExpected then simulated[26] = profile.rateExpected - 1 end
+  local armed
   verifyRead(run, 101, simulated, function(buf)
     if type(buf) ~= "table" or #buf < last or buf[16] ~= 0 then return nil end
-    return buf[offset] == profile.expected - 1
+    armed = ahead and buf[7] & 1 ~= 0
+    return not armed and buf[offset] == profile.expected - 1
       and (not profile.rateExpected or buf[26] == profile.rateExpected - 1) and profileMatches(profile)
-  end, onMatch, onFailure)
+  end, onMatch, function(outcome, reason) onFailure(outcome, armed and "armed" or reason) end)
 end
 
 -- Another flight controller answered. `run.otherBoard` is noted first, with the link it answered on, which can be a later one
@@ -1420,11 +1432,11 @@ queueStep = function(index, payload)
   if profile and profile.kind then
     askProfile(run, profile, function() queueWrite(run, index, step, payload) end,
       function(outcome, reason)
-        local why = outcome == "refused" and "profile_changed" or nil
+        local why = outcome == "refused" and (reason or "profile_changed") or nil
         if reason == "withheld" and lateIdentity(run) then why = "read_required" end
         finish("failed", { reason = why,
           step = step.label or tostring(step.command), check = outcome })
-      end)
+      end, true)
     return
   end
   queueWrite(run, index, step, payload)
@@ -2262,7 +2274,7 @@ function M.reset()
   S.run = nil
   S.owedClear, S.owedRestart = nil, nil
   S.pending = {}
-  S.outcome, S.cutByArm = nil, nil
+  S.outcome, S.cutByArm, S.failed = nil, nil, nil
   changed()
 end
 

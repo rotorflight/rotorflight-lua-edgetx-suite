@@ -104,10 +104,9 @@ on the first start; [Configuration files](docs/reference/configuration-files.md)
 ## Quick start
 
 After installing, put one of the two RFSuite widgets on a screen of each model you fly with
-RFSuite. The suite's background work — the link to the flight controller, the custom telemetry
-sensors, the connect events and the voice announcements — only runs while the tool is open or
-one of the widgets is running. EdgeTX keeps screen layouts per model, so this is done once per
-model.
+RFSuite. They do the suite's background work while the tool is closed: the link to the flight
+controller, what happens at connect, arming and disarming, and the custom telemetry sensors.
+EdgeTX keeps screen layouts per model, so this is done once per model.
 
 **If you want the dashboard:**
 
@@ -116,18 +115,24 @@ model.
 3. Optionally pick a theme in the tool under *System* → *Settings* → *Dashboard* → *Theme*.
 
 The dashboard runs the background work itself, also while its screen is not shown. There is
-nothing else to set up. Do not add *RFSuite Service* as well: both would run the same background
-work, twice.
+nothing else to set up. *RFSuite Service* is not needed as well: next to a running dashboard it
+stands down.
 
 **If you do not use the dashboard:**
 
 Add **RFSuite Service** instead — this is recommended. Place it in a small zone on a screen you
-do not use; it only draws a small status tile. Without it, the link and the announcements stop
-as soon as the tool is closed.
+do not use; it only draws a small status tile. Without it, the link to the flight controller
+stops as soon as the tool is closed, and no flight is recorded. Of the voice announcements it
+speaks only those for adjustments, if *Adjustment Announcements* is on; the others need the
+dashboard.
+
+Both widgets write the flight log only while
+[*Write a flight log*](docs/pages/tools/flight_log.md#settings) is on. It is off by default.
 
 After the first install or an update, restart the radio when the suite asks for it; until then
-the widgets do not connect. What runs the background work, what the service tile shows and what
-to avoid is described in [docs/dashboard/service-widget.md](docs/dashboard/service-widget.md).
+the widgets do not connect. What runs the background work, what each of the two widgets gives you,
+what the service tile shows and what to avoid is described in
+[docs/dashboard/service-widget.md](docs/dashboard/service-widget.md).
 
 
 ## Usage
@@ -143,9 +148,10 @@ Two widgets come with the installation:
 
 - **RFSuite** — the dashboard. It renders a theme built from live telemetry, and switches
   between separate preflight, inflight and postflight layouts as the flight progresses.
-- **RFSuite Service** — a background service. It keeps the link to the flight controller and
-  the announcements alive when the configuration tool is not open. It draws nothing worth
-  looking at, so it belongs in a small zone on a screen you do not use.
+- **RFSuite Service** — a background service for a model without the dashboard. It keeps the link
+  to the flight controller and the custom sensors running when the configuration tool is not open,
+  and writes the flight log if that is switched on. It draws nothing worth looking at, so it belongs
+  in a small zone on a screen you do not use.
 
 
 ## Features
@@ -184,7 +190,7 @@ and in [docs/features.md](docs/features.md). In short:
   controller's adjustment functions from the dashboard
 * Diagnostics: flight controller status, RF status, ELRS link, sensor validation, SmartFuel,
   CRSF sensors, System Status, session logs and system information
-* Flight Log: one line per flight with its model, pack, armed time and telemetry extremes,
+* Flight Log (off by default): one line per flight with its model, pack, armed time and telemetry extremes,
   browsable by flight, model and pack; a battery registry that counts each pack's cycles, the
   pack picked on the dashboard after connecting, and optionally the matching battery profile
   set on the flight controller

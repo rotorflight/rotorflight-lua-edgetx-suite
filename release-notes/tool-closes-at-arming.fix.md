@@ -1,0 +1,1 @@
+- **Arming with the suite's tool open in the dashboard brings the dashboard back sooner, so less of the flight's start is missing in the announcements and the flight log (`ui/home`)**

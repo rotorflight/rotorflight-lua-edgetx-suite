@@ -24,13 +24,21 @@ eq(config.pid_profile, 1, "PID profile retains low integer bits")
 eq(config.rate_profile, 2, "rate profile")
 eq(config.battery_profile, 7, "battery profile")
 eq(config.governor_mode, 7, "governor mode")
+eq(config.flight_mode, 0, "flight mode apart from its neighbours")
+eq(config.arming_block, 0, "arming block apart from its neighbours")
+local later = State.decode("system_config", (3 << 9) | (31 << 26))
+eq(later.flight_mode, 3, "flight mode")
+eq(later.arming_block, 31, "arming block up to bit 30")
+eq(later.battery_profile, 0, "battery profile below the flight mode")
+eq(later.governor_mode, 0, "governor mode below the arming block")
 local isolated = {
   system_status = {armed=0,airborne=1,motors_running=2,rx_link_up=3,failsafe_phase=6,gps_fix=9,
     gps_healthy=11,spooled_up=12,battery_state=14,control_saturated=17,gyro_overflow=18,
     acc_not_calibrated=19,override_active=20,rescue_state=21,blackbox_logging=24,governor_state=25},
   system_config = {pid_profile=0,rate_profile=3,battery_profile=6,unsaved_changes=12,saving=13,
     reboot_required=14,beeper_on=15,acc_present=16,baro_present=17,mag_present=18,gps_present=19,
-    blackbox_full=21,rpm_source_active=22,governor_mode=23}
+    blackbox_full=21,rpm_source_active=22,governor_mode=23,
+    flight_mode=9,arming_block=26}
 }
 for source, positions in pairs(isolated) do
   for selected, bit in pairs(positions) do

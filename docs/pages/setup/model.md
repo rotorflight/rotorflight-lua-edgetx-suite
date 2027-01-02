@@ -30,6 +30,11 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 
 - The parameters and the model-name flag belong to the flight controller; the radio-wide
   switches belong to the radio's own settings file.
+- A line under a slot says when in-flight tuning changes the same global variable. The radio then sets it to the
+  slot's value on every connect, and in-flight tuning writes its own into it in flight, so the slot's value does not
+  last. Pick another variable here or under *System* → *Settings* →
+  *Dashboard* → *In-Flight Tuning*. It is a warning only, shown while in-flight tuning is on for this radio model and
+  *Synchronize Model Parameters* is on.
 - Only changed settings are written to each destination. A refused radio write leaves the
   switch edit available to retry, without applying it to the live radio settings when the
   card did not open for writing. The changed flight-controller settings can still be saved.

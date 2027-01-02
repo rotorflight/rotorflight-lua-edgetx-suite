@@ -1,0 +1,1 @@
+- **A page whose values belong to the active PID or rate profile sends no further record once the flight controller answers ahead of one that it is armed (`tasks/msp/save_pipeline`)** (#1659)

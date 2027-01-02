@@ -796,7 +796,7 @@ if selfTest then
     { name = "a pick not marked unsaved",
       '    ui.config[key] = nextPath\n    ui.runtime.markDirty()', '    ui.config[key] = nextPath' },
     { name = "nothing stored answered by the first theme listed",
-      'isSelection(src.theme_preflight) and DashboardLib.canonicalPath(src.theme_preflight) or DEFAULT_THEME', 'src.theme_preflight or "system/@aerc"' },
+      'isSelection(src.theme_preflight) and src.theme_preflight or DEFAULT_THEME', 'src.theme_preflight or "system/@aerc"' },
   }
   -- The code as it is first: a check that fails without any change would count every change as caught.
   local clean, cleanErr = pcall(run)

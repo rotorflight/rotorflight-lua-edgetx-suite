@@ -1,0 +1,1 @@
+- **The speed controller's text and its colour on a dashboard always come from the same reading (`widgets/dashboard`)**
