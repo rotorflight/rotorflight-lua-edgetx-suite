@@ -1,0 +1,7 @@
+{
+  "id": "log-and-developer-pages-loads",
+  "name": "Log, developer and alerts setup pages, stopped in what they load",
+  "commands": [
+    "lua5.3 bin/developer/verify_log_and_developer_pages_loads.lua"
+  ]
+}

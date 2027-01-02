@@ -48,6 +48,7 @@ loadScript = function(path)
   return nil
 end
 
+assert(loadfile(root .. "/src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
 local Task = assert(loadfile(root .. "/src/rfsuite/app/pages/tools/diagnostics/elrs_link/elrslink_task.lua"))()
 Task.reset()
 assert(configLoads == 0, "idle diagnostics reset cold-loaded the ELRS provider")

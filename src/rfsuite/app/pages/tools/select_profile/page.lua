@@ -1,14 +1,5 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 local Common = nil
 local MspRuntime = nil
 local SavePipeline = nil
@@ -57,11 +48,12 @@ local function nowSeconds()
 end
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not Sensors then Sensors = loadModule("lib/sensors.lua") end
-  if not Profile then Profile = loadModule("lib/profile.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  -- Of its own: the shared one leaves a sensor that it did not find alone for up to 30 s, and Save sends both profiles.
+  if not Sensors then Sensors = _G.rfsuite.loadForVisit("lib/sensors.lua") end
+  if not Profile then Profile = _G.rfsuite.require("lib/profile.lua") end
   if not t then t = Common and Common.pageT("diagnostics_profile_select") or nil end
 end
 
@@ -211,7 +203,7 @@ local function requestInitialData()
   local mspState = msp and type(msp.getState) == "function" and msp.getState()
   if not mspState or not mspState.queue then return end
 
-  local statusApi = loadModule("tasks/msp/api/status.lua")
+  local statusApi = _G.rfsuite.loadForVisit("tasks/msp/api/status.lua")
   if not statusApi then return end
 
   logMsg("Performing one-time MSP 101 for initial state")
@@ -310,7 +302,7 @@ function M.onSave(ctx)
       "No connection to the flight controller."))
     return false
   end
-  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
+  if not SavePipeline then SavePipeline = _G.rfsuite.require("tasks/msp/save_pipeline.lua") end
   if not SavePipeline or type(SavePipeline.startApply) ~= "function" then
     reportRefusal(ctx, pageText(i18n, "msp_unavailable", "No connection to the flight controller."))
     return false
@@ -364,7 +356,7 @@ function M.onSave(ctx)
 end
 
 function M.onHelp(ctx)
-  local help = loadModule("app/pages/tools/select_profile/help.lua")
+  local help = _G.rfsuite.loadForVisit("app/pages/tools/select_profile/help.lua")
   if type(help) == "function" then
     return help(ctx)
   end

@@ -157,6 +157,8 @@ function loadScript(path)
   end
   error("unexpected loadScript path: " .. tostring(path))
 end
+-- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+assert(loadfile("src/rfsuite/lib/require.lua"))()
 
 local asked = nil
 local ctx = {

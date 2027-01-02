@@ -1,17 +1,11 @@
 local Log = nil
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = assert(loadScript(fullPath, "t"))
-  return chunk()
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 -- Load the logger
 if not Log then
-  Log = loadModule("lib/log.lua")
+  Log = assert(_G.rfsuite.require("lib/log.lua"))
 end
 
 local Common = nil
@@ -146,10 +140,10 @@ end
 
 local function ensureUiDeps()
   if not Common then
-    Common = loadModule("app/pages/settings/common.lua")
+    Common = assert(_G.rfsuite.require("app/pages/settings/common.lua"))
   end
   if not Controls then
-    Controls = loadModule("ui/controls.lua")
+    Controls = assert(_G.rfsuite.require("ui/controls.lua"))
   end
   if not t then
     t = Common.pageT("developer_api_tester")
@@ -158,13 +152,13 @@ end
 
 local function ensureMspDeps()
   if not MspRuntime then
-    MspRuntime = loadModule("tasks/msp/runtime.lua")
+    MspRuntime = assert(_G.rfsuite.require("tasks/msp/runtime.lua"))
   end
 end
 
 local function ensureOverlayDeps()
   if not AsyncLoadUi then
-    AsyncLoadUi = loadModule("app/pages/lib/async_load_ui.lua")
+    AsyncLoadUi = assert(_G.rfsuite.require("app/pages/lib/async_load_ui.lua"))
   end
 end
 
@@ -216,8 +210,33 @@ local function isEscApi(apiName, command)
   return tonumber(command) == 217 or string.sub(apiName, 1, 15) == "esc_parameters_"
 end
 
-local function enqueueApiRead(apiName)
+local function showLoadFailed(apiName)
+  setStatus(tr("status_load_failed", "Load failed"))
+  setInfoRows({
+    { label = tr("label_error", "Error"), value = tr("msg_unable_to_load", "Unable to load API") .. ": " .. tostring(apiName) }
+  }, 0)
+end
+
+-- All the files a request needs: the message's module, and for a speed controller the one that sets its link.
+local function loadForRead(apiName)
   ensureMspDeps()
+  ensureOverlayDeps()
+  local api = _G.rfsuite.loadForVisit("tasks/msp/api/" .. tostring(apiName) .. ".lua")
+  local command = type(api) == "table" and tonumber(api.command) or nil
+  local isEsc = command ~= nil and isEscApi(apiName, command)
+  return api, command, isEsc, isEsc and assert(_G.rfsuite.loadForVisit("tasks/msp/api/4wif_esc_fwd_prog.lua")) or nil
+end
+
+local function enqueueApiRead(apiName)
+  -- In front of the request's mark (activeRequest): with that set and no message sent, no reply takes it away and every further press is
+  -- ignored. pcall: a press reaches this outside the host's own.
+  local ok, api, command, isEsc, FwdProgApi = pcall(loadForRead, apiName)
+  if not ok or not command then
+    showLoadFailed(apiName)
+    pcall(Log.emitf, "api_tester", "warn", "load failed: %s, %s", apiName, api)
+    return false
+  end
+
   local runtimeState = MspRuntime and type(MspRuntime.getState) == "function" and MspRuntime.getState() or nil
   local queue = runtimeState and runtimeState.queue or nil
   if not queue then
@@ -227,19 +246,6 @@ local function enqueueApiRead(apiName)
     }, 0)
     return false
   end
-
-  local loaderPath = "tasks/msp/api/" .. tostring(apiName) .. ".lua"
-  local okLoad, api = pcall(loadModule, loaderPath)
-  local command = (type(api) == "table") and (tonumber(api.command)) or nil
-  if not okLoad or type(api) ~= "table" or type(command) ~= "number" then
-    setStatus(tr("status_load_failed", "Load failed"))
-    setInfoRows({
-      { label = tr("label_error", "Error"), value = tr("msg_unable_to_load", "Unable to load API") .. ": " .. tostring(apiName) }
-    }, 0)
-    return false
-  end
-
-  local isEsc = isEscApi(apiName, command)
 
   if (not isEsc or not ui.connState or ui.connState == 0) and type(queue.clear) == "function" and queue.defaultClient ~= nil then
     queue:clear(queue.defaultClient, { keepWrites = true })
@@ -253,8 +259,7 @@ local function enqueueApiRead(apiName)
     startedAt = nowSeconds(),
   }
 
-  local FwdProgApi = loadModule("tasks/msp/api/4wif_esc_fwd_prog.lua")
-  if FwdProgApi and isEsc then
+  if isEsc then
     if not ui.connState or ui.connState == 0 then
       ui.connState = 1
       setStatus("Resetting 4WIF link (target 100)...")

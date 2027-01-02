@@ -1,0 +1,1 @@
+- **Logs, Developer and Alerts Setup open at once where the radio had stopped one of their files while loading (`logs`, `developer`, `alerts_setup`)**

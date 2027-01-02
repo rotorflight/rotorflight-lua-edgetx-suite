@@ -74,6 +74,7 @@ local function newPage(spec)
     return assert(loadfile(source .. relative))
   end
   pipeline = assert(loadfile(source .. "tasks/msp/save_pipeline.lua"))()
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source .. "app/pages/setup/controls/" .. spec.path .. "/page.lua"))())
   local ui
   for i = 1, 20 do
@@ -92,7 +93,11 @@ local function newPage(spec)
   page.wakeup(ctx)
   return { page = page, ui = ui, api = api, queue = queue, state = state, pipeline = pipeline, ctx = ctx,
     accepted = accepted, reports = reports, spec = spec, wakeup = function() ticks = ticks + 1; pipeline.wakeup(); if open then wake(ctx) end end,
-    refuse = function(module) refused = module end,
+    refuse = function(module)
+      refused = module
+      -- Held already, it would not be asked for.
+      if module then _G.rfsuite.clearModule(module) end
+    end,
     captureSetter = function()
       setters = {}
       ctx.children = {}

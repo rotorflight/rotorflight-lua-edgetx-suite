@@ -112,6 +112,7 @@ local cases = {
       end
       return load(path, mode)
     end
+    assert(loadfile(root.."/src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
     local Page=assert(loadfile(root..'/src/rfsuite/app/pages/tools/diagnostics/smartfuel/page.lua'))()
     local rebuilds=0
     local ctx={children={},x=0,y=0,w=800,h=480,i18n={t=function(k) return k end},

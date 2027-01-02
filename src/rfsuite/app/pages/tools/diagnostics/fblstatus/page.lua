@@ -1,15 +1,6 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Common = nil
 local MspRuntime = nil
@@ -50,10 +41,10 @@ local function nowSeconds()
 end
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not AsyncLoadUi then AsyncLoadUi = loadModule("app/pages/lib/async_load_ui.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  if not AsyncLoadUi then AsyncLoadUi = _G.rfsuite.require("app/pages/lib/async_load_ui.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
   if not t then t = Common and Common.pageT("diagnostics_fblstatus") or nil end
 end
 
@@ -129,6 +120,10 @@ end
 local function requestData(i18n)
   if state.loading then return end
   ensureDeps()
+  -- In front of the mark: a stop in one of them would leave the page waiting for answers to requests it never made.
+  local rtcApi = _G.rfsuite.loadForVisit("tasks/msp/api/rtc.lua")
+  local statusApi = _G.rfsuite.loadForVisit("tasks/msp/api/status.lua")
+  local dfApi = _G.rfsuite.loadForVisit("tasks/msp/api/dataflash_summary.lua")
 
   AsyncLoadUi.begin(state, nowSeconds(), 3, true)
   state.startTime = state.loadingStartedAt
@@ -167,7 +162,6 @@ local function requestData(i18n)
   local link = mspState.link
 
   -- 1. MSP_RTC (247)
-  local rtcApi = loadModule("tasks/msp/api/rtc.lua")
   mspState.queue:add({
     command = rtcApi.command,
     forLink = link,
@@ -186,7 +180,6 @@ local function requestData(i18n)
   })
 
   -- 2. MSP_STATUS (101)
-  local statusApi = loadModule("tasks/msp/api/status.lua")
   mspState.queue:add({
     command = statusApi.command,
     forLink = link,
@@ -207,7 +200,6 @@ local function requestData(i18n)
   })
 
   -- 3. MSP_DATAFLASH_SUMMARY (70)
-  local dfApi = loadModule("tasks/msp/api/dataflash_summary.lua")
   mspState.queue:add({
     command = dfApi.command,
     forLink = link,

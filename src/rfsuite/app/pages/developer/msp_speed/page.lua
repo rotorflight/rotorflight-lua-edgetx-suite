@@ -1,12 +1,6 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = assert(loadScript(fullPath, "t"))
-  return chunk()
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Common = nil
 local Controls = nil
@@ -196,22 +190,22 @@ end
 
 local function ensureDeps()
   if not Common then
-    Common = loadModule("app/pages/settings/common.lua")
+    Common = assert(_G.rfsuite.require("app/pages/settings/common.lua"))
   end
   if not Controls then
-    Controls = loadModule("ui/controls.lua")
+    Controls = assert(_G.rfsuite.require("ui/controls.lua"))
   end
   if not MspRuntime then
-    MspRuntime = loadModule("tasks/msp/runtime.lua")
+    MspRuntime = assert(_G.rfsuite.require("tasks/msp/runtime.lua"))
   end
   if not ApiVersionApi then
-    ApiVersionApi = loadModule("tasks/msp/api/api_version.lua")
+    ApiVersionApi = assert(_G.rfsuite.require("tasks/msp/api/api_version.lua"))
   end
   if not FcVersionApi then
-    FcVersionApi = loadModule("tasks/msp/api/fc_version.lua")
+    FcVersionApi = assert(_G.rfsuite.require("tasks/msp/api/fc_version.lua"))
   end
   if not UidApi then
-    UidApi = loadModule("tasks/msp/api/uid.lua")
+    UidApi = assert(_G.rfsuite.require("tasks/msp/api/uid.lua"))
   end
   if not t then
     t = Common.pageT("developer_msp_speed")

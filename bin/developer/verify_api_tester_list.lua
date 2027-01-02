@@ -73,6 +73,7 @@ local function newWorld(interruptName, interruptCount)
     end
     return loadFromDisk(path, mode)
   end
+  assert(loadfile(SRC .. "lib/require.lua"))()
   _G.rfsuite.palette = assert(loadfile(SRC .. "ui/palette.lua"))()
   return stats
 end

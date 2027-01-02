@@ -40,12 +40,6 @@ local MEASURE_WORDS = 120
 -- would be broken once more by the radio if its own count differed by one, and run into the row below.
 local LINE_RESERVE = 6
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = assert(loadScript(fullPath, "t"))
-  return chunk()
-end
-
 function M.new(def)
   local page = { hideSuiteFrame = true, handlesDisconnect = true }
   local Common, Frame, palette, t = nil, nil, nil, nil
@@ -58,8 +52,8 @@ function M.new(def)
   end
 
   local function ensureDeps()
-    if not Common then Common = loadModule("app/pages/settings/common.lua") end
-    if not Frame then Frame = loadModule("app/pages/wizards/frame.lua") end
+    if not Common then Common = assert(_G.rfsuite.require("app/pages/settings/common.lua")) end
+    if not Frame then Frame = assert(_G.rfsuite.loadForVisit("app/pages/wizards/frame.lua")) end
     if not t then t = Common.pageT("wizards") end
   end
 
@@ -318,7 +312,7 @@ function M.new(def)
     local i18n = ctx.i18n
     -- What is asked for here is set last, so a build stopped in between (the CPU limit) does all of it again.
     if not w.unsavedText then
-      local Schemes = loadModule("lib/color_schemes.lua")
+      local Schemes = assert(_G.rfsuite.loadForVisit("lib/color_schemes.lua"))
       local general = ctx.preferences and ctx.preferences.general
       palette = Schemes.colors(Schemes.name(general and general.color_scheme))
       w.unsavedText = t(i18n, "unsaved", "Unsaved changes")

@@ -2,12 +2,6 @@ local M = {}
 -- What Save stores is the radio's, so another flight controller does not stop it (checkPageSaveReady in ui/home.lua).
 M.savesForRadio = true
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = assert(loadScript(fullPath, "t"))
-  return chunk()
-end
-
 local Controls = nil
 local Common = nil
 local Log = nil
@@ -58,15 +52,14 @@ local t = nil
 
 local function ensureDeps()
   if not Common then
-    Common = loadModule("app/pages/settings/common.lua")
+    Common = assert(_G.rfsuite.require("app/pages/settings/common.lua"))
   end
   if not Controls then
-    Controls = loadModule("ui/controls.lua")
+    Controls = assert(_G.rfsuite.require("ui/controls.lua"))
   end
   if Log == nil then
-    -- pcall because loadModule asserts, and a missing log module must not take the page down.
-    local ok, mod = pcall(loadModule, "lib/log.lua")
-    Log = (ok and mod) or false
+    -- No assert: a missing log module must not take the page down.
+    Log = _G.rfsuite.require("lib/log.lua") or false
     if Log and type(Log.LEVELS) == "table" and #Log.LEVELS > 0 then
       DEBUG_LEVEL_VALUES = Log.LEVELS
     end

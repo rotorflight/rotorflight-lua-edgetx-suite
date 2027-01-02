@@ -1,7 +1,5 @@
 local M = {}
 
-local Log = nil
-
 local unpack_fn = table.unpack
 local function safeCall(fn, ...)
   if type(fn) ~= "function" then return false, "not a function" end
@@ -50,19 +48,8 @@ function M.show(ctx)
   local onCancel = ctx and ctx.onCancel
   local onFallback = ctx and ctx.onFallback
 
-  if Log == nil then
-    local chunk = loadScript(_G.rfsuite.paths.core .. "/lib/log.lua", "t")
-    if type(chunk) == "function" then
-      local ok, mod = pcall(chunk)
-      if ok and type(mod) == "table" and type(mod.emit) == "function" then
-        Log = mod
-      else
-        Log = false
-      end
-    else
-      Log = false
-    end
-  end
+  -- Asked for each time and not remembered: one dialog serves every page while the tool is open.
+  local Log = _G.rfsuite and _G.rfsuite.Log
 
   if type(Log) == "table" and type(Log.emit) == "function" then pcall(Log.emit, "rfsuite.ui.confirm_dialog", "lvgl types: message=" .. tostring(type(lvgl and lvgl.message)), "debug") end
 

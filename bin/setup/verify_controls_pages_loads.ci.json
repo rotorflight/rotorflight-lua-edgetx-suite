@@ -1,0 +1,7 @@
+{
+  "id": "controls-pages-loads",
+  "name": "Controls pages, stopped in what they load",
+  "commands": [
+    "lua5.3 bin/setup/verify_controls_pages_loads.lua"
+  ]
+}

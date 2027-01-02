@@ -1,20 +1,6 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then 
-    if _G and _G.rfsuite and _G.rfsuite.Log then
-      _G.rfsuite.Log.emit("rfsuite.elrs", "loadModule pcall error: " .. tostring(mod), "error")
-    end
-    return nil 
-  end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Common = nil
 local ElrsTask = nil
@@ -49,9 +35,9 @@ end
 
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
   if not ElrsTask then 
-    ElrsTask = loadModule("app/pages/tools/diagnostics/elrs_link/elrslink_task.lua") 
+    ElrsTask = _G.rfsuite.loadForVisit("app/pages/tools/diagnostics/elrs_link/elrslink_task.lua")
     local visit = state.visit
     if ElrsTask then
       ElrsTask.setOwner("diagnostics-elrs", function() return state.visit == visit and state.loaded end)
@@ -61,17 +47,9 @@ local function ensureDeps()
     end
   end
   if not t then t = Common and Common.pageT("diagnostics_elrs_link") or nil end
-  if not ConfirmDialog then ConfirmDialog = (_G.rfsuite.require or loadModule)("ui/confirm_dialog.lua") end
-  -- Through the suite's own module cache where there is one, rather than through this file's
-  -- loadModule: lib/armed.lua is a shared library and this page is dropped and rebuilt on every
-  -- close, so the local loader would read and compile it off the card again each time. The ELRS
-  -- task keeps the local loader because the wizard drives its own visit state separately.
+  if not ConfirmDialog then ConfirmDialog = _G.rfsuite.require("ui/confirm_dialog.lua") end
   if not Armed then
-    if _G.rfsuite and _G.rfsuite.require then
-      Armed = _G.rfsuite.require("lib/armed.lua")
-    else
-      Armed = loadModule("lib/armed.lua")
-    end
+    Armed = _G.rfsuite.require("lib/armed.lua")
     if type(Armed) ~= "table" and _G and _G.rfsuite and _G.rfsuite.Log then
       _G.rfsuite.Log.emit("rfsuite.elrs", "Failed to load lib/armed.lua", "error")
     end
@@ -122,8 +100,8 @@ local function requestTelemetryConfig(force, ticket)
     return
   end
   
-  local TelemetryApi = loadModule("tasks/msp/api/telemetry_config.lua")
-  local msp = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua")
+  local TelemetryApi = _G.rfsuite.loadForVisit("tasks/msp/api/telemetry_config.lua")
+  local msp = _G.rfsuite.require("tasks/msp/runtime.lua")
   local mspState = msp and type(msp.getState) == "function" and msp.getState()
   if not TelemetryApi or not mspState or not mspState.queue then 
     log("requestTelemetryConfig: missing dependencies", "warn")

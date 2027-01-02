@@ -20,6 +20,7 @@ _G.loadScript = function(path)
     local relative = assert(string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$"))
     return function() return requireModule(relative) end
 end
+assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
 local task = assert(loadfile(arg[1] or "src/rfsuite/app/pages/tools/diagnostics/elrs_link/elrslink_task.lua"))()
 local function upvalue(fn, name, ...)
     for i = 1, 100 do

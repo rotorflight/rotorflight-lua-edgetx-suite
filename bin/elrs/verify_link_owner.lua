@@ -32,6 +32,7 @@ _G.loadScript = function(path)
   local relative = assert(string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$"))
   return function() return requireModule(relative) end
 end
+assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
 local task = requireModule("app/pages/tools/diagnostics/elrs_link/elrslink_task.lua")
 local pipeline = requireModule("tasks/msp/save_pipeline.lua")
 local api = requireModule("tasks/msp/api/telemetry_config.lua")

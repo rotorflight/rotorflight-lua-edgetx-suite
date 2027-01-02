@@ -75,6 +75,7 @@ local function open(pagePath, apiVersion, replies)
   capturing("adjustment_ranges", function(out) records = out.adjustment_ranges end)
   capturing("get_adjustment_range", function(out) records[slotAsked] = out.adjustment_range end)
 
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/" .. pagePath))())
   -- A module that keeps its state in the global table, so the page's own copy shares this one's.
   local pipeline = assert(loadfile("src/rfsuite/tasks/msp/save_pipeline.lua"))()
@@ -194,6 +195,7 @@ local function open(pagePath, apiVersion, replies)
   function h.wait(seconds) ticks = ticks + seconds * 100; h.run() end
   -- The page's file was let go while other pages were open and is loaded again; the session stays.
   function h.loadAgain()
+    assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
     page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/" .. pagePath))())
     h.page = page
   end

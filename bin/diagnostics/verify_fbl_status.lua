@@ -39,6 +39,7 @@ end
 
 local rebuilds = 0
 local function newPage()
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("src/rfsuite/app/pages/tools/diagnostics/fblstatus/page.lua"))()
   return assert(loadfile("bin/settings_core/page_host.lua"))()(page)
 end
