@@ -28,6 +28,7 @@ end
 local Log = requireModule("lib/log.lua")
 local MspRuntime = requireModule("tasks/msp/runtime.lua")
 local EventsRuntime = requireModule("tasks/events/runtime.lua")
+local ConnectionStatus = requireModule("lib/connection_status.lua")
 local I18nModule = requireModule("i18n/init.lua")
 local PreferencesModule = requireModule("lib/preferences.lua")
 local ModelPreferences = requireModule("lib/model_preferences.lua")
@@ -471,11 +472,14 @@ local function oneLineOnly(self, text)
   return self._fitOneLine
 end
 
--- What the tile reports. Three states, in the order a start goes through them: no link, link up
--- with the connect chain still running, and ready. Ahead of them the compile pass after an install
+-- What the tile reports, in the order a start goes through it: no link, link up with the handshake or
+-- the connect chain still running, and through -- with every answer, or without one. Ahead of them the compile pass after an install
 -- and the restart it asks for: the connection is held back then, so "no link" would be wrong.
+-- The connect runner has no task to count until the first link is stable and the armed state is known (0.6 s at the least), and
+-- until the disarm where the model is armed by then: still loading. Where its list cannot be loaded it has none for good:
+-- "Connected", and the runner logs why.
 local function readStatus(self)
-  local status = { link = false, tasksDone = true, done = nil, total = nil, craftName = nil }
+  local status = { link = false, craftName = nil }
 
   if MspRuntime and type(MspRuntime.getState) == "function" then
     local runtimeState = MspRuntime.getState()
@@ -487,23 +491,14 @@ local function readStatus(self)
     end
   end
 
-  if EventsRuntime and type(EventsRuntime.isOnconnectActive) == "function" then
-    if EventsRuntime.isOnconnectActive() then
-      status.tasksDone = false
-    end
-  end
-  if EventsRuntime and type(EventsRuntime.getOnconnectProgress) == "function" then
-    local progress = EventsRuntime.getOnconnectProgress()
-    if type(progress) == "table" and type(progress.total) == "number" and type(progress.done) == "number" then
-      status.done = progress.done
-      status.total = progress.total
-      if progress.total > 0 and progress.done >= progress.total then
-        status.tasksDone = true
-      end
-    end
-  end
-
   local s = session()
+  -- Asked outside the tick, where no context is set: the connect runner counts per context, and only
+  -- the widget's holds the tasks that run here. The tool's has one no widget ever runs.
+  local previous = s and s.event_context
+  if s then s.event_context = "widget" end
+  local phase, _, _, done, total, failed = ConnectionStatus.read(s, status.link, s and s.fblConnected == true, EventsRuntime)
+  if s then s.event_context = previous end
+
   if s and type(s.modelName) == "string" and s.modelName ~= "" then
     status.craftName = s.modelName
   end
@@ -533,17 +528,13 @@ local function readStatus(self)
   elseif status.refusedVersion then
     local fmt = (t and t("widgets.service.api_unsupported")) or "MSP API %s not supported"
     status.text = string.format(fmt, status.refusedVersion)
-  elseif not status.tasksDone then
-    if mspErrorKind == "no_reply" or (mspErr and mspErr ~= "") then
-      status.text = (t and t("widgets.service.no_msp_reply")) or "No MSP reply"
-    else
-      local text = (t and t("widgets.service.loading")) or "Loading data..."
-      if status.total and status.total > 0 then
-        local currentStep = math.min((status.done or 0) + 1, status.total)
-        text = text .. " (" .. tostring(currentStep) .. "/" .. tostring(status.total) .. ")"
-      end
-      status.text = text
-    end
+  elseif (failed > 0 and phase == "ready") or (phase ~= "ready" and (mspErrorKind == "no_reply" or (mspErr and mspErr ~= ""))) then
+    -- A task that was given up counts as done: the chain is through, and what it asked for is missing.
+    status.text = (t and t("widgets.service.no_msp_reply")) or "No MSP reply"
+  elseif phase ~= "ready" then
+    local text = (t and t("widgets.service.loading")) or "Loading data..."
+    if total > 0 then text = text .. " (" .. math.min(done + 1, total) .. "/" .. total .. ")" end
+    status.text = text
   else
     status.text = (t and t("widgets.service.connected")) or "Connected"
   end

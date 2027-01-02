@@ -272,7 +272,8 @@ The last three are `widget` because they change the pilot's model. That is backg
 belongs to whatever runs during flight. If they ran in both contexts, the tool and the widgets
 would each attempt the same rename from Lua states that cannot see each other.
 
-Both widgets show the chain's progress through `Events.getOnconnectProgress()`. The dashboard
+Both widgets show the chain's progress through `Events.getOnconnectProgress()`. Its `total` is 0 until the
+manifest has been read, and for good where it cannot be loaded; `listed` tells the two apart. The dashboard
 also names the task that is still running, through `Events.getOnconnectPendingTaskName()`. A
 reboot of the flight controller that is too short to bring the link down does not re-run the
 chain on its own. `Events.rerunOnconnect()` resets this runner only.
