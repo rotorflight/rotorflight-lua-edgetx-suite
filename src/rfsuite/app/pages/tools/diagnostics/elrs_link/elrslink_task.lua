@@ -36,15 +36,6 @@ local function nowSeconds()
   return 0
 end
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 local CRSF_FRAMETYPE_DEVICE_PING = 0x28
 local CRSF_FRAMETYPE_DEVICE_INFO = 0x29
 local CRSF_FRAMETYPE_PARAMETER_SETTINGS_ENTRY = 0x2B
@@ -129,7 +120,7 @@ local statusDetail = nil
 -- instance beside the one the next consumer loads.
 local function configProvider()
     local rf = _G.rfsuite
-    return rf and rf.elrs_config or loadModule("lib/elrs_config.lua")
+    return rf and rf.elrs_config or _G.rfsuite.loadForVisit("lib/elrs_config.lua")
 end
 
 -- Every status this task reports, as a key and fallback pair in the form the packager
@@ -174,7 +165,7 @@ local function logMsg(msg, level)
     local rf = _G.rfsuite
     local logModule = rf and rf.Log
     if not logModule then
-        logModule = loadModule("lib/log.lua")
+        logModule = _G.rfsuite.require("lib/log.lua")
     end
 
     if logModule and type(logModule.emit) == "function" then
@@ -387,7 +378,7 @@ local function parseTelemetryField()
 
     -- The two power fields, by name, before the rate and ratio test below turns every name with
     -- "power" in it away.
-    PowerRead = PowerRead or loadModule("lib/elrs_power.lua")
+    PowerRead = PowerRead or _G.rfsuite.loadForVisit("lib/elrs_power.lua")
     local powerKind = PowerRead and PowerRead.classify(name) or nil
     if powerKind then
         local field = PowerRead.parseSelection(fieldData)
@@ -558,10 +549,9 @@ end
 
 local function syncElrsToRotorflight(fcConfig, moduleRate, moduleRatioLabel, ratioKind, effectiveRatio)
     local session = getSession()
-    local requireModule = _G.rfsuite.require or loadModule
-    local msp = requireModule("tasks/msp/runtime.lua")
-    local api = requireModule("tasks/msp/api/telemetry_config.lua")
-    local pipeline = requireModule("tasks/msp/save_pipeline.lua")
+    local msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+    local api = _G.rfsuite.require("tasks/msp/api/telemetry_config.lua")
+    local pipeline = _G.rfsuite.require("tasks/msp/save_pipeline.lua")
     local record = rfRead and rfRead.done and rfRead.record
     if not effectiveRatio or effectiveRatio < 1 or effectiveRatio > 65535 or not moduleRate or moduleRate < 1 or moduleRate > 65535
         or not session or not record or not api or not pipeline
@@ -860,19 +850,12 @@ local CrsfManager = nil
 -- a yes given before the flight. So the yes is tied to the disarmed period it was given in --
 -- lib/armed.lua counts every change of its answer, the host asks it on every pass whether or not
 -- it wakes the page, and a count that has moved since the yes ends the sync here. The count is a
--- witness only when it is the host's own instance, so a module that was not loaded through the
--- suite's shared cache refuses as well.
+-- witness only as the host's own instance, which the module loader hands out.
 local Armed = nil
-local armedShared = false
 
 local function armedModule()
     if Armed == nil then
-        if _G.rfsuite and _G.rfsuite.require then
-            Armed = _G.rfsuite.require("lib/armed.lua")
-            armedShared = true
-        else
-            Armed = loadModule("lib/armed.lua")
-        end
+        Armed = _G.rfsuite.require("lib/armed.lua")
         if type(Armed) ~= "table" then
             Armed = false
             logMsg("lib/armed.lua did not load; a sync will be refused rather than risked", "error")
@@ -884,7 +867,7 @@ end
 
 local function armedUsable()
     local armed = armedModule()
-    if not armed or not armedShared or type(armed.isArmed) ~= "function"
+    if not armed or type(armed.isArmed) ~= "function"
         or type(armed.changeCount) ~= "function" then
         return nil
     end
@@ -1035,7 +1018,7 @@ function M.wakeup()
     end
 
     local provider = configProvider()
-    if not CrsfManager then CrsfManager = loadModule("lib/crsf.lua") end
+    if not CrsfManager then CrsfManager = _G.rfsuite.loadForVisit("lib/crsf.lua") end
     if not provider or not CrsfManager then return end
     local drained, usedPopBudget = provider.drain({ owner = "diagnostics", crsf = CrsfManager, now = now })
     if not drained or usedPopBudget or not provider.acquire("diagnostics") then return end
@@ -1209,7 +1192,7 @@ end
 -- The status in the language of `i18n`, for a page to show.
 function M.getStatusText(i18n)
     if not statusT then
-        Common = Common or loadModule("app/pages/settings/common.lua")
+        Common = Common or _G.rfsuite.require("app/pages/settings/common.lua")
         statusT = Common and Common.pageT("diagnostics_elrs_link") or nil
     end
     local entry = STATUS_TEXT[statusI18nKey]

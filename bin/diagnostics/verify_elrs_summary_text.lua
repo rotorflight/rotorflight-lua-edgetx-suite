@@ -79,6 +79,7 @@ local function newPage(session)
   end
   getTime = function() return 0 end
   SMLSIZE, RIGHT = 0, 0
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(pageDir .. "/page.lua"))())
   return page, dialogs
 end

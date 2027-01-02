@@ -14,16 +14,7 @@ local M = {}
 -- What Save stores is the radio's, so another flight controller does not stop it (checkPageSaveReady in ui/home.lua).
 M.savesForRadio = true
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Common = nil
 local Controls = nil
@@ -71,9 +62,9 @@ local ui = {
 }
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not FlightLog then FlightLog = loadModule("lib/flight_log.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  if not FlightLog then FlightLog = _G.rfsuite.loadForVisit("lib/flight_log.lua") end
   if not t then t = Common and Common.pageT("tools_flight_log") or nil end
 end
 
@@ -245,7 +236,7 @@ end
 local function selectBattery(id)
   local session = getSession()
   if type(session) ~= "table" then return end
-  local BatteryPick = loadModule("lib/battery_pick.lua")
+  local BatteryPick = _G.rfsuite.loadForVisit("lib/battery_pick.lua")
   if type(BatteryPick) ~= "table" or type(BatteryPick.repoint) ~= "function" then return end
   BatteryPick.repoint(session, id)
 end
@@ -280,7 +271,7 @@ end
 local function modelWalkStep(edit)
   if edit.records == nil then
     local ok, records = pcall(function()
-      if not ModelPreferences then ModelPreferences = loadModule("lib/model_preferences.lua") end
+      if not ModelPreferences then ModelPreferences = _G.rfsuite.require("lib/model_preferences.lua") end
       return ModelPreferences and ModelPreferences.listKnownModelIds()
     end)
     edit.records = (ok and type(records) == "table") and records or {}
@@ -423,7 +414,7 @@ function M.onSave(ctx)
 end
 
 function M.onHelp(ctx)
-  local help = loadModule("app/pages/tools/flight_log/help.lua")
+  local help = _G.rfsuite.loadForVisit("app/pages/tools/flight_log/help.lua")
   if type(help) == "function" then return help(ctx) end
   return { title = "Help", message = "No help available" }
 end
@@ -993,7 +984,7 @@ local function buildBatteryForm(children, x, y, w, h, i18n)
 end
 
 local function confirmDelete(entry, i18n)
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
+  if not ConfirmDialog then ConfirmDialog = _G.rfsuite.require("ui/confirm_dialog.lua") end
   local flights = ui.flightsByBattery[entry.id] or 0
   local message = string.format(
     pageText(i18n, "delete_message", "Remove %s from the registry? %d logged flights name it."),
@@ -1014,14 +1005,13 @@ local function confirmDelete(entry, i18n)
     requestRebuildAtTop()
   end
 
+  -- Without the dialog there is no question, and no pack is deleted.
   if ConfirmDialog and type(ConfirmDialog.show) == "function" then
     ConfirmDialog.show({
       title = pageText(i18n, "delete_title", "Delete battery"),
       message = message,
       onConfirm = doDelete
     })
-  else
-    doDelete()
   end
 end
 

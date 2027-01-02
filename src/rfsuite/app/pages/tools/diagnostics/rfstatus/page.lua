@@ -1,15 +1,6 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Common = nil
 local MspRuntime = nil
@@ -41,9 +32,9 @@ local function nowSeconds()
 end
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not ValidateSensors then ValidateSensors = loadModule("app/pages/tools/diagnostics/validate_sensors/page.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  if not ValidateSensors then ValidateSensors = _G.rfsuite.loadForVisit("app/pages/tools/diagnostics/validate_sensors/page.lua") end
   if not t then t = Common and Common.pageT("diagnostics_rfstatus") or nil end
 end
 

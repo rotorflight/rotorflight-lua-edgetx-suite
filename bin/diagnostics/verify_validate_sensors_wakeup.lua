@@ -110,6 +110,8 @@ _G.loadScript = function(path)
   return function() return module end
 end
 
+assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
+
 local function loadPage()
   return assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(pagePath))())
 end

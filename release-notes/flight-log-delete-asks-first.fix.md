@@ -1,0 +1,1 @@
+- **Flight Log: a battery is never deleted without the question (`tools/flight_log`)** (#1658)

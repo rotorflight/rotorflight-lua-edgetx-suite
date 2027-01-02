@@ -47,6 +47,7 @@ local function newPage(language)
   loadScript = function(path)
     return loadfile("src/rfsuite/" .. assert(string.match(path, "^" .. CORE .. "(.+)$"), "unexpected path: " .. tostring(path)))
   end
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("src/rfsuite/app/pages/tools/diagnostics/system_status/page.lua"))()
   local children, owed = {}, true
   -- Lets the page read `word`, and answers its rows for the flight mode and the arming block.

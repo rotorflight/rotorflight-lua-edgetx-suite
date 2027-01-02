@@ -81,8 +81,16 @@ local REAL = {
 local STUB = {
   ["ui/loading_overlay.lua"] = { append = function() end }
 }
+local dialogFile = nil -- "missing", or "stopped": by the instruction limit, once
 function loadScript(path)
   local relative = string.match(path, "^/SCRIPTS/RFSUITE/core/(.+)$")
+  if relative == "ui/confirm_dialog.lua" and dialogFile then
+    if dialogFile == "missing" then return nil end
+    return function()
+      if dialogFile then dialogFile = nil; error("CPU limit", 0) end
+      return assert(loadfile("src/rfsuite/" .. relative))()
+    end
+  end
   if relative ~= nil and REAL[relative] then return assert(loadfile("src/rfsuite/" .. relative)) end
   if relative ~= nil and STUB[relative] then
     local module = STUB[relative]
@@ -126,6 +134,7 @@ local function freshCard()
 end
 
 local function open()
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/tools/flight_log/page.lua"))())
   -- `rebuilds` counts the page's own requests for a new build: the radio draws the message only
   -- when one is asked for, so every action below also checks that it was.
@@ -379,6 +388,7 @@ do
   REAL["ui/palette.lua"] = true
   REAL["lib/settings_core/radio_write.lua"] = true
   local function saveAnswering(answer)
+    assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
     local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/tools/flight_log/page.lua"))())
     local reported = nil
     local ctx = {
@@ -399,6 +409,20 @@ do
   ok, message = saveAnswering("io")
   check("a write the card refused: the shared sentence for a radio settings write that failed", ok == false
     and message == "The settings file could not be written to the SD card.", message)
+end
+
+-- Delete without the dialog's file. Stopped while it is loaded it is run again, so the question comes; missing, no pack is deleted.
+for _, how in ipairs({ "stopped", "missing" }) do
+  freshCard()
+  local state = open()
+  openFirst(state)
+  _G.rfsuite.clearModule("ui/confirm_dialog.lua") -- held already, it would not be asked for
+  dialogFile = how
+  state.press("Delete")
+  check("Delete, the dialog's file " .. how .. ": nothing is deleted without the question", files[REG] == REGISTRY, files[REG])
+  check("Delete, the dialog's file " .. how .. (how == "stopped" and ": the question comes" or ": there is no question (control)"),
+    (confirmBox ~= nil) == (how == "stopped"))
+  dialogFile = nil
 end
 
 print(string.format("Flight Log page refusal messages: %d checks, %d failures", checks, failures))

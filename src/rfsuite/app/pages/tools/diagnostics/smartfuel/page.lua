@@ -1,15 +1,6 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Common = nil
 local MspRuntime = nil
@@ -90,13 +81,14 @@ local function nowSeconds()
 end
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not Sensors then Sensors = loadModule("lib/sensors.lua") end
-  if not SmartfuelApi then SmartfuelApi = loadModule("tasks/msp/api/smartfuel_config.lua") end
-  if not Log then Log = loadModule("lib/log.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  -- Of its own: the shared one leaves a sensor that it did not find alone for up to 30 s, and may be waiting already.
+  if not Sensors then Sensors = _G.rfsuite.loadForVisit("lib/sensors.lua") end
+  if not SmartfuelApi then SmartfuelApi = _G.rfsuite.loadForVisit("tasks/msp/api/smartfuel_config.lua") end
+  if not Log then Log = _G.rfsuite.require("lib/log.lua") end
   if not t then t = Common and Common.pageT("diagnostics_smartfuel") or nil end
-  if not SmartFuelReserve then SmartFuelReserve = loadModule("lib/smartfuel_reserve.lua") end
+  if not SmartFuelReserve then SmartFuelReserve = _G.rfsuite.require("lib/smartfuel_reserve.lua") end
 end
 
 local function pageText(i18n, key, fallback)
@@ -210,6 +202,8 @@ local function requestData()
   end
   
   widgetLog("requestData: starting load")
+  -- In front of the mark: a stop in it would leave the page loading for good.
+  local batteryApi = _G.rfsuite.loadForVisit("tasks/msp/api/battery_config.lua")
   state.loading = true
   state.tasksTotal = 2
   state.tasksDone = 0
@@ -258,7 +252,6 @@ local function requestData()
   end
 
   -- Request Battery Config (cmd 32) for accurate capacity display
-  local batteryApi = loadModule("tasks/msp/api/battery_config.lua")
   if batteryApi then
     local bApi = batteryApi
     widgetLog("requestData: enqueuing battery_config (cmd=" .. tostring(bApi.command) .. ")")
