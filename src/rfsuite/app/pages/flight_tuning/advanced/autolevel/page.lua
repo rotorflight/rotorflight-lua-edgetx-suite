@@ -100,10 +100,6 @@ function M.build(ctx)
   local w = ctx.w
   local i18n = ctx.i18n
 
-  if type(ui.runtime) == "table" and type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(getBaseTitle(), M.getHeaderActions())
-  end
-
   local cursorY = y
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then
     Controls.appendStaticSectionHeader(children, x, cursorY, w, displayTitle())

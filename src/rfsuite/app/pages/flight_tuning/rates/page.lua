@@ -529,10 +529,6 @@ local function drawGrid(children, x, y, w, i18n, layoutParams, tableDef, rowsCon
   return cursorY
 end
 
-function M.isPageOpen()
-  return true
-end
-
 function M.getHeaderActions()
   return { reload = true, save = true, help = true }
 end
@@ -599,10 +595,6 @@ function M.build(ctx)
   local typeName = getRatesTypeName(i18n, tableDef.nameKey)
   ui.baseTitle = typeName .. " " .. pageText(i18n, "title")
 
-  if ui.runtime and type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(ui.baseTitle, M.getHeaderActions())
-  end
-
   -- The profile the values on screen were read from; a pending edit keeps it after a switch.
   local profileDisplay = Reader.profile(ui, RECORD)
   local sectionHeaderH = (Controls and Controls.STATIC_SECTION_H) or 38
@@ -627,16 +619,6 @@ end
 function M.wakeup(ctx)
   if not prepare() then return end
   Reader.wakeup(ui, RECORD, ctx and ctx.requestRebuild)
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(ui.baseTitle, ctx and ctx.navButtons or nil)
-  end
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()

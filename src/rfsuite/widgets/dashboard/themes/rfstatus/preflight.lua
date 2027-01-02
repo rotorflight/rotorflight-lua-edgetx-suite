@@ -1,15 +1,5 @@
 local Theme = {}
 
-local function voltageMin(_, state)
-  local cfg = state and state.themeConfig or nil
-  return tonumber(cfg and cfg.v_min) or 18.0
-end
-
-local function voltageMax(_, state)
-  local cfg = state and state.themeConfig or nil
-  return tonumber(cfg and cfg.v_max) or 25.2
-end
-
 Theme.layout = { cols = 20, rows = 8, padding = 2, bgcolor = WHITE }
 
 Theme.boxes = {

@@ -123,11 +123,10 @@ globals = {
   -- Bit operations
   "bit32",
 
-  -- Not EdgeTX. `system` is the Ethos API and `Rf2Runtime` is set by nothing in this tree; both
-  -- are read only behind a type guard, so on EdgeTX the guarded branch never runs. Listed so the
-  -- check stays about names that are actually missing, not about these guards.
+  -- Not EdgeTX. `system` is the Ethos API, read only behind a type guard, so on EdgeTX the
+  -- guarded branch never runs. Listed so the check stays about names that are actually missing,
+  -- not about this guard.
   "system",
-  "Rf2Runtime",
 
   -- Global state of the suite
   "rfsuite",

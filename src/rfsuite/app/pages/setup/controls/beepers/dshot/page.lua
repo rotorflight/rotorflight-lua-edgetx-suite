@@ -108,9 +108,6 @@ function M.build(ctx)
   local openHelp = ctx.openHelp
 
   local title = pageText(i18n, "title_dshot", "ESC Beacon")
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
 
   local visit, readToken = ui.runtime, ui.runtime.readToken
   local function canEdit()

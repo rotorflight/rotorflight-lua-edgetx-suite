@@ -3028,8 +3028,6 @@ local function updateConnectionState(self)
   local mspDone, mspTotal = nil, nil
   if MspRuntime and type(MspRuntime.getState) == "function" then
     runtimeState = MspRuntime.getState()
-  elseif Rf2Runtime and type(Rf2Runtime.getState) == "function" then
-    runtimeState = Rf2Runtime.getState()
   end
   -- The plain-value form, not getProgress(): this runs on every logic tick, and the table form
   -- would be a new table per tick for as long as the widget runs.
@@ -5301,7 +5299,6 @@ function Runtime.new(zone, options)
     prefs = (okDefaults and type(marked) == "table") and marked or { loadError = "not read" }
   end
   publishPreferencesToGlobal(prefs)
-  local dashboard = (prefs and prefs.dashboard) or {}
 
   local widget = {
     zone = zone,

@@ -24,15 +24,6 @@ end
 
 local done = false
 
-local function nowSeconds()
-  if type(getTime) == "function" then
-    local ok, v = pcall(getTime)
-    if ok and type(v) == "number" then return v / 100 end
-  end
-  if type(os) == "table" and type(os.clock) == "function" then return os.clock() end
-  return 0
-end
-
 function M.wakeup()
   if done then return end
   if Log == nil then

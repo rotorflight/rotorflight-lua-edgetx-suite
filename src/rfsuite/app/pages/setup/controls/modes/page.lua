@@ -710,9 +710,6 @@ function M.build(ctx)
 
   local displayTitle = getBaseTitle()
   local title = pageText(i18n, "title", displayTitle)
-  if type(ctx.syncHeaderTitle) == "function" then
-    ctx.syncHeaderTitle(title, M.getHeaderActions())
-  end
 
   local cursorY = y
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then

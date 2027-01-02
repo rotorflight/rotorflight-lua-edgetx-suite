@@ -153,9 +153,6 @@ function M.build(ctx)
   local i18n = ctx.i18n
 
   local title = pageText(i18n, "title_throttle", "Throttle")
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
 
   local cursorY = y
   if Controls and type(Controls.appendStaticSectionHeader) == "function" then

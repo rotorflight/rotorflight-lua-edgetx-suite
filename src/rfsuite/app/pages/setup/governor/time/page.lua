@@ -87,9 +87,6 @@ function M.build(ctx)
   local i18n = ctx.i18n
 
   local title = pageText(i18n, "time", "Ramp Time")
-  if type(ui.runtime.syncHeaderTitle) == "function" then
-    ui.runtime.syncHeaderTitle(title, M.getHeaderActions())
-  end
 
   -- A row's ? opens its line in the tool's help view, titled with the row's label.
   local openHelp = ctx.openHelp

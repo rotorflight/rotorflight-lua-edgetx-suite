@@ -110,7 +110,6 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | ESC & Motors → ESC Tools → XDFly | [setup/esc_motors/esc_tools/escmfg/xdfly.md](setup/esc_motors/esc_tools/escmfg/xdfly.md) | no | read-only while armed, lit for one ESC telemetry protocol | written |
 | ESC & Motors → ESC Tools → YGE | [setup/esc_motors/esc_tools/escmfg/yge.md](setup/esc_motors/esc_tools/escmfg/yge.md) | yes | read-only while armed, lit for one ESC telemetry protocol | written |
 | ESC & Motors → ESC Tools → ZTW | [setup/esc_motors/esc_tools/escmfg/ztw.md](setup/esc_motors/esc_tools/escmfg/ztw.md) | no | read-only while armed, lit for one ESC telemetry protocol | written |
-| ESC & Motors → ESC Tools → ESC Configurator (the shared run page) | `setup/esc_motors/esc_tools/run.md` | no | read-only while armed | to write |
 | ESC & Motors → Motor Override | [setup/esc_motors/motor_override.md](setup/esc_motors/motor_override.md) | yes | read-only while armed, needs MSP API 12.09 | written |
 | ESC & Motors → SRXL2 ESC | [setup/esc_motors/srxl2.md](setup/esc_motors/srxl2.md) | yes | read-only while armed, needs MSP API 12.10, lit for the SRXL2 ESC telemetry protocol | written |
 | Governor → General | [setup/governor/general.md](setup/governor/general.md) | yes | read-only while armed | written |
@@ -186,7 +185,6 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 
 ## Not documented on purpose
 
-Page directories that exist in the source but cannot be reached from the menu, and therefore
-get no file: `settings/shortcuts` (its entry is disabled and hidden), `settings/activelook`
-and `settings/dashboard/page.lua` (not registered), and `tools/diagnostics/fblsensors` (its
-entry is commented out in the manifest). If one of them is wired up, it gets a file then.
+One page directory exists in the source but cannot be reached from the menu, and therefore
+gets no file: `tools/diagnostics/fblsensors` (its entry is commented out in the manifest). If it
+is wired up, it gets a file then.

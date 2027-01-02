@@ -265,10 +265,6 @@ function M.getHeaderActions()
   return { reload = true, save = false, help = true }
 end
 
-function M.isPageOpen()
-  return true
-end
-
 function M.onReload()
   -- Re-read at once rather than at the end of the interval. A request still in flight is left to
   -- finish; its answer is as fresh as a new one would be.
@@ -378,13 +374,6 @@ function M.wakeup()
   local now = nowSeconds()
   if state.lastPollAt > 0 and (now - state.lastPollAt) < POLL_INTERVAL_SEC then return end
   requestStatus(now)
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()

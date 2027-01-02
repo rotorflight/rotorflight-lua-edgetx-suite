@@ -120,10 +120,6 @@ function M.getHeaderActions()
   return { reload = true, save = false, help = true }
 end
 
-function M.isPageOpen()
-  return true
-end
-
 -- RELOAD means "show it again", the same as it does on every other page with the button: the
 -- log is the data and this page is only a view of it. There is nothing to re-read, so the hook
 -- has nothing to do but hand the page back to the host, which builds it either way -- true asks
@@ -220,13 +216,6 @@ function M.wakeup()
       state.requestRebuild()
     end
   end
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()

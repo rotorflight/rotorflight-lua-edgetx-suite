@@ -79,7 +79,6 @@ function M.build(children, widget)
     function() navigate(widget, "closeView") end)
   local titleFont, rowFont, fontH, smallH = p.titleFont, p.rowFont, p.fontH, p.smallH
   local gapY, paddingX, headTextOffY = p.gapY, p.paddingX, p.headTextOffY
-  local isLarge = p.isLarge
   local btn_color, accent_color, off_color = colors.fill, colors.accent, colors.off
 
   -- The foot line: why nothing can be pressed before the connection is ready or while the model

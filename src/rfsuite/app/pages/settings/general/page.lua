@@ -71,8 +71,6 @@ local function ensureDeps()
   end
   if not ui.runtime then
     ui.runtime = Common.createFormRuntime(ui)
-    ui.runtime.valueGetters = {}
-    ui.runtime.valueSetters = {}
   end
   if not t then
     t = Common.pageT("settings_general")
@@ -88,29 +86,6 @@ local function ensureLoaded(prefs)
   if ui.loaded then return end
   copyFromPrefs(prefs)
   ui.loaded = true
-end
-
-local function getValueGetter(key)
-  local getter = ui.runtime.valueGetters[key]
-  if getter then return getter end
-
-  getter = function()
-    return ui.config[key]
-  end
-  ui.runtime.valueGetters[key] = getter
-  return getter
-end
-
-local function getValueSetter(key)
-  local setter = ui.runtime.valueSetters[key]
-  if setter then return setter end
-
-  setter = function(value)
-    if ui.config[key] == value then return end
-    ui.config[key] = value
-  end
-  ui.runtime.valueSetters[key] = setter
-  return setter
 end
 
 -- ─── Section content builders ────────────────────────────────────────────────

@@ -26,15 +26,7 @@ local Common = requireModule("widgets/dashboard/themes/default/common.lua")
 local Utils = requireModule("widgets/dashboard/objects/common.lua")
 local Sensors = requireModule("lib/sensors.lua")
 
-local OBJECTS_BASE = _G.rfsuite.paths.core .. "/widgets/dashboard/objects/"
 local objectWrappers = {}
-
-local function isSimulator()
-  if type(getVersion) ~= "function" then return false end
-  local ok, _, fw = pcall(getVersion)
-  if not ok or type(fw) ~= "string" then return false end
-  return string.sub(string.lower(fw), -4) == "simu"
-end
 
 -- The radio's instruction limit, raised once in a widget call: not an answer about the theme it lands in.
 local function isStop(err)

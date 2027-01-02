@@ -270,10 +270,6 @@ function M.getHeaderActions()
   return { reload = not saving, save = not saving and state.applyRefresh == nil, help = true }
 end
 
-function M.isPageOpen()
-  return true
-end
-
 -- Writing is held until the board has said how many profiles it has; the lists may show six
 -- before that, but six is not something to send. The host reports a SAVE refused here and
 -- RELOAD asks the board again.
@@ -465,14 +461,6 @@ function M.wakeup()
       state.requestRebuild()
     end
   end
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  state.lastRefreshAt = nowSeconds() + 1.5
-  return eventData
 end
 
 function M.closePage()

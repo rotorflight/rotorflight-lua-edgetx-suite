@@ -43,7 +43,6 @@ local resolveEventPath = Playback.resolveEventPath
 local playResolvedEventFile = Playback.playResolvedEventFile
 local playRawFile = Playback.playRawFileAtLevel
 
-local AUDIO_ROOT_BASE = "/audio/"
 -- lib/elrs_config.lua and lib/crsf.lua, loaded the first time the TX power alert is on, so a radio
 -- that never switches it on never loads either.
 local elrsConfigModule = nil
@@ -1064,21 +1063,6 @@ local function batteryConfigRead()
   local session = type(_G) == "table" and _G.rfsuite and _G.rfsuite.session or nil
   local batteryConfig = session and (session.batteryConfig or session.battery_config) or nil
   return type(batteryConfig) == "table" and batteryConfig.batteryCellCount ~= nil
-end
-
-local function getModelName()
-  if type(model) ~= "table" or type(model.getInfo) ~= "function" then
-    return nil
-  end
-  local ok, info = pcall(model.getInfo)
-  if not ok or type(info) ~= "table" then
-    return nil
-  end
-  local name = info.name
-  if type(name) ~= "string" or name == "" then
-    return nil
-  end
-  return name
 end
 
 local function resolveModelName(modelName)

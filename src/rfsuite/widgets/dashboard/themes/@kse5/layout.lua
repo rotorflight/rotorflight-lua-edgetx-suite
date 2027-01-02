@@ -98,7 +98,6 @@ local function boxesFor(phase, state, unsized)
     local thickness = math.max(5, math.floor(radius * 0.18))
     local inner = 2 * (radius - thickness) - 8
     local font, lineH = C.fit(inner, inner, chars or 4, maxIndex or 4)
-    local cy = 4 + math.floor(panelH * 0.52)
     local lift = (zoneH >= 400) and 8 or 0
     box.arcstart, box.arcend = RING_START, RING_END
     box.titlepos = "bottom"

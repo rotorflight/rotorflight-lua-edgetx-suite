@@ -370,10 +370,6 @@ function M.onReload()
   return false
 end
 
-function M.isPageOpen()
-  return true
-end
-
 function M.getViewState(requestRebuild, i18n)
   ensureDeps()
   state.rebuild = requestRebuild
@@ -390,7 +386,6 @@ function M.build(ctx)
   local x = ctx.x
   local y = ctx.y
   local w = ctx.w
-  local h = ctx.h or 200
 
   local rowY = y + 6
   local rowH = 44
@@ -482,13 +477,6 @@ function M.wakeup()
     and (now - (state.lastReadAttemptAt or 0)) >= 3.0 then
     queueTelemetryRead()
   end
-end
-
-function M.paint()
-end
-
-function M.handleEvent(eventData)
-  return eventData
 end
 
 function M.closePage()
