@@ -1,0 +1,1 @@
+- **Zoom, Full and page buttons of the log graph no longer redraw the page when there is nothing new to show (`app/pages/logs`)** (#1069)
