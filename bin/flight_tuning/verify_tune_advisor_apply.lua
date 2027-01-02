@@ -128,6 +128,7 @@ local profiles = { pid = 1, rate = 1 }
 local boardPid = nil              -- the board's PID profile when it differs from the radio's sensor
 local boardRate = nil             -- the same for its rate profile
 local statusBytes = nil
+local boardArmed = false          -- the board's own armed state, which the radio's sensor learns of later
 local dialogs = {}
 local axisSetter = nil
 
@@ -225,6 +226,7 @@ local function statusReply()
   local buf = {}
   for i, b in ipairs(codecs.status.simulatorResponse) do buf[i] = b end
   buf[24], buf[26] = (boardPid or profiles.pid) - 1, (boardRate or profiles.rate) - 1
+  buf[7] = boardArmed and 1 or 0
   -- statusBytes: a reply cut short after that many bytes
   if statusBytes then for i = #buf, statusBytes + 1, -1 do buf[i] = nil end end
   return buf
@@ -616,6 +618,47 @@ do
     table.concat(sent, ","))
   check("the page's own words stay, and one report", lastReport().message == T().profileStopped and #reports == before + 1
     and not Pipeline.hasOutcome(), lastReport().message)
+end
+
+print("Armed on the flight controller before the radio's sensor says so: no write goes out")
+do
+  resetFc()
+  openPage()
+  local before, logged, told = snapshot(), #(Journal.read(MCU) or {}), #reports
+  local asked = 0
+  local sent = applyNow(function(m)
+    if m.command == codecs.status.command and boardArmed then asked = asked + 1 end
+    if m.command == codecs.rates.command then boardArmed = true end
+  end)
+  boardArmed = false
+  check("the flight controller was asked while armed, and the radio still reads disarmed", asked > 0 and mspState.lastArmed == false)
+  check("no write is sent", not has(sent, codecs.tuning.writeCommand) and not has(sent, codecs.rates.writeCommand)
+    and not has(sent, EEPROM), table.concat(sent, ","))
+  check("nothing changed on the board, nothing is journalled", changedFields(before) == ""
+    and #(Journal.read(MCU) or {}) == logged, changedFields(before))
+  check("the page says so as it does while the radio reads armed", #reports == told + 1 and lastReport().ok == false
+    and lastReport().message == T().armed and not Pipeline.hasOutcome(), lastReport().message)
+  check("Save is offered again", not ui.applying and not Pipeline.isActive() and canSave())
+end
+
+print("Armed on the flight controller before the second write, with the first one verified")
+do
+  resetFc()
+  openPage()
+  local statusReads, told = 0, #reports
+  local sent = applyNow(function(m)
+    if m.command == codecs.status.command then
+      statusReads = statusReads + 1
+      if statusReads == 5 then boardArmed = true end
+    end
+  end)
+  boardArmed = false
+  check("the first write went out, the second and the EEPROM write did not", has(sent, codecs.tuning.writeCommand)
+    and not has(sent, codecs.rates.writeCommand) and not has(sent, EEPROM), table.concat(sent, ","))
+  local result = (Pipeline.getProgress() or {}).result or {}
+  check("the shared notice offers the restart that takes the first one back", result.reason == "armed" and Pipeline.hasOutcome()
+    and Pipeline.offersRestart(result) and #reports == told, #reports > told and lastReport().message)
+  Pipeline.dismiss()
 end
 
 print("A checked write is sent once: the queue does not send it again after a lost reply")
