@@ -4652,8 +4652,8 @@ local sensorCache = {}
 local telemetryTarget = nil
 local telemetryChanged = false
 -- The fields that have come since the link is up, kept on the state (utils.forgetReadings). A read without a link notes
--- them elsewhere: it answers with zeros.
-local telemetryHeard, UNLINKED = nil, {}
+-- none: it answers with zeros.
+local telemetryHeard = nil
 
 -- What the flight record has already read this pass.
 --
@@ -4695,7 +4695,7 @@ end
 local function setField(field, value)
   if value == nil then return end
   -- The value itself is the mark, ahead of the store: a pass can be stopped in between, and what stands then is not it.
-  telemetryHeard[field] = value
+  if telemetryHeard then telemetryHeard[field] = value end
   -- What is stored, not what a theme reads for a value not read (stateCompatMeta): a 0 that is sent is a reading.
   if value ~= rawget(telemetryTarget, field) then
     telemetryTarget[field] = value
@@ -4760,7 +4760,7 @@ readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
   -- Asked for again after a load that failed: without it there is no cell count, and so no low-voltage alert.
   PackCells = PackCells or requireModule("lib/pack_cells.lua")
-  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or UNLINKED
+  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or nil
   telemetryChanged = false
   for name in pairs(sensorCache) do sensorCache[name] = nil end
 
@@ -4887,7 +4887,11 @@ readTelemetry = function(state, audioState)
     state.fuel, state.consumedMah = nil, nil
     state.fuelTelemetrySeen = false
   else
-    setField("consumedMah", (smart and smart.consumption) or getSensor("smartconsumption"))
+    local handed, heard = smart and smart.consumption, telemetryHeard
+    -- Not noted as sent by this connection: behind a short gap the hand-over can still be the last helicopter's.
+    if handed then telemetryHeard = nil end
+    setField("consumedMah", handed or getSensor("smartconsumption"))
+    telemetryHeard = heard
     local fuel = (smart and smart.fuel) or getSensor("smartfuel") or getSensor("fuel")
     if type(fuel) == "number" then
       local f = fuel
@@ -5141,7 +5145,7 @@ end
 --- Runs `fn(self, ...)`, which calls code of the next theme: the second half of its load, its key, the conditions, keys and sources of
 --- its views, and each step of a job. While the page that gives way still stands, `fn` reads nil already and finds the readings made
 --- for the next theme (`next`, from finishThemeLoad and each read behind it); behind it that page has its 0 and its own again.
---- Twice, as `fn` can be stopped anywhere, and so can what follows it.
+--- Twice, as `fn` can be stopped anywhere or raise, and so can what follows it be stopped.
 function utils.asNext(self, fn, ...)
   local page = self._zeroPage
   if not page then return fn(self, ...) end
@@ -5150,9 +5154,10 @@ function utils.asNext(self, fn, ...)
   local function back() if self._zeroPage then state.unreadIsZero, state.derived = true, derived end end
   local ok, answer, second = pcall(function(...)
     state.unreadIsZero, state.derived = nil, page.next
-    local first, also = fn(self, ...)
-    page.next = state.derived
+    local ended, first, also = pcall(fn, self, ...)
+    if ended then page.next = state.derived end
     back()
+    if not ended then error(first, 0) end
     return first, also
   end, ...)
   back()
@@ -5446,7 +5451,8 @@ function Runtime.new(zone, options)
       return math.floor(sessionCells + 0.5), false
     end
 
-    local voltage = tonumber(state and (state.voltage or state.voltageBefore))
+    -- What is stored: a theme for version 1 of the contract reads 0 for a voltage not read, which would hide the one before.
+    local voltage = tonumber(state and (rawget(state, "voltage") or state.voltageBefore))
     if type(voltage) == "number" and voltage > 0 then
       local packCells = requireModule("lib/pack_cells.lua")
       local implied = packCells and packCells.guess(voltage, batteryConfig) or 0

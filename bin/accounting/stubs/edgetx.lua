@@ -120,10 +120,12 @@ local function ensureDir(path)
   os.execute(string.format('mkdir "%s" 2>%s', path, NULL_DEVICE))
 end
 
--- The tree walk for the cleanup uses the same `ls -1` the rest of the instrument lists
--- with, for the same reason: one listing means two hosts enumerate in one order.
+-- The names in a folder of the host, sorted, so that two hosts enumerate in one order. A Windows
+-- shell has no `ls`, and `dir` takes no forward slash.
 local function listDir(path)
-  local pipe = io.popen(string.format('ls -1 "%s" 2>%s', path, NULL_DEVICE))
+  local windows = string.sub(package.config, 1, 1) == "\\"
+  local pipe = io.popen(windows and string.format('dir /b "%s" 2>%s', string.gsub(path, "/", "\\"), NULL_DEVICE)
+    or string.format('ls -1 "%s" 2>%s', path, NULL_DEVICE))
   if not pipe then return {} end
   local names = {}
   for name in pipe:lines() do names[#names + 1] = name end
@@ -131,6 +133,7 @@ local function listDir(path)
   table.sort(names)
   return names
 end
+Stubs.listDir = listDir
 
 -- madeDirs is a cache of what has been made, and it is the one thing here that can be
 -- wrong without any visible error: forget an entry and the cost is a few extra mkdirs,
@@ -224,7 +227,10 @@ io.open = function(path, mode)
   -- io.open does not create a missing directory, and the firmware's card layout has the
   -- user directory below two that may not be there -- lib/preferences.lua:335 says as much.
   if mode and string.find(mode, "[wa+]") then ensureDir(card:match("^(.*)[/\\][^/\\]*$") or card) end
-  return realOpen(card, mode)
+  -- As bytes, as the radio's card holds them. Windows writes a line's end as two bytes into a file opened as text, so that a
+  -- store finds its file longer than what it wrote and takes that for a write that fell short.
+  mode = mode or "r"
+  return realOpen(card, string.find(mode, "b", 1, true) and mode or mode .. "b")
 end
 
 os.remove = function(path)
