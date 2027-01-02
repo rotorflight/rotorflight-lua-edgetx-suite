@@ -14,6 +14,7 @@ estimate may fall under load.
 
 *Configuration* → *Setup* → *Power* → *SmartFuel*
 
+In the menu from user level *Intermediate*.
 Needs MSP API 12.09; hidden on an older flight controller. Read-only while the model is
 armed.
 

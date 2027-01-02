@@ -5,6 +5,10 @@ return {
     erasing = "Lösche...",
     connecting = "Verbinde",
     preparing = "Bereite Suite vor",
+    user_level_notice = {
+      title = "Fehlt eine Seite?",
+      message = "Das Menü zeigt die Stufe Einsteiger. Mehr Seiten:\nEinstellungen > Allgemein > Benutzerstufe."
+    },
     restart_radio = {
       splash = "Suite aktualisiert. Bitte den Sender neu starten.",
       move_failed = "Einstellungen nicht umgezogen: Karte voll? Bitte den Sender neu starten.",
@@ -1272,9 +1276,9 @@ return {
         step_esc = "ESC & Temperatur",
         step_states = "Flugstatus",
         step_connect = "Verbinden & Wechsel",
-        why_esc_temperature = "Sagt die ESC-Temperatur auf ihrer Warn- und kritischen Stufe. Die Stufen stehen unter Einstellungen > Audio > Ereignisse > ESC: radioweit, oder für ein verbundenes Modell dessen eigene.",
+        why_esc_temperature = "Sagt die ESC-Temperatur auf ihrer Warn- und kritischen Stufe. Eingestellt unter Einstellungen > Audio > Ereignisse > ESC (ab Benutzerstufe Fortgeschritten), radioweit oder je Modell.",
         why_mcu_temperature = "Sagt die MCU-Temperatur des Flugcontrollers auf ihrer Warn- und kritischen Stufe.",
-        why_esc_load = "Bei scharfem Modell: sagt den Strom in % der ESC-Strombegrenzung (Setup > Power > Einstellungen). Ohne Begrenzung still.",
+        why_esc_load = "Bei scharfem Modell: sagt den Strom in % der ESC-Strombegrenzung (Setup > Power > Einstellungen, ab Benutzerstufe Fortgeschritten). Ohne Begrenzung still.",
         why_rescue_active = "Bestätigt einmal, wenn der Flugcontroller eine Rettung beginnt.",
         why_rescue_off = "Bestätigt einmal, wenn der Flugcontroller die Rettung beendet.",
         why_model_announcement = "Spielt beim Verbinden einmal SOUNDS/<Name>.wav, damit du hörst, welches Modell gefunden wurde. <Name> ist der Modellname im Flugcontroller oder, solange der nicht bekannt ist, der im Sender.",
@@ -1614,8 +1618,8 @@ return {
         why_limit = "Die nötige Änderung überschreitet die Grenze einer Einstellung.",
         why_p_max_fmt = "P liegt schon %d%% über Ihrer Einstellung. Die Mechanik prüfen.",
         why_journal_unread = "Das Änderungsjournal konnte nicht gelesen werden, daher wird P nicht erhöht und FF nicht geändert.",
-        why_f_below_fmt = "FF liegt schon %d%% unter Ihrer Einstellung. Weiter nur von Hand auf der Seite %s.",
-        why_f_above_fmt = "FF liegt schon %d%% über Ihrer Einstellung. Weiter nur von Hand auf der Seite %s.",
+        why_f_below_fmt = "FF liegt schon %d%% unter Ihrer Einstellung. Weiter nur von Hand auf der Seite %s (ab Benutzerstufe Fortgeschritten).",
+        why_f_above_fmt = "FF liegt schon %d%% über Ihrer Einstellung. Weiter nur von Hand auf der Seite %s (ab Benutzerstufe Fortgeschritten).",
         why_rates_below_fmt = "Die Raten liegen schon %d%% unter Ihrer Einstellung. Weiter nur von Hand auf der Seite %s.",
         why_rates_above_fmt = "Die Raten liegen schon %d%% über Ihrer Einstellung. Weiter nur von Hand auf der Seite %s.",
         save_question = "Diese Änderungen in den Flugcontroller schreiben und speichern?",
@@ -1633,11 +1637,11 @@ return {
         save_start_failed = "Speichern konnte nicht gestartet werden: %s",
         save_done = "Gespeichert: %d Änderung(en) geschrieben und zurückgelesen.",
         save_differs = "Gespeichert, aber Rücklesen weicht ab: %s",
-        save_commit_unconfirmed = "Speichern nicht bestätigt. Die Änderungen sind aktiv und vielleicht schon gespeichert: Flugcontroller neu starten, dann PIDs, Raten und PID-Regler prüfen.",
+        save_commit_unconfirmed = "Speichern nicht bestätigt. Die Änderungen sind aktiv und vielleicht schon gespeichert: Flugcontroller neu starten, dann PIDs, Raten und PID-Regler (Benutzerstufe Experte) prüfen.",
         save_write_failed = "Schreiben fehlgeschlagen. Am Flugcontroller wurde nichts geändert.",
         save_profile_moved = "Das Profil wechselte während des Speicherns. Beide Profile prüfen.",
         save_profile_stopped = "Das Profil wechselte während des Speicherns, daher wurde abgebrochen. Nichts gespeichert: Flugcontroller neu starten, um Gesendetes zurückzunehmen.",
-        save_unverified = "Gespeichert, aber das Zurücklesen hat es nicht bestätigt. Die Einstellungen unter PIDs, Raten und PID-Regler prüfen.",
+        save_unverified = "Gespeichert, aber das Zurücklesen hat es nicht bestätigt. Die Einstellungen unter PIDs, Raten und PID-Regler (Benutzerstufe Experte) prüfen.",
         journal_failed = "Das Änderungsjournal konnte nicht geschrieben werden.",
         applied = "Änderungen im Flugcontroller gespeichert. Erneut fliegen, um die neue Abstimmung zu prüfen.",
         help_title = "Tuning-Berater",
@@ -1868,6 +1872,11 @@ return {
         help_message = "Modelleinstellungen im Flugcontroller, die beim Verbinden am Sender angewendet werden.\nParameter 1 Typ: Keiner, ein Timer oder eine globale Variable; für 2 und 3 gilt dasselbe.\nParameter 1 Wert: Wert für Timer oder globale Variable; für 2 und 3 gilt dasselbe.\nModellparameter synchronisieren: Parameter beim Verbinden anwenden, für alle Modelle dieses Senders.\nModellnamen am Sender setzen: Das Sendermodell nach dem Heli benennen; ab RF 2.3 speichert der Heli diese Wahl, bei älterer Firmware der Sender, für alle seine Modelle."
       },
       settings_general = {
+        user_level = "Benutzerstufe",
+        user_level_beginner = "Einsteiger",
+        user_level_intermediate = "Fortgeschritten",
+        user_level_advanced = "Experte",
+        help_user_level = "Wie viel das Menü zeigt. Einsteiger: was die erste Einrichtung braucht. Fortgeschritten: dazu Seiten zum Abstimmen und Prüfen. Experte: alle. Ausgeblendetes behält seine Werte.",
         menu_style = "Menüstil",
         menu_style_card = "Karte",
         menu_style_rotary = "Rotary",
@@ -1894,7 +1903,7 @@ return {
         preview_inflight_tuning = "In-Flight-Tuning",
         preview_confirm_inflight_tuning = "Noch nicht fertig, und es ändert im Flug Parameter des Flugcontrollers. Trotzdem anzeigen?",
         developer_tools = "Entwickler Tools",
-        help_message = "Nachfragen, Darstellung, Vorschau-Funktionen und Entwicklerwerkzeuge dieses Funkgeräts."
+        help_message = "Benutzerstufe, Nachfragen, Darstellung, Vorschau-Funktionen und Entwicklerwerkzeuge dieses Funkgeräts."
       },
       settings_localization = {
         language             = "Sprache",
@@ -2236,7 +2245,7 @@ return {
         help_min_cell_voltage = "Die minimale Spannung pro Zelle, bevor die Niederspannungswarnung ausgeloest wird.",
         help_cell_count = "Die Zellenzahl des Akkus. Eintragen wird empfohlen: Bei 0 zählt der Flugcontroller selbst und kann sich irren, zum Beispiel bei 9S, 11S, mehr als 12S oder wenn der Akku nicht voll ist.",
         help_edit_battery = "Das Akku-Profil, dessen Zellenzahl und Zellspannungen unten gezeigt werden. Speichern macht es nicht zum aktiven Profil; jede Spannung stoppt an ihren Nachbarn.",
-        help_consumption_warning_percentage = "Zurueckgehaltener Anteil der Kapazitaet: Bei so viel Rest im Akku zeigt die Tankanzeige 0 % und die SmartFuel-Leerwarnung (Einstellungen > Audio > Ereignisse) spricht. 0 = keine Reserve.",
+        help_consumption_warning_percentage = "Zurueckgehaltener Anteil der Kapazitaet: Bei so viel Rest zeigt die Tankanzeige 0 % und die Leerwarnung spricht (Einstellungen > Audio > Ereignisse, ab Fortgeschritten). 0 = keine Reserve.",
         help_message = "Die Akku-Profile des Flugcontrollers, Zellspannungen und Zellenzahl des Akkus und die Verbrauchsreserve; das ? jeder Zeile erklaert die Einstellung.",
         loading_message = "Lese Batteriekonfiguration"
       },
@@ -2252,7 +2261,7 @@ return {
         source_unknown = "Unbekannt",
         help_voltage_meter_source = "Waehle, welche Quelle der Flugcontroller fuer die Spannungsmessung verwendet.",
         help_current_meter_source = "Waehle, welche Quelle der Flugcontroller fuer die Strommessung verwendet.",
-        help_message = "Waehle, welche Quellen der Flugcontroller fuer Batterie-Spannungs- und Strommessungen verwendet.\nSpannungsquelle: woher die Akkuspannung kommt; CRSF braucht einen seriellen Port mit der Funktion CRSF Sensors auf der Seite Ports.\nStromquelle: woher der Akkustrom kommt; CRSF liest ihn vom selben Sensor.",
+        help_message = "Waehle, welche Quellen der Flugcontroller fuer Batterie-Spannungs- und Strommessungen verwendet.\nSpannungsquelle: woher die Akkuspannung kommt; CRSF braucht einen seriellen Port mit der Funktion CRSF Sensors auf der Seite Ports (ab Benutzerstufe Fortgeschritten).\nStromquelle: woher der Akkustrom kommt; CRSF liest ihn vom selben Sensor.",
         loading_message = "Lese Batteriekonfiguration"
       },
       setup_power_alerts = {
@@ -2305,7 +2314,7 @@ return {
         help_title = "Konfiguration-Hilfe",
         help_p1 = "Hier Modellname mit bis zu 16 Zeichen, PID-Loop-Geschwindigkeit und Funktionen einstellen; Speichern schreibt sie ins EEPROM und startet den Flugcontroller neu.",
         help_pid_loop_speed = "Legt fest, wie oft die PID-Regelschleife läuft; empfohlen sind 1 bis 2 kHz, und die Echtzeitlast sollte höchstens 70% betragen.",
-        help_feature_gps = "Aktiviert GPS-Telemetrie; zuerst unter Ports den Port des GPS zuweisen.",
+        help_feature_gps = "Aktiviert GPS-Telemetrie; zuerst unter Ports (ab Benutzerstufe Fortgeschritten) den Port des GPS zuweisen.",
         help_feature_led_strip = "Aktiviert die Unterstützung für WS2811/2812-RGB-LED-Streifen.",
         help_feature_cms = "Aktiviert das Configuration Menu System (CMS) der Firmware."
       },
@@ -4272,7 +4281,7 @@ return {
   templates = {
     rotorflight = {
       about = "Startpunkt für einen Rotorflight-Helikopter: vorbereitete Funktionsschalter, Schalterwarnungen, die Referenzkanäle und das RFSuite-Dashboard. Die Schalter und der Schacht des CRSF-Moduls werden direkt nach dem Anlegen abgefragt; den Flugregler richtet man danach in RFSuite ein.",
-      info = "Erstellt ein Rotorflight-Heli-Modell: alle sechs Funktionsschalter arm-bereit (ungruppiert, aus, rot wenn an), Schalterwarnungen, Telemetrie-Alarme des Senders aus, Blackbox-, Backup- und In-Flight-Tuning-Kanäle, ein CRSF-Modul und das RFSuite-Dashboard. Ein kurzer Dialog fragt dann die Schalter und den Modulschacht ab und legt die Kanäle wie die Referenzmodelle an. Link-Warnungen: unter Einstellungen > Audio > Ereignisse > Link einschalten.",
+      info = "Erstellt ein Rotorflight-Heli-Modell: alle sechs Funktionsschalter arm-bereit (ungruppiert, aus, rot wenn an), Schalterwarnungen, Telemetrie-Alarme des Senders aus, Blackbox-, Backup- und In-Flight-Tuning-Kanäle, ein CRSF-Modul und das RFSuite-Dashboard. Ein kurzer Dialog fragt dann die Schalter und den Modulschacht ab und legt die Kanäle wie die Referenzmodelle an. Link-Warnungen: unter Einstellungen > Audio > Ereignisse > Link (ab Benutzerstufe Fortgeschritten) einschalten.",
       title_form = "Schalter wählen",
       row_arm = "Arming-Schalter",
       row_hold = "Hold: Motor GESPERRT bei",

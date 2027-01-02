@@ -149,12 +149,14 @@ function M.read(session, linkUp, fblConnected, events)
   if not linkUp then return "nolink", nil, nil, 0, 0, 0 end
   if not fblConnected then return "handshake", M.handshakeDetail(session), nil, 0, 0, 0 end
   local progress = (events and type(events.getOnconnectProgress) == "function") and events.getOnconnectProgress() or nil
-  local done, total, failed, taskName = 0, 0, 0, nil
+  local done, total, failed, taskName, listed = 0, 0, 0, nil, false
   if type(progress) == "table" then
     done, total, failed, taskName = progress.done or 0, progress.total or 0, progress.failed or 0, progress.pending
+    listed = progress.listed == true
   end
-  -- `total` is zero until the runner has read its manifest, and zero of zero is not a finished chain.
-  if total > 0 and done >= total then return "ready", nil, nil, done, total, failed end
+  -- `total` is zero until the runner has read its manifest, and zero of zero is not a finished chain. A manifest that could not
+  -- be loaded leaves it at zero for good: the runner has logged that, and there is nothing left to wait for.
+  if (total > 0 or listed) and done >= total then return "ready", nil, nil, done, total, failed end
   return "chain", nil, taskName, done, total, failed
 end
 

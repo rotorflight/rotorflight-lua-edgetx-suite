@@ -667,6 +667,10 @@ state = {
   connStatusNoticeMessage = nil,
   restartNoticeVisible = false,
   moveFailedNoticeVisible = false,
+  -- No user level was ever saved on a card that has settings: the pilot is told where it is.
+  levelNoticeVisible = false,
+  levelNoticeOnScreen = false,
+  userLevelRead = nil, -- the level the menu was given last
   lastAudioTick = 0,
   -- Whether the audio block's readiness test held on the previous audio tick. The clean-up on
   -- the other side of that test runs on the ready-to-not-ready edge, and this is what remembers
@@ -1278,6 +1282,23 @@ local function leaveCurrentPage(fromEvent)
   scheduleBuildUI(true)
 end
 
+-- The notice about the user level was read: the level it names is stored, so it is not shown again.
+-- Armed nothing is written to the card, and where the file could not be opened no level stays in the
+-- settings either: the next start says it once more. After a write that broke off the level stays in
+-- this session's settings, and a later save stores it.
+-- The next screen is asked for first: a save that is stopped must not leave the notice standing.
+function M.closeLevelNotice()
+  scheduleBuildUI(false)
+  state.levelNoticeVisible, state.levelNoticeOnScreen = false, false
+  if state.menu.conditions.modelArmed == true or isModelArmed() then -- armed by now, or already at the last pass
+    logf("debug", "user level not stored, the model is armed")
+    return
+  end
+  local ok, err, _, acknowledge = performSave({ user_level = "beginner" })
+  if acknowledge then acknowledge() end
+  logf(ok and "info" or "warn", "user level beginner stored: %s", ok and "yes" or tostring(err))
+end
+
 local function onBack(source, ev)
   logToFile("onBack called source=" .. tostring(source) .. " ev=" .. tostring(ev))
   logf("debug", "back source=%s ev=%s at=%s", tostring(source), tostring(ev),
@@ -1368,6 +1389,16 @@ local function onBack(source, ev)
       end
       scheduleBuildUI(false)
     end
+    return
+  end
+
+  -- Back on the notice about the user level reads it, as its button does, and only where it is the one on
+  -- screen, which buildScene says: several others are drawn before it.
+  if state.levelNoticeOnScreen then
+    if fromEvent then
+      state.suppressBackFrames = 6
+    end
+    M.closeLevelNotice()
     return
   end
 
@@ -3118,6 +3149,15 @@ end
 -- Builds the scene. Answers the grid build whose notice it drew, if it drew one (see
 -- GRID_TILES_PER_STEP); M.buildUI keeps that, and only once the build is through.
 local function buildScene()
+  state.levelNoticeOnScreen = false
+  -- The menu's level follows the settings here, in front of every screen, and not where something saves: a save
+  -- can be refused and taken back, stay unconfirmed, or be stopped. Given on only where it changed.
+  local level = Prefs.userLevel(state.preferences)
+  if level ~= state.userLevelRead then
+    state.menu.setUserLevel(level)
+    logf("debug", "user level %s -> %s", tostring(state.userLevelRead), tostring(level))
+    state.userLevelRead = level
+  end
   if lvgl == nil then return end
 
   -- Before the build, not after it. A build that allocates more than the LVGL pool can give it
@@ -3563,8 +3603,9 @@ local function buildScene()
 
   -- Raised once after a pass that rebuilt the whole tree (see leaveStartScreen), in the same box
   -- as the two notices before it; the same box says once that the pilot's data could not be
-  -- moved, which no start screen stands long enough to say any more.
-  if state.restartNoticeVisible or state.moveFailedNoticeVisible then
+  -- moved, which no start screen stands long enough to say any more. Behind both, once per card, where
+  -- the user level is: an update hides pages a pilot had in the menu.
+  if state.restartNoticeVisible or state.moveFailedNoticeVisible or state.levelNoticeVisible then
     if lvgl and type(lvgl.clear) == "function" then lvgl.clear() end
     local lyt = {
       {
@@ -3576,9 +3617,14 @@ local function buildScene()
     }
     local i18n = state.i18n
     local message
+    local title = i18n and i18n.t and i18n.t("app.restart_radio.title") or "Restart the radio"
     if state.restartNoticeVisible then
       message = i18n and i18n.t and i18n.t("app.restart_radio.message")
         or "The suite was updated and prepared. Restart the radio once so that the dashboard runs the new version too."
+    elseif not state.moveFailedNoticeVisible then
+      title = i18n and i18n.t and i18n.t("app.user_level_notice.title") or "Missing a page?"
+      message = i18n and i18n.t and i18n.t("app.user_level_notice.message")
+        or "The menu shows the Beginner level. More pages:\nSettings > General > User level."
     else
       message = i18n and i18n.t and i18n.t("app.restart_radio.move_failed")
         or "Settings not moved: card full? Please restart the radio."
@@ -3588,12 +3634,16 @@ local function buildScene()
       y = 0,
       w = LCD_W or 320,
       h = LCD_H or 240,
-      title = i18n and i18n.t and i18n.t("app.restart_radio.title") or "Restart the radio",
+      title = title,
       message = message,
       buttonText = i18n and i18n.t and i18n.t("app.actions.close") or "Close",
       press = function()
         if not state.restartNoticeVisible then
-          state.moveFailedNoticeVisible = false
+          if state.moveFailedNoticeVisible then
+            state.moveFailedNoticeVisible = false
+          else
+            M.closeLevelNotice()
+          end
           scheduleBuildUI(false)
           return
         end
@@ -3607,7 +3657,9 @@ local function buildScene()
         scheduleBuildUI(false)
       end
     })
+    -- Behind the build: Back reads the notice away for good, so only once it was drawn.
     lvgl.build(lyt)
+    state.levelNoticeOnScreen = not (state.restartNoticeVisible or state.moveFailedNoticeVisible)
     return
   end
 
@@ -4072,7 +4124,8 @@ end
 
 -- Open the page `menuId` the way the pilot would reach it: through the root entry that leads to
 -- it, then through each menu below it. The page's conditions are the menu's -- a page the menu
--- would not offer now is not opened -- and a step that fails puts the menu back at its root.
+-- would not offer now is not opened -- and a step that fails puts the menu back at its root. The
+-- pilot's level is none of them: it hides tiles, and here the pilot has asked for the page.
 -- Answers whether the page is open.
 local function openLanding(menuId)
   local sections = manifest and manifest.sections or {}
@@ -4080,12 +4133,15 @@ local function openLanding(menuId)
     local section = sections[i]
     local path = {}
     if findMenuPath(menuId, section.pages or {}, path, {}) then
-      local open = state.menu.openRootEntry(section.id, path[1]) == true
+      local open = state.menu.openRootEntry(section.id, path[1], true) == true
       for k = 2, #path do
         if not open then break end
-        open = state.menu.openEntry(path[k]) == true
+        open = state.menu.openEntry(path[k], true) == true
       end
-      if open then return true end
+      if open then
+        logf("trace", "opened %s from outside the menu, whatever the user level", menuId)
+        return true
+      end
       while not state.menu.isRoot() do
         if not state.menu.goBack() then break end
       end
@@ -4185,6 +4241,7 @@ function M.init(opts)
       -- from its first pass on.
       modelArmed = false
     },
+    userLevel = Prefs.userLevel(prefs),
     apiVersionProvider = function()
       local root = _G and _G.rfsuite
       local session = root and root.session
@@ -4195,6 +4252,8 @@ function M.init(opts)
       return PageRegistry and PageRegistry.iconByMenuId or nil
     end
   })
+  state.userLevelRead = state.menu.userLevel
+  logf("info", "user level %s, saved: %s", tostring(state.menu.userLevel), tostring(prefs.general and prefs.general.user_level))
   state.memBucket  = nil
   state.memLastTick = 0
   state.stateLineTick = 0
@@ -4227,6 +4286,7 @@ function M.init(opts)
   state.connStatusNoticeVisible = false
   state.restartNoticeVisible = false
   state.moveFailedNoticeVisible = false
+  state.levelNoticeVisible, state.levelNoticeOnScreen = false, false
   state.pendingMenuOpen = nil
   state.pendingPageOpen = nil
   state.isClosing = false
@@ -4319,6 +4379,15 @@ function M.init(opts)
     else
       logf("info", "landing %s not offered, the tool opens on its menu", landing)
     end
+  end
+  -- Where the tool opens on its menu: not in front of a page the dashboard opened. Not on a card without
+  -- settings, which is a new radio's (or one on which nothing was ever saved, and the two look the same), and
+  -- not while the level is not known, where nothing is hidden.
+  local general = prefs.general
+  if state.landingMenuId == nil and not state.isClosing and type(general) == "table" and general.user_level == nil
+    and prefs.absentAtLoad ~= true and not prefs.levelUnknown then
+    state.levelNoticeVisible = true
+    logf("info", "no user level saved: the pilot is told where it is")
   end
   -- A page the host opened the tool on is built on the next pass, not in this one. Hosted, init
   -- is one widget call under the widget's instruction limit, and by here it has loaded the

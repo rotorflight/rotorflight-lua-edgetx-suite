@@ -885,7 +885,8 @@ end
 local TOOL_PAGE_ROOT = "/SCRIPTS/RFSUITE/core/app/pages/"
 
 -- The switches a pilot sets under the general settings to reach the developer pages and the
--- preview features. The pages behind them ship, so they are priced like every other page.
+-- preview features. The pages behind them ship, so they are priced like every other page, and on the
+-- user level that has all of them in the menu.
 local TOOL_CONDITIONS = { "developerTools", "previewSetupWizard", "previewFlightLog", "previewInflightTuning" }
 
 -- How many passes an open may take, and how many in a row it has to stay quiet -- no build, nothing
@@ -1084,6 +1085,7 @@ local function openToolPageActual(theme, menuId, pagePath, pad, counted, fault, 
   end
   local state = upvalue(home.run, "state")
   for _, condition in ipairs(TOOL_CONDITIONS) do state.menu.setCondition(condition, true) end
+  state.menu.setUserLevel(3)
   if pagePath == "settings/dashboard/standby/page.lua" then
     state.preferences.dashboard = state.preferences.dashboard or {}
     state.preferences.dashboard.standby_layout = "clock+date+tx_battery+model/"

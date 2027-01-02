@@ -12,6 +12,7 @@ Configuration of flight controller telemetry sensors. The flight controller can 
 
 *Configuration* → *Setup* → *Telemetry*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Mode Awareness

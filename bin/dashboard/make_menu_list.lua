@@ -21,7 +21,7 @@ local TILES = { esc_motors_menu = true, helicopter_setup_menu = true, alerts_set
 
 -- An entry's fields as the list writes them, in this order. `kind` and `icon` are left out where the
 -- reader's default says the same.
-local FIELDS = { "id", "title", "menuId", "kind", "icon", "visibleWhen", "enabledWhen", "hideWhenDisabled", "minApiVersion" }
+local FIELDS = { "id", "title", "menuId", "kind", "icon", "visibleWhen", "enabledWhen", "hideWhenDisabled", "minApiVersion", "minLevel" }
 
 local function quoted(value)
   if type(value) == "table" then
@@ -61,6 +61,7 @@ local function entryLine(manifest, entry)
     enabledWhen = entry.enabledWhen,
     hideWhenDisabled = entry.hideWhenDisabled,
     minApiVersion = entry.minApiVersion,
+    minLevel = entry.minLevel,
   }
   local parts = {}
   for i = 1, #FIELDS do

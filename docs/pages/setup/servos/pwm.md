@@ -14,6 +14,7 @@ arm.
 
 *Configuration* → *Setup* → *Servos* → *PWM Output*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed. Save and `*` are offered once the selected servo has been
 read; a flight controller with no PWM servo offers neither.
 

@@ -2737,16 +2737,10 @@ function Audio.process(self, opts)
   end
   audioState.nextProcessAt = now + processInterval
 
+  -- An alert with no time in here has not spoken yet, which alertMaySpeak reads as 0.
   if type(audioState.lastAlertAt) ~= "table" then
     audioState.lastAlertAt = { voltage = 0, esc_temperature = 0, bec_voltage = 0, rx_voltage = 0, flight_time = 0 }
   end
-  audioState.lastAlertAt.bec_voltage = tonumber(audioState.lastAlertAt.bec_voltage) or 0
-  audioState.lastAlertAt.rx_voltage = tonumber(audioState.lastAlertAt.rx_voltage) or 0
-  audioState.lastAlertAt.flight_time = tonumber(audioState.lastAlertAt.flight_time) or 0
-  audioState.lastAlertAt.lq = tonumber(audioState.lastAlertAt.lq) or 0
-  audioState.lastAlertAt.mcu_temperature = tonumber(audioState.lastAlertAt.mcu_temperature) or 0
-  audioState.lastAlertAt.main_power = tonumber(audioState.lastAlertAt.main_power) or 0
-  audioState.lastAlertAt.fuel_empty = tonumber(audioState.lastAlertAt.fuel_empty) or 0
   if type(audioState.lastValues) ~= "table" then
     audioState.lastValues = {
       arming_flags = nil,

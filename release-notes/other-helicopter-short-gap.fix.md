@@ -1,0 +1,1 @@
+- **Where the suite finds another helicopter behind a short loss of the link, it no longer keeps the battery warning, name and flight log of the one before (`tasks/msp`)** (#1367)

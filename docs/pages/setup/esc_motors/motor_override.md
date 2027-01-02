@@ -12,6 +12,7 @@ range. Remove the blades, secure the model and stand clear before enabling the o
 
 *Configuration* → *Setup* → *ESC & Motors* → *Motor Override*
 
+In the menu from user level *Advanced*.
 Available from MSP API 12.09. Read-only while the model is armed.
 
 ## Settings

@@ -14,6 +14,7 @@ disarmed and the motors are stopped. The flight controller's own buzzer is set o
 
 *Configuration* → *Setup* → *Controls* → *Beepers* → *ESC Beacon*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

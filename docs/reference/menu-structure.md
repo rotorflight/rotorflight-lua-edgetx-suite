@@ -459,11 +459,11 @@ Section `configuration`.
 | Menu path | Entry id | Menu id | Opens | Documentation | Conditions |
 | --- | --- | --- | --- | --- | --- |
 | Flight Tuning | `flight_tuning` | `flight_tuning_menu` | menu, 5 entries | &mdash; | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
-| Flight Tuning &rsaquo; PIDs | `pids` | `flight_tuning_pids_page` | `flight_tuning/pids` | [flight_tuning/pids.md](../pages/flight_tuning/pids.md) | `lockedWhileArmed = true` |
+| Flight Tuning &rsaquo; PIDs | `pids` | `flight_tuning_pids_page` | `flight_tuning/pids` | [flight_tuning/pids.md](../pages/flight_tuning/pids.md) | `lockedWhileArmed = true`, `minLevel = 2` |
 | Flight Tuning &rsaquo; Rates | `rates` | `flight_tuning_rates_page` | `flight_tuning/rates` | [flight_tuning/rates.md](../pages/flight_tuning/rates.md) | `lockedWhileArmed = true` |
 | Flight Tuning &rsaquo; Tune Advisor | `tune_advisor` | `flight_tuning_tune_advisor_page` | `flight_tuning/tune_advisor` | [flight_tuning/tune_advisor.md](../pages/flight_tuning/tune_advisor.md) | `minApiVersion = { 12, 0, 10 }`, `lockedWhileArmed = true` |
 | Flight Tuning &rsaquo; Governor | `governor` | `flight_tuning_governor_page` | `flight_tuning/governor` | [flight_tuning/governor.md](../pages/flight_tuning/governor.md) | `minApiVersion = { 12, 0, 9 }`, `lockedWhileArmed = true` |
-| Flight Tuning &rsaquo; Advanced | `advanced` | `flight_tuning_advanced_menu` | menu, 8 entries | &mdash; | `enabled = true` |
+| Flight Tuning &rsaquo; Advanced | `advanced` | `flight_tuning_advanced_menu` | menu, 8 entries | &mdash; | `enabled = true`, `minLevel = 3` |
 | Flight Tuning &rsaquo; Advanced &rsaquo; Filters | `filters` | `flight_tuning_advanced_filters_page` | `flight_tuning/advanced/filters` | [flight_tuning/advanced/filters.md](../pages/flight_tuning/advanced/filters.md) | `lockedWhileArmed = true` |
 | Flight Tuning &rsaquo; Advanced &rsaquo; PID Controller | `pid_controller` | `flight_tuning_advanced_pid_controller_page` | `flight_tuning/advanced/pid_controller` | [flight_tuning/advanced/pid_controller.md](../pages/flight_tuning/advanced/pid_controller.md) | `lockedWhileArmed = true` |
 | Flight Tuning &rsaquo; Advanced &rsaquo; PID Bandwidth | `pid_bandwidth` | `flight_tuning_advanced_pid_bandwidth_page` | `flight_tuning/advanced/pid_bandwidth` | [flight_tuning/advanced/pid_bandwidth.md](../pages/flight_tuning/advanced/pid_bandwidth.md) | `lockedWhileArmed = true` |
@@ -478,41 +478,41 @@ Section `configuration`.
 | Setup | `setup` | `setup_menu` | menu, 14 entries | &mdash; | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; Configuration | `configuration` | `setup_configuration_page` | `setup/configuration` | [setup/configuration.md](../pages/setup/configuration.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Radio Config | `radio_config` | `setup_radio_config_page` | `setup/radio_config` | [setup/radio_config.md](../pages/setup/radio_config.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Telemetry | `telemetry` | `setup_telemetry_page` | `setup/telemetry` | [setup/telemetry.md](../pages/setup/telemetry.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Accelerometer | `accelerometer` | `setup_accelerometer_page` | `setup/accelerometer` | [setup/accelerometer.md](../pages/setup/accelerometer.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Alignment | `alignment` | `setup_alignment_page` | `setup/alignment` | [setup/alignment.md](../pages/setup/alignment.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Ports | `ports` | `setup_ports_page` | `setup/ports` | [setup/ports.md](../pages/setup/ports.md) | `lockedWhileArmed = true` |
+| Setup &rsaquo; Telemetry | `telemetry` | `setup_telemetry_page` | `setup/telemetry` | [setup/telemetry.md](../pages/setup/telemetry.md) | `lockedWhileArmed = true`, `minLevel = 2` |
+| Setup &rsaquo; Accelerometer | `accelerometer` | `setup_accelerometer_page` | `setup/accelerometer` | [setup/accelerometer.md](../pages/setup/accelerometer.md) | `lockedWhileArmed = true`, `minLevel = 2` |
+| Setup &rsaquo; Alignment | `alignment` | `setup_alignment_page` | `setup/alignment` | [setup/alignment.md](../pages/setup/alignment.md) | `lockedWhileArmed = true`, `minLevel = 2` |
+| Setup &rsaquo; Ports | `ports` | `setup_ports_page` | `setup/ports` | [setup/ports.md](../pages/setup/ports.md) | `lockedWhileArmed = true`, `minLevel = 2` |
 | Setup &rsaquo; Mixer | `mixer` | `mixer_menu` | menu, 4 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Mixer &rsaquo; Swash | `swash` | `setup_mixer_swash_page` | `setup/mixer/swash` | [setup/mixer/swash.md](../pages/setup/mixer/swash.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Mixer &rsaquo; Geometry | `swashgeometry` | `setup_mixer_swashgeometry_page` | `setup/mixer/swashgeometry` | [setup/mixer/swashgeometry.md](../pages/setup/mixer/swashgeometry.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Mixer &rsaquo; Tail | `tail` | `setup_mixer_tail_page` | `setup/mixer/tail` | [setup/mixer/tail.md](../pages/setup/mixer/tail.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Mixer &rsaquo; Trims | `trims` | `setup_mixer_trims_page` | `setup/mixer/trims` | [setup/mixer/trims.md](../pages/setup/mixer/trims.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Servos | `servos` | `servos_menu` | menu, 2 entries | &mdash; | &mdash; |
+| Setup &rsaquo; Mixer &rsaquo; Tail | `tail` | `setup_mixer_tail_page` | `setup/mixer/tail` | [setup/mixer/tail.md](../pages/setup/mixer/tail.md) | `lockedWhileArmed = true`, `minLevel = 2` |
+| Setup &rsaquo; Mixer &rsaquo; Trims | `trims` | `setup_mixer_trims_page` | `setup/mixer/trims` | [setup/mixer/trims.md](../pages/setup/mixer/trims.md) | `lockedWhileArmed = true`, `minLevel = 2` |
+| Setup &rsaquo; Servos | `servos` | `servos_menu` | menu, 2 entries | &mdash; | `minLevel = 2` |
 | Setup &rsaquo; Servos &rsaquo; PWM Output | `pwm` | `setup_servos_pwm_page` | `setup/servos/pwm` | [setup/servos/pwm.md](../pages/setup/servos/pwm.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Servos &rsaquo; BUS Output | `bus` | `setup_servos_bus_page` | `setup/servos/bus` | [setup/servos/bus.md](../pages/setup/servos/bus.md) | `lockedWhileArmed = true` |
+| Setup &rsaquo; Servos &rsaquo; BUS Output | `bus` | `setup_servos_bus_page` | `setup/servos/bus` | [setup/servos/bus.md](../pages/setup/servos/bus.md) | `lockedWhileArmed = true`, `minLevel = 3` |
 | Setup &rsaquo; Controls | `controls` | `controls_menu` | menu, 6 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Controls &rsaquo; Modes | `modes` | `setup_controls_modes_page` | `setup/controls/modes` | [setup/controls/modes.md](../pages/setup/controls/modes.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Controls &rsaquo; Adjustments | `adjustments` | `setup_controls_adjustments_page` | `setup/controls/adjustments` | [setup/controls/adjustments.md](../pages/setup/controls/adjustments.md) | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Adjustments | `adjustments` | `setup_controls_adjustments_page` | `setup/controls/adjustments` | [setup/controls/adjustments.md](../pages/setup/controls/adjustments.md) | `lockedWhileArmed = true`, `minLevel = 2` |
 | Setup &rsaquo; Controls &rsaquo; Failsafe | `failsafe` | `setup_controls_failsafe_page` | `setup/controls/failsafe` | [setup/controls/failsafe.md](../pages/setup/controls/failsafe.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Controls &rsaquo; Beepers | `beepers` | `beepers_menu` | menu, 2 entries | &mdash; | &mdash; |
+| Setup &rsaquo; Controls &rsaquo; Beepers | `beepers` | `beepers_menu` | menu, 2 entries | &mdash; | `minLevel = 3` |
 | Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; Configuration | `configuration` | `setup_controls_beepers_configuration_page` | `setup/controls/beepers/configuration` | [setup/controls/beepers/configuration.md](../pages/setup/controls/beepers/configuration.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Beepers &rsaquo; ESC Beacon | `dshot` | `setup_controls_beepers_dshot_page` | `setup/controls/beepers/dshot` | [setup/controls/beepers/dshot.md](../pages/setup/controls/beepers/dshot.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox | `blackbox` | `blackbox_menu` | menu, 3 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Configuration | `configuration` | `setup_controls_blackbox_configuration_page` | `setup/controls/blackbox/configuration` | [setup/controls/blackbox/configuration.md](../pages/setup/controls/blackbox/configuration.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Logging | `logging` | `setup_controls_blackbox_logging_page` | `setup/controls/blackbox/logging` | [setup/controls/blackbox/logging.md](../pages/setup/controls/blackbox/logging.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Controls &rsaquo; Blackbox &rsaquo; Status | `status` | `setup_controls_blackbox_status_page` | `setup/controls/blackbox/status` | [setup/controls/blackbox/status.md](../pages/setup/controls/blackbox/status.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Controls &rsaquo; Stats | `stats` | `setup_controls_stats_page` | `setup/controls/stats` | [setup/controls/stats.md](../pages/setup/controls/stats.md) | `lockedWhileArmed = true` |
+| Setup &rsaquo; Controls &rsaquo; Stats | `stats` | `setup_controls_stats_page` | `setup/controls/stats` | [setup/controls/stats.md](../pages/setup/controls/stats.md) | `lockedWhileArmed = true`, `minLevel = 2` |
 | Setup &rsaquo; Power | `power` | `power_menu` | menu, 5 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Power &rsaquo; Battery | `battery` | `setup_power_battery_page` | `setup/power/battery` | [setup/power/battery.md](../pages/setup/power/battery.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; Power &rsaquo; Alerts | `alerts` | `setup_power_alerts_page` | `setup/power/alerts` | [setup/power/alerts.md](../pages/setup/power/alerts.md) | &mdash; |
 | Setup &rsaquo; Power &rsaquo; Sources | `sources` | `setup_power_sources_page` | `setup/power/sources` | [setup/power/sources.md](../pages/setup/power/sources.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Power &rsaquo; SmartFuel | `smartfuel` | `setup_power_smartfuel_page` | `setup/power/smartfuel` | [setup/power/smartfuel.md](../pages/setup/power/smartfuel.md) | `minApiVersion = { 12, 0, 9 }`, `lockedWhileArmed = true` |
-| Setup &rsaquo; Power &rsaquo; Preferences | `preferences` | `setup_power_preferences_page` | `setup/power/preferences` | [setup/power/preferences.md](../pages/setup/power/preferences.md) | &mdash; |
-| Setup &rsaquo; ESC & Motors | `esc_motors` | `esc_motors_menu` | menu, 6 entries | &mdash; | &mdash; |
+| Setup &rsaquo; Power &rsaquo; SmartFuel | `smartfuel` | `setup_power_smartfuel_page` | `setup/power/smartfuel` | [setup/power/smartfuel.md](../pages/setup/power/smartfuel.md) | `minApiVersion = { 12, 0, 9 }`, `lockedWhileArmed = true`, `minLevel = 2` |
+| Setup &rsaquo; Power &rsaquo; Preferences | `preferences` | `setup_power_preferences_page` | `setup/power/preferences` | [setup/power/preferences.md](../pages/setup/power/preferences.md) | `minLevel = 2` |
+| Setup &rsaquo; ESC & Motors | `esc_motors` | `esc_motors_menu` | menu, 6 entries | &mdash; | `minLevel = 2` |
 | Setup &rsaquo; ESC & Motors &rsaquo; Throttle | `throttle` | `setup_esc_motors_throttle_page` | `setup/esc_motors/throttle` | [setup/esc_motors/throttle.md](../pages/setup/esc_motors/throttle.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; Telemetry | `telemetry` | `setup_esc_motors_telemetry_page` | `setup/esc_motors/telemetry` | [setup/esc_motors/telemetry.md](../pages/setup/esc_motors/telemetry.md) | `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; RPM | `rpm` | `setup_esc_motors_rpm_page` | `setup/esc_motors/rpm` | [setup/esc_motors/rpm.md](../pages/setup/esc_motors/rpm.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools | `esc_tools` | `esc_tools_menu` | menu, 11 entries | &mdash; | `lockedWhileArmed = true` |
+| Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools | `esc_tools` | `esc_tools_menu` | menu, 11 entries | &mdash; | `lockedWhileArmed = true`, `minLevel = 3` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; AM32 | `am32` | `setup_esc_motors_esc_tools_am32_page` | `setup/esc_motors/esc_tools/escmfg/am32` | [setup/esc_motors/esc_tools/escmfg/am32.md](../pages/setup/esc_motors/esc_tools/escmfg/am32.md) | `enabledWhen = "escProtoAm32"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; BLHeli_S | `blheli_s` | `setup_esc_motors_esc_tools_blheli_s_page` | `setup/esc_motors/esc_tools/escmfg/blheli_s` | [setup/esc_motors/esc_tools/escmfg/blheli_s.md](../pages/setup/esc_motors/esc_tools/escmfg/blheli_s.md) | `enabledWhen = "escProto1"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; Bluejay | `bluejay` | `setup_esc_motors_esc_tools_bluejay_page` | `setup/esc_motors/esc_tools/escmfg/bluejay` | [setup/esc_motors/esc_tools/escmfg/bluejay.md](../pages/setup/esc_motors/esc_tools/escmfg/bluejay.md) | `enabledWhen = "escProto1"`, `lockedWhileArmed = true` |
@@ -524,15 +524,15 @@ Section `configuration`.
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; XDFly | `xdfly` | `setup_esc_motors_esc_tools_xdfly_page` | `setup/esc_motors/esc_tools/escmfg/xdfly` | [setup/esc_motors/esc_tools/escmfg/xdfly.md](../pages/setup/esc_motors/esc_tools/escmfg/xdfly.md) | `enabledWhen = "escProto12"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; YGE | `yge` | `setup_esc_motors_esc_tools_yge_page` | `setup/esc_motors/esc_tools/escmfg/yge` | [setup/esc_motors/esc_tools/escmfg/yge.md](../pages/setup/esc_motors/esc_tools/escmfg/yge.md) | `enabledWhen = "escProto9"`, `lockedWhileArmed = true` |
 | Setup &rsaquo; ESC & Motors &rsaquo; ESC Tools &rsaquo; ZTW | `ztw` | `setup_esc_motors_esc_tools_ztw_page` | `setup/esc_motors/esc_tools/escmfg/ztw` | [setup/esc_motors/esc_tools/escmfg/ztw.md](../pages/setup/esc_motors/esc_tools/escmfg/ztw.md) | `enabledWhen = "escProto7"`, `lockedWhileArmed = true` |
-| Setup &rsaquo; ESC & Motors &rsaquo; Motor Override | `motor_override` | `setup_esc_motors_motor_override_page` | `setup/esc_motors/motor_override` | [setup/esc_motors/motor_override.md](../pages/setup/esc_motors/motor_override.md) | `minApiVersion = { 12, 0, 9 }`, `lockedWhileArmed = true` |
-| Setup &rsaquo; ESC & Motors &rsaquo; SRXL2 ESC | `srxl2` | `setup_esc_motors_srxl2_page` | `setup/esc_motors/srxl2` | [setup/esc_motors/srxl2.md](../pages/setup/esc_motors/srxl2.md) | `minApiVersion = { 12, 0, 10 }`, `enabledWhen = "escProto14"`, `lockedWhileArmed = true` |
+| Setup &rsaquo; ESC & Motors &rsaquo; Motor Override | `motor_override` | `setup_esc_motors_motor_override_page` | `setup/esc_motors/motor_override` | [setup/esc_motors/motor_override.md](../pages/setup/esc_motors/motor_override.md) | `minApiVersion = { 12, 0, 9 }`, `lockedWhileArmed = true`, `minLevel = 3` |
+| Setup &rsaquo; ESC & Motors &rsaquo; SRXL2 ESC | `srxl2` | `setup_esc_motors_srxl2_page` | `setup/esc_motors/srxl2` | [setup/esc_motors/srxl2.md](../pages/setup/esc_motors/srxl2.md) | `minApiVersion = { 12, 0, 10 }`, `enabledWhen = "escProto14"`, `lockedWhileArmed = true`, `minLevel = 3` |
 | Setup &rsaquo; Governor | `governor` | `governor_menu` | menu, 4 entries | &mdash; | &mdash; |
 | Setup &rsaquo; Governor &rsaquo; General | `general` | `setup_governor_general_page` | `setup/governor/general` | [setup/governor/general.md](../pages/setup/governor/general.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Governor &rsaquo; Ramp Time | `time` | `setup_governor_time_page` | `setup/governor/time` | [setup/governor/time.md](../pages/setup/governor/time.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Governor &rsaquo; Filters | `filters` | `setup_governor_filters_page` | `setup/governor/filters` | [setup/governor/filters.md](../pages/setup/governor/filters.md) | `lockedWhileArmed = true` |
-| Setup &rsaquo; Governor &rsaquo; Bypass Curve | `curves` | `setup_governor_curves_page` | `setup/governor/curves` | [setup/governor/curves.md](../pages/setup/governor/curves.md) | `lockedWhileArmed = true` |
+| Setup &rsaquo; Governor &rsaquo; Ramp Time | `time` | `setup_governor_time_page` | `setup/governor/time` | [setup/governor/time.md](../pages/setup/governor/time.md) | `lockedWhileArmed = true`, `minLevel = 2` |
+| Setup &rsaquo; Governor &rsaquo; Filters | `filters` | `setup_governor_filters_page` | `setup/governor/filters` | [setup/governor/filters.md](../pages/setup/governor/filters.md) | `lockedWhileArmed = true`, `minLevel = 2` |
+| Setup &rsaquo; Governor &rsaquo; Bypass Curve | `curves` | `setup_governor_curves_page` | `setup/governor/curves` | [setup/governor/curves.md](../pages/setup/governor/curves.md) | `lockedWhileArmed = true`, `minLevel = 2` |
 | Setup &rsaquo; Model | `model` | `setup_model_page` | `setup/model` | [setup/model.md](../pages/setup/model.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
-| Setup &rsaquo; GPS | `gps` | `setup_gps_page` | `setup/gps` | [setup/gps.md](../pages/setup/gps.md) | `lockedWhileArmed = true` |
+| Setup &rsaquo; GPS | `gps` | `setup_gps_page` | `setup/gps` | [setup/gps.md](../pages/setup/gps.md) | `lockedWhileArmed = true`, `minLevel = 2` |
 | Wizards | `wizards` | `wizards_menu` | menu, 2 entries | &mdash; | &mdash; |
 | Wizards &rsaquo; Helicopter Setup | `helicopter_setup` | `helicopter_setup_menu` | menu, 21 entries | &mdash; | `enabledWhen = "fblConnected"`, `visibleWhen = "previewSetupWizard"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }`, menu: `help = "@i18n(app.modules.helicopter_setup.menuHelp)@"` |
 | Wizards &rsaquo; Helicopter Setup &rsaquo; Complete setup | `all` | `helicopter_setup_page` | `helicopter_setup` | [helicopter_setup.md](../pages/helicopter_setup.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minApiVersion = { 12, 0, 10 }` |
@@ -571,10 +571,10 @@ Section `system`.
 | Menu path | Entry id | Menu id | Opens | Documentation | Conditions |
 | --- | --- | --- | --- | --- | --- |
 | Tools | `tools` | `tools_menu` | menu, 4 entries | &mdash; | &mdash; |
-| Tools &rsaquo; Copy Profiles | `copy_profiles` | `tools_copy_profiles_page` | `tools/copy_profiles` | [tools/copy_profiles.md](../pages/tools/copy_profiles.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
+| Tools &rsaquo; Copy Profiles | `copy_profiles` | `tools_copy_profiles_page` | `tools/copy_profiles` | [tools/copy_profiles.md](../pages/tools/copy_profiles.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true`, `minLevel = 2` |
 | Tools &rsaquo; Select Profile | `select_profile` | `tools_select_profile_page` | `tools/select_profile` | [tools/select_profile.md](../pages/tools/select_profile.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Tools &rsaquo; Flight Log | `flight_log` | `tools_flight_log_page` | `tools/flight_log` | [tools/flight_log.md](../pages/tools/flight_log.md) | `lockedWhileArmed = true` |
-| Tools &rsaquo; Diagnostics | `diagnostics` | `diagnostics_menu` | menu, 9 entries | &mdash; | &mdash; |
+| Tools &rsaquo; Diagnostics | `diagnostics` | `diagnostics_menu` | menu, 9 entries | &mdash; | `minLevel = 2` |
 | Tools &rsaquo; Diagnostics &rsaquo; FBL Status | `fblstatus` | `diagnostics_fblstatus_page` | `tools/diagnostics/fblstatus` | [tools/diagnostics/fblstatus.md](../pages/tools/diagnostics/fblstatus.md) | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Tools &rsaquo; Diagnostics &rsaquo; Rotorflight Status | `rfstatus` | `diagnostics_rfstatus_page` | `tools/diagnostics/rfstatus` | **none** | `enabledWhen = "fblConnected"`, `lockedWhileArmed = true` |
 | Tools &rsaquo; Diagnostics &rsaquo; ELRS Link | `elrs_link` | `diagnostics_elrs_link_page` | `tools/diagnostics/elrs_link` | [tools/diagnostics/elrs_link.md](../pages/tools/diagnostics/elrs_link.md) | `lockedWhileArmed = true` |
@@ -595,7 +595,7 @@ Section `system`.
 | Settings &rsaquo; Dashboard &rsaquo; Standby screen | `dashboard_standby` | `settings_dashboard_standby_page` | `settings/dashboard/standby` | [settings/dashboard/standby.md](../pages/settings/dashboard/standby.md) | &mdash; |
 | Settings &rsaquo; Dashboard &rsaquo; In-Flight Tuning | `dashboard_inflight` | `settings_dashboard_inflight_page` | `settings/dashboard/inflight` | [settings/dashboard/inflight.md](../pages/settings/dashboard/inflight.md) | `visibleWhen = "previewInflightTuning"` |
 | Settings &rsaquo; Localization | `localization` | `settings_localization_page` | `settings/localization` | [settings/localization.md](../pages/settings/localization.md) | &mdash; |
-| Settings &rsaquo; Audio | `audio` | `settings_audio_page` | `settings/audio` + menu, 2 entries | **none** | &mdash; |
+| Settings &rsaquo; Audio | `audio` | `settings_audio_page` | `settings/audio` + menu, 2 entries | **none** | `minLevel = 2` |
 | Settings &rsaquo; Audio &rsaquo; Volume | `audio_volume` | `settings_audio_volume_page` | `settings/audio/volume` | [settings/audio/volume.md](../pages/settings/audio/volume.md) | &mdash; |
 | Settings &rsaquo; Audio &rsaquo; Events | `audio_events` | `settings_audio_events_page` | `settings/audio/events` + menu, 10 entries | **none** | &mdash; |
 | Settings &rsaquo; Audio &rsaquo; Events &rsaquo; On Connect | `audio_events_connect` | `settings_audio_events_connect_page` | `settings/audio/events/connect` | **none** | &mdash; |
