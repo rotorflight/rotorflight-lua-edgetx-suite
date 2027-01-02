@@ -13,7 +13,8 @@
 --            neither shown nor spoken for the next one, and a flight keeps its own over a lost link;
 --   phase    the last one's governor state, headspeed or throttle brings up no in-flight screen as the next one is armed;
 --   kept     a link lost in flight and back moves no figure of the same flight;
---   back     a figure this connection has sent never goes back to none, wherever in a pass the link is lost;
+--   back     a figure this connection has sent never goes back to none, wherever in a pass the link is lost. SmartFuel's own count
+--            may, as the new session begins, and comes back with the next hand-over;
 --   outside  a theme that is not the suite's reads 0 for a value not read, as version 1 of the theme contract says, and one
 --            written for version 2 reads nil. A switch between them raises in no function of either page.
 --   calls    a call that owes the second half of a theme's load makes the readings once, and what is told in it is told all the same.
@@ -34,10 +35,8 @@ end
 local Stubs = assert(loadfile("bin/accounting/stubs/edgetx.lua"))()
 local FC = assert(loadfile("bin/accounting/stubs/fc.lua"))()
 local function list(folder, pattern)
-  local names, pipe = {}, assert(io.popen("ls -1 " .. folder))
-  for name in pipe:lines() do if string.find(name, pattern) then names[#names + 1] = name end end
-  pipe:close()
-  table.sort(names)
+  local names = {}
+  for _, name in ipairs(Stubs.listDir(folder)) do if string.find(name, pattern) then names[#names + 1] = name end end
   return names
 end
 local apiFiles = list(API_DIR, "%.lua$")
@@ -156,11 +155,14 @@ local function world(theme, sends, never, noLevel)
   FC.dynamicReply = function(cmd)
     local reply = FC.replies[cmd]
     -- Two ways to have no level beside a voltage: a board that works it out itself and whose sensor for it is not there, and one
-    -- without a pack capacity, where the suite has nothing to go by.
+    -- without a pack capacity, where the suite has nothing to go by. "cells": one that is to count the cells itself.
     if cmd == 0x4000 and w.noLevel == "board" then return { 3, 10, 50, 40 } end
-    if cmd == 32 and w.noLevel == "capacity" and reply then
-      local bare = {}
-      for i = 1, #reply do bare[i] = (i <= 2 or i >= 14 and i <= 25) and 0 or reply[i] end
+    if cmd == 32 and (w.noLevel == "capacity" or w.noLevel == "cells") and reply then
+      local bare, cells = {}, w.noLevel == "cells"
+      for i = 1, #reply do
+        local none = cells and (i == 3 or i >= 28 and i <= 33) or not cells and (i <= 2 or i >= 14 and i <= 25)
+        bare[i] = none and 0 or reply[i]
+      end
       return bare
     end
     if cmd ~= 160 or w.board == 0 or reply == nil then return reply end
@@ -517,6 +519,64 @@ do
   expect(kept, "level: a new session takes the figures out of SmartFuel's hand-over, and not its word that it has none")
 end
 
+-- other: the used capacity that SmartFuel works out by the voltage, on a radio without its sensor. Behind a gap too short for that task to
+-- start again its hand-over is still the last one's. The same helicopter has its own again as soon as the task hands it over.
+do
+  local sends, met, noted = {}, 0, nil
+  for name in pairs(ALL) do if name ~= "Bat%" and name ~= "Capa" and name ~= "Curr" and name ~= "BatP" then sends[name] = true end end
+  for _, seconds in ipairs({ 0.3, 1, 1.8, 3 }) do
+    for shift = 0, 8, 2 do
+      for board = 0, 1 do
+        world("system/rfstatus", sends)
+        local prefs = _G.rfsuite.session.modelPreferences
+        prefs.battery = prefs.battery or {}
+        prefs.battery.smartfuel_source = 1
+        set({ ["Vbat"] = 22.6 })
+        run(12 + shift / 10)
+        local state = w.widget.state
+        local at = string.format("%.1f s without a link, %d passes in", seconds, shift)
+        local before = rawget(state, "consumedMah")
+        expect(type(before) == "number" and before > 0, "control: the first one's used capacity, " .. at, before)
+        away(seconds)
+        w.board = board
+        if board == 1 then for name in pairs(ALL) do w.stopped[name] = not FEW[name] or nil end end
+        back()
+        local began, stale = false, nil
+        for i = 1, 150 do
+          local connected = w.widget.lastFblConnected
+          local smart = _G.rfsuite.session.smartfuel
+          local held = smart and smart.consumption
+          if began or board == 0 then
+            pass()
+          else
+            -- Nor may it be noted as this one's for a moment: a call can be stopped at any instruction.
+            stoppable(function() noted = noted or state.heard.consumedMah end, pass)
+          end
+          if connected == false and w.widget.lastFblConnected then
+            began = true
+            if board == 1 and held == before then met = met + 1 end
+          end
+          -- The settings are read anew with each connection: the same one works by the voltage again, another one does not.
+          local read = began and _G.rfsuite.session.modelPreferences
+          if read then
+            read.battery = read.battery or {}
+            read.battery.smartfuel_source = 1 - board
+          end
+          if began and board == 1 and rawget(state, "consumedMah") ~= nil then stale = stale or i .. " passes in: " .. state.consumedMah end
+        end
+        expect(began, "control: a new session, " .. at)
+        if board == 1 then
+          expect(stale == nil, "other: the used capacity out of SmartFuel's hand-over, " .. at, stale)
+        else
+          expect(rawget(state, "consumedMah") == before, "back: the same one has its used capacity again, " .. at, rawget(state, "consumedMah"))
+        end
+      end
+    end
+  end
+  expect(met > 5, "control: the hand-over of before stands as the session of another one begins", met)
+  expect(noted == nil, "other: at no instruction is it noted as sent by this one", noted)
+end
+
 -- phase
 for _, case in ipairs({
   { "the governor active", { ["Gov"] = 4, ["Thr%"] = 0, ["Curr"] = 0, ["Hspd"] = 0 } },
@@ -672,12 +732,15 @@ do
         end
         local had, count, fell, counted, last = {}, 0, nil, 0, 0
         for _ = 1, 150 do
+          local connected = w.widget.lastFblConnected
           pass()
           -- Another flight controller behind a short gap begins the connection anew once it has given its id: counted from there.
           local link = _G.rfsuite.require("tasks/msp/runtime.lua").getState().link
           local between = board == 1 and seconds < 2 and (link.id == nil or _G.rfsuite.session.isConnected ~= true)
           counted = counted + 1
           if between then had, count, fell, counted = {}, 0, nil, 0 end
+          -- Whose count a hand-over from before the new session is cannot be told.
+          if shift % 2 == 1 and connected == false and w.widget.lastFblConnected and had.consumedMah then had.consumedMah, count = nil, count - 1 end
           if shift % 2 == 1 then _G.rfsuite.session.smartfuel = { consumption = 77 } end
           -- No sensor gives the power: it is voltage times current.
           for field, want in pairs({ rpm = 333, current = 7, bec_voltage = 8.4, escTemp = 33, mcuTemp = 34, throttlePercent = 9, altitude = 3.3,
@@ -1060,9 +1123,9 @@ do
     end
   end
   local widget = w.widget
-  -- The hand-over itself, stopped at each instruction: the page that stands has its 0 and its readings again. Behind work that raised
-  -- as well, but for a stop on the very instructions that give them back, which takes two faults in one call.
-  local asNext, lost, stops = upvalue(widget.refresh, "utils").asNext, nil, 0
+  -- The hand-over itself, stopped at each instruction: the page that stands has its 0 and its readings again, behind work that raises
+  -- as well.
+  local asNext = upvalue(widget.refresh, "utils").asNext
   local function handOver(at, work)
     local own, n, through = {}, 0, false
     widget.state.unreadIsZero, widget.state.derived, widget._zeroPage = true, own, { next = {} }
@@ -1072,15 +1135,19 @@ do
     end)
     return widget.state.unreadIsZero == true and widget.state.derived == own, through and n < at
   end
-  for at = 1, 400 do
-    local kept, ended = handOver(at, function() return true end)
-    if not kept then lost = lost or at end
-    if ended then break end
-    stops = stops + 1
+  for name, work in pairs({ ["work that ends"] = function() return true end, ["work that raises"] = function() error("raised") end }) do
+    local lost, stops = nil, 0
+    for at = 1, 400 do
+      local kept, ended = handOver(at, work)
+      if not kept then lost = lost or at end
+      if ended then break end
+      stops = stops + 1
+    end
+    expect(stops > 20 and stops < 400, "control: the hand-over is stopped at its instructions, " .. name, stops)
+    expect(lost == nil, "outside: stopped anywhere, the page that stands has its 0 again, " .. name, lost and "lost at " .. lost)
   end
-  expect(stops > 20, "control: the hand-over is stopped at its instructions", stops)
-  expect(lost == nil, "outside: stopped anywhere, the page that stands has its 0 again", lost and "lost at " .. lost)
-  expect((handOver(0, function() error("raised") end)), "outside: and behind work that raised")
+  local _, told = pcall(asNext, widget, function() error("raised", 0) end)
+  expect(told == "raised", "outside: and what was raised is told", told)
   widget.state.unreadIsZero, widget._zeroPage = nil, nil
   local places = { clear = upvalue(widget.refresh, "utils").clear, releaseStandby = upvalue(widget.refresh, "releaseStandby") }
   for name, fn in pairs(places) do
@@ -1104,6 +1171,27 @@ do
     expect(stops > 10, "control: " .. name .. " is stopped at its instructions", stops)
     expect(left == nil, "outside: " .. name .. " stopped and run again ends the 0", left and "stopped at " .. left)
   end
+  -- What a read notes as sent goes to the state while the link is up. Without one nothing is noted, there or anywhere else.
+  world("system/default")
+  run(2)
+  local noted = upvalue(w.widget.refresh, "telemetryHeard")
+  expect(noted ~= nil and noted == w.widget.state.heard and noted.voltage ~= nil, "control: with the link up a read notes what has come")
+  away(20)
+  -- Looked at within the read, as each sensor is asked: behind it the place could have been emptied again.
+  local Sensors, asked, taken = _G.rfsuite.require("lib/sensors.lua"), 0, 0
+  local getValue = Sensors.getValue
+  Sensors.getValue = function(name, ...)
+    if string.find(debug.traceback("", 2), "readTelemetry", 1, true) then
+      asked = asked + 1
+      if upvalue(w.widget.refresh, "telemetryHeard") ~= nil then taken = taken + 1 end
+    end
+    return getValue(name, ...)
+  end
+  run(5)
+  expect(asked > 20, "control: the readings are asked for without a link as well", asked)
+  expect(taken == 0 and next(w.widget.state.heard) == nil, "outside: without a link a read notes nothing", taken .. " of " .. asked)
+  Sensors.getValue = getValue
+  back()
 end
 -- outside: the suite's own pages say the same over a theme for version 1 as over one for version 2, on the ground and armed.
 do
@@ -1163,6 +1251,31 @@ do
   expect(w.widget.flightMode == "postflight" and w.widget._themeShown == "system/default", "control: Default stands in behind the flight",
     tostring(w.widget.flightMode) .. ", " .. tostring(w.widget._themeShown))
   expect(w.widget.state.rpm == 0, "outside: a value not read is 0 with Default standing in", w.widget.state.rpm)
+end
+-- outside: the last pack's voltage gives the count of cells for the bounds until this one's is read, whatever version the theme is
+-- written for, so the dashboard does not wait for a count. The board counts the cells itself, and the radio has no sensor for it.
+do
+  local sends, there, count = {}, {}, {}
+  for name in pairs(ALL) do if name ~= "Cel#" and name ~= "BatP" then sends[name] = true end end
+  for _, theme in ipairs({ "user/two", "user/one" }) do
+    world(theme, sends, nil, "cells")
+    fly()
+    land()
+    away(30)
+    w.board = 1
+    w.stopped["Vbat"] = true
+    back()
+    for i = 1, 150 do
+      pass()
+      if w.widget.connectionReady and w.widget.state.fblConnected then there[theme] = there[theme] or i end
+    end
+    count[theme] = w.widget.state.themeConfig.v_min
+    expect(rawget(w.widget.state, "voltage") == nil and w.widget.state.batteryCellCount == 0 and w.widget.state.voltageBefore == 23.1,
+      "control: neither a voltage nor a count, " .. theme, w.widget.state.batteryCellCount)
+  end
+  expect(there["user/two"] ~= nil and there["user/one"] == there["user/two"], "outside: the dashboard waits no longer for a theme for version 1",
+    tostring(there["user/one"]) .. " passes, not " .. tostring(there["user/two"]))
+  expect(math.abs(count["user/two"] - 19.8) < 0.001 and count["user/one"] == count["user/two"], "outside: and has the bounds for the same count", count["user/one"])
 end
 -- outside: the load of such a theme cut off at the radio's instruction limit, wherever that is.
 do

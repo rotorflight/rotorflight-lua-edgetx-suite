@@ -1,0 +1,7 @@
+{
+  "id": "esc-family-pole-pairs",
+  "name": "Pole pairs of XDFly, OMP and ZTW",
+  "commands": [
+    "lua5.3 bin/esc/verify_family_pole_pairs.lua"
+  ]
+}

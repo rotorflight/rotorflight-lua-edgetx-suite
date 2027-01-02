@@ -1,0 +1,8 @@
+{
+  "id": "widgets-read-settings-again",
+  "name": "Widgets read the radio's settings again after a failed read",
+  "commands": [
+    "lua5.3 bin/core/verify_widgets_read_settings_again.lua"
+  ],
+  "step": "Check that the widgets read the radio's settings again once the SD card gives them"
+}

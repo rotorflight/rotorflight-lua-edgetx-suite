@@ -2644,11 +2644,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
 
     -- Settings read where no file was found are read again once, when the card starts listing the
     -- radio's file (or the former one) with content; a file listed empty is the card's answer.
-    -- Settings marked as not read (lib/preferences.lua) are not read again on their own: that would be
-    -- a reload and a theme rebuild at every look for as long as the card does not give the file. They
-    -- are read again when the radio's file changes -- a save of the radio's settings in the tool; a save
-    -- of a model's settings alone usually reads only that model's file -- or when the widget starts again; until
-    -- then their save is refused.
+    -- After a read that failed (`_settingsUnread`) the file is tried again below.
     local held = self.preferences
     if not signalReload and PreferencesModule and type(held) == "table" then
       if held.absentAtLoad then
@@ -2680,7 +2676,14 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
     self._pendingSeqs = currentSeqs
   end
 
-  if not force and not signalReload and not self._reloadPending then
+  -- 30 s behind a read of the radio's settings that failed, the service widget's interval. Only behind a look that found
+  -- no change, so that what is adopted is what the card answered ahead of this read, and not in the call that takes in an arm.
+  local retry = self._settingsUnread and self._lastPrefsStatAt == now and not signalReload and now - self._settingsUnread >= 30
+  if retry and MspRuntime and MspRuntime.passNews then
+    local _, _, armed = MspRuntime.passNews()
+    retry = not armed
+  end
+  if not force and not signalReload and not self._reloadPending and not retry then
     return
   end
 
@@ -2726,6 +2729,20 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
       logGv("reloadPreferencesIfNeeded: deferred due to background pass (pending=%s)", tostring(self._reloadPending))
     end
     return
+  end
+
+  -- Read ahead of everything below: a reload at each try would drop the theme and build the screen again for as long as the
+  -- card does not give the file. Once it does, this goes on as the reload, with these settings and without the model's file.
+  local settingsRead = nil
+  if retry and not force and not self._reloadPending then
+    self._settingsUnread, self._reloadDeferral = now, nil
+    settingsRead = loadPreferences()
+    -- No file found is no answer here either: the card held one when the read failed.
+    if type(settingsRead) ~= "table" or settingsRead.loadError ~= nil or settingsRead.absentAtLoad then
+      logGv("reloadPreferencesIfNeeded: the radio's file tried again, not read")
+      return
+    end
+    halves = { global = true, model = false }
   end
 
   -- A change found on an earlier pass and deferred since: this pass did not stat, so which files
@@ -2809,7 +2826,7 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
 
   local loaded = false
 
-  local prefs = doGlobal and loadPreferences() or nil
+  local prefs = doGlobal and (settingsRead or loadPreferences()) or nil
   -- A radio file asked for and not read -- the load raised, or answered settings marked as not read
   -- (lib/preferences.lua): the settings in hand stay, read or marked themselves, rather than give way
   -- to such an answer; only a table without its sections takes the declared defaults it carries. The
@@ -2875,7 +2892,12 @@ reloadPreferencesIfNeeded = function(self, force, isBackground)
   end
 
   -- Adopt both the stamp and sequences together when reloading succeeds so their baselines advance synchronously.
-  if unread then logGv("reloadPreferencesIfNeeded: the radio's file was not read, the settings in hand stay") end
+  if unread then
+    logGv("reloadPreferencesIfNeeded: the radio's file was not read, the settings in hand stay")
+    -- The file can hold newer ones, so those in hand are not saved over it until it has been read (lib/preferences.lua).
+    self.preferences.loadError = self.preferences.loadError or "older than the file"
+  end
+  if doGlobal then self._settingsUnread = unread and now or nil end
   if currentStamp then
     self._lastPrefsStamp = currentStamp
   else
@@ -4630,8 +4652,8 @@ local sensorCache = {}
 local telemetryTarget = nil
 local telemetryChanged = false
 -- The fields that have come since the link is up, kept on the state (utils.forgetReadings). A read without a link notes
--- them elsewhere: it answers with zeros.
-local telemetryHeard, UNLINKED = nil, {}
+-- none: it answers with zeros.
+local telemetryHeard = nil
 
 -- What the flight record has already read this pass.
 --
@@ -4673,7 +4695,7 @@ end
 local function setField(field, value)
   if value == nil then return end
   -- The value itself is the mark, ahead of the store: a pass can be stopped in between, and what stands then is not it.
-  telemetryHeard[field] = value
+  if telemetryHeard then telemetryHeard[field] = value end
   -- What is stored, not what a theme reads for a value not read (stateCompatMeta): a 0 that is sent is a reading.
   if value ~= rawget(telemetryTarget, field) then
     telemetryTarget[field] = value
@@ -4738,7 +4760,7 @@ readTelemetry = function(state, audioState)
   if not (Sensors and type(Sensors.getValue) == "function") then return end
   -- Asked for again after a load that failed: without it there is no cell count, and so no low-voltage alert.
   PackCells = PackCells or requireModule("lib/pack_cells.lua")
-  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or UNLINKED
+  telemetryTarget, telemetryHeard = state, state.rfConnected == true and state.heard or nil
   telemetryChanged = false
   for name in pairs(sensorCache) do sensorCache[name] = nil end
 
@@ -4865,7 +4887,11 @@ readTelemetry = function(state, audioState)
     state.fuel, state.consumedMah = nil, nil
     state.fuelTelemetrySeen = false
   else
-    setField("consumedMah", (smart and smart.consumption) or getSensor("smartconsumption"))
+    local handed, heard = smart and smart.consumption, telemetryHeard
+    -- Not noted as sent by this connection: behind a short gap the hand-over can still be the last helicopter's.
+    if handed then telemetryHeard = nil end
+    setField("consumedMah", handed or getSensor("smartconsumption"))
+    telemetryHeard = heard
     local fuel = (smart and smart.fuel) or getSensor("smartfuel") or getSensor("fuel")
     if type(fuel) == "number" then
       local f = fuel
@@ -5119,7 +5145,7 @@ end
 --- Runs `fn(self, ...)`, which calls code of the next theme: the second half of its load, its key, the conditions, keys and sources of
 --- its views, and each step of a job. While the page that gives way still stands, `fn` reads nil already and finds the readings made
 --- for the next theme (`next`, from finishThemeLoad and each read behind it); behind it that page has its 0 and its own again.
---- Twice, as `fn` can be stopped anywhere, and so can what follows it.
+--- Twice, as `fn` can be stopped anywhere or raise, and so can what follows it be stopped.
 function utils.asNext(self, fn, ...)
   local page = self._zeroPage
   if not page then return fn(self, ...) end
@@ -5128,9 +5154,10 @@ function utils.asNext(self, fn, ...)
   local function back() if self._zeroPage then state.unreadIsZero, state.derived = true, derived end end
   local ok, answer, second = pcall(function(...)
     state.unreadIsZero, state.derived = nil, page.next
-    local first, also = fn(self, ...)
-    page.next = state.derived
+    local ended, first, also = pcall(fn, self, ...)
+    if ended then page.next = state.derived end
     back()
+    if not ended then error(first, 0) end
     return first, also
   end, ...)
   back()
@@ -5265,8 +5292,8 @@ function Runtime.new(zone, options)
   local dashboardEngine = loadDashboardEngine()
   local prefs = loadPreferences()
   if prefs == nil then
-    -- Not read: the declared defaults, marked so that no save writes them over the file. They are
-    -- read again with the next change of the files (reloadPreferencesIfNeeded) or the next start.
+    -- Not read: the declared defaults, marked so that no save writes them over the file. The file is tried
+    -- again every 30 seconds (reloadPreferencesIfNeeded).
     local okDefaults, marked = false, nil
     if PreferencesModule and type(PreferencesModule.unreadDefaults) == "function" then
       okDefaults, marked = pcall(PreferencesModule.unreadDefaults, "not read")
@@ -5283,6 +5310,8 @@ function Runtime.new(zone, options)
     dashboardEngine = dashboardEngine,
     preferences = prefs,
     preferencesLastLoadedAt = 0,
+    -- When the radio's settings were last tried, while the read of them has failed.
+    _settingsUnread = prefs.loadError ~= nil and nowSeconds() or nil,
     -- Instruction-budget reporting, see traceInstructionUsage above. The object count starts at
     -- 0 rather than at "unknown": before the first build this widget has put nothing on screen,
     -- so 0 is what the reactive sweep walks and the honest thing to print.
@@ -5422,7 +5451,8 @@ function Runtime.new(zone, options)
       return math.floor(sessionCells + 0.5), false
     end
 
-    local voltage = tonumber(state and (state.voltage or state.voltageBefore))
+    -- What is stored: a theme for version 1 of the contract reads 0 for a voltage not read, which would hide the one before.
+    local voltage = tonumber(state and (rawget(state, "voltage") or state.voltageBefore))
     if type(voltage) == "number" and voltage > 0 then
       local packCells = requireModule("lib/pack_cells.lua")
       local implied = packCells and packCells.guess(voltage, batteryConfig) or 0

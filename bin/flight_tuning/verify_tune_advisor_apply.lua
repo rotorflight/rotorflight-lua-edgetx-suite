@@ -128,6 +128,7 @@ local profiles = { pid = 1, rate = 1 }
 local boardPid = nil              -- the board's PID profile when it differs from the radio's sensor
 local boardRate = nil             -- the same for its rate profile
 local statusBytes = nil
+local boardArmed = false          -- the board's own armed state, which the radio's sensor learns of later
 local dialogs = {}
 local axisSetter = nil
 
@@ -225,6 +226,7 @@ local function statusReply()
   local buf = {}
   for i, b in ipairs(codecs.status.simulatorResponse) do buf[i] = b end
   buf[24], buf[26] = (boardPid or profiles.pid) - 1, (boardRate or profiles.rate) - 1
+  buf[7] = boardArmed and 1 or 0
   -- statusBytes: a reply cut short after that many bytes
   if statusBytes then for i = #buf, statusBytes + 1, -1 do buf[i] = nil end end
   return buf
@@ -616,6 +618,47 @@ do
     table.concat(sent, ","))
   check("the page's own words stay, and one report", lastReport().message == T().profileStopped and #reports == before + 1
     and not Pipeline.hasOutcome(), lastReport().message)
+end
+
+print("Armed on the flight controller before the radio's sensor says so: no write goes out")
+do
+  resetFc()
+  openPage()
+  local before, logged, told = snapshot(), #(Journal.read(MCU) or {}), #reports
+  local asked = 0
+  local sent = applyNow(function(m)
+    if m.command == codecs.status.command and boardArmed then asked = asked + 1 end
+    if m.command == codecs.rates.command then boardArmed = true end
+  end)
+  boardArmed = false
+  check("the flight controller was asked while armed, and the radio still reads disarmed", asked > 0 and mspState.lastArmed == false)
+  check("no write is sent", not has(sent, codecs.tuning.writeCommand) and not has(sent, codecs.rates.writeCommand)
+    and not has(sent, EEPROM), table.concat(sent, ","))
+  check("nothing changed on the board, nothing is journalled", changedFields(before) == ""
+    and #(Journal.read(MCU) or {}) == logged, changedFields(before))
+  check("the page says so as it does while the radio reads armed", #reports == told + 1 and lastReport().ok == false
+    and lastReport().message == T().armed and not Pipeline.hasOutcome(), lastReport().message)
+  check("Save is offered again", not ui.applying and not Pipeline.isActive() and canSave())
+end
+
+print("Armed on the flight controller before the second write, with the first one verified")
+do
+  resetFc()
+  openPage()
+  local statusReads, told = 0, #reports
+  local sent = applyNow(function(m)
+    if m.command == codecs.status.command then
+      statusReads = statusReads + 1
+      if statusReads == 5 then boardArmed = true end
+    end
+  end)
+  boardArmed = false
+  check("the first write went out, the second and the EEPROM write did not", has(sent, codecs.tuning.writeCommand)
+    and not has(sent, codecs.rates.writeCommand) and not has(sent, EEPROM), table.concat(sent, ","))
+  local result = (Pipeline.getProgress() or {}).result or {}
+  check("the shared notice offers the restart that takes the first one back", result.reason == "armed" and Pipeline.hasOutcome()
+    and Pipeline.offersRestart(result) and #reports == told, #reports > told and lastReport().message)
+  Pipeline.dismiss()
 end
 
 print("A checked write is sent once: the queue does not send it again after a lost reply")
@@ -1530,6 +1573,126 @@ do
     midRead and ui.activePid == 2 and string.find(ui.view.data or "", "1/5", 1, true) ~= nil,
     tostring(midRead) .. " / PID " .. tostring(ui.activePid) .. " / " .. tostring(ui.view.data))
   profiles.pid = 1
+
+  -- Read for PID 2, and back on PID 1, the profiles shown before, before that read ends (#1235)
+  resetFlights()
+  files[TuneHistory.path(MCU)] = nil
+  files[TuneHistory.path(MCU) .. ".bak"] = nil
+  saveFlight()
+  for _, how in ipairs({ "Reload", "a newly saved flight" }) do
+    openPage(true)
+    local before = ui.activePid
+    profiles.pid = 2
+    if how == "Reload" then
+      Page.onReload()
+    else
+      _G.rfsuite.session.tuneCapture = { saved = (ui.seenSaved or 0) + 1, savedMcu = MCU, state = "idle" }
+    end
+    for _ = 1, 40 do
+      ticks = ticks + 5
+      if wantBuild then build() end
+      Page.wakeup(ctx)
+      local m = table.remove(queue.entries, 1)
+      if m and m.command == codecs.status.command then m.processReply(m, statusReply())
+      elseif m and m.command == Api.command then m.processReply(m, Api.simulatorResponseFor(1)) end
+      if ui.activePid == 2 and not ui.axes then break end
+    end
+    midRead = before == 1 and ui.activePid == 2 and not ui.axes
+    profiles.pid = 1
+    pump()
+    check(how .. " on PID 2, back on PID 1 while the flights are read: PID 1's flight is shown",
+      midRead and ui.activePid == 1 and string.find(ui.view.data or "", "1/5", 1, true) ~= nil,
+      tostring(midRead) .. " / PID " .. tostring(ui.activePid) .. " / " .. tostring(ui.view.data))
+    _G.rfsuite.session.tuneCapture = nil
+  end
+
+  -- Switched between the flight controller's answer (`answered`) and the pass that takes it, on
+  -- which the radio reports `radio`; `start` begins the read
+  local function answerOnItsWay(start, answered, radio)
+    profiles.pid = answered
+    start()
+    for _ = 1, 40 do
+      ticks = ticks + 5
+      Page.wakeup(ctx)
+      if queue.entries[1] and queue.entries[1].command == codecs.status.command then break end
+    end
+    local asked = table.remove(queue.entries, 1)
+    local answer = statusReply()
+    profiles.pid = radio
+    asked.processReply(asked, answer)
+  end
+  local function savedFlight()
+    _G.rfsuite.session.tuneCapture = { saved = (ui.seenSaved or 0) + 1, savedMcu = MCU, state = "idle" }
+  end
+  local function shows(pid)
+    return ui.activePid == pid and (string.find(ui.view.data or "", "1/5", 1, true) ~= nil) == (pid == 1),
+      "PID " .. tostring(ui.activePid) .. " / " .. tostring(ui.view.data)
+  end
+  profiles.pid = 2
+  openPage(true)
+  answerOnItsWay(Page.onReload, 2, 1)
+  pump()
+  check("switched to PID 1 while the answer for PID 2 was on its way: PID 1's flight is shown", shows(1))
+  -- The radio lags behind the flight controller and then agrees with it; the next switch is seen too
+  profiles.pid = 1
+  openPage(true)
+  answerOnItsWay(Page.onReload, 2, 1)
+  profiles.pid = 2
+  pump()
+  local agreed = ui.activePid == 2
+  answerOnItsWay(savedFlight, 2, 1)
+  pump()
+  local ok, detail = shows(1)
+  check("the same once more, after a difference that settled by itself: PID 1's flight is shown", agreed and ok,
+    tostring(agreed) .. " / " .. detail)
+  _G.rfsuite.session.tuneCapture = nil
+
+  -- Switched during the read, and once more during the reread it caused, back or on to a third one:
+  -- each answer is out of date when it is taken
+  for _, kind in ipairs({ "pid", "rate" }) do
+    for start, last in ipairs({ 3, 2 }) do     -- opened on 1 and on to 3; opened on 2 and back to 2
+      profiles.pid, profiles.rate = 1, 1
+      profiles[kind] = start
+      openPage(true)
+      local offered = canSave()
+      profiles[kind] = 2
+      Page.onReload()
+      local answers, unsafe = 0, false
+      for _ = 1, 400 do
+        ticks = ticks + 5
+        if wantBuild then build() end
+        Page.wakeup(ctx)
+        local m = table.remove(queue.entries, 1)
+        if m and m.command == codecs.status.command then
+          local answer = statusReply()
+          answers = answers + 1
+          if answers == 1 then profiles[kind] = 1 elseif answers == 2 then profiles[kind] = last end
+          m.processReply(m, answer)
+        elseif m and m.command == Api.command then m.processReply(m, Api.simulatorResponseFor(1)) end
+        if ui.axes and ui["active" .. (kind == "pid" and "Pid" or "Rate")] ~= profiles[kind] and canSave() then unsafe = true end
+      end
+      check("opened on " .. kind .. " profile " .. start .. ", read on 2, on 1 at the answer, on " .. last .. " at the next: the page is on it, in three reads",
+        string.find(ui.view.data or "", "PID " .. profiles.pid .. ", rates " .. profiles.rate, 1, true) ~= nil
+          and answers == 3 and ui.loadStep == nil, tostring(ui.view.data) .. ", " .. answers .. " status reads")
+      check("the same: Save is never offered for another profile's flights (control: offered on profile 1 before it)",
+        offered == (start == 1) and not unsafe and not canSave(), tostring(offered) .. " / " .. tostring(unsafe))
+    end
+  end
+  profiles.pid, profiles.rate = 1, 1
+
+  -- Where the radio and the flight controller name different profiles for good, the page settles
+  local function statusReads(sent)
+    local n = 0
+    for _, command in ipairs(sent) do if command == codecs.status.command then n = n + 1 end end
+    return n
+  end
+  openPage(true)
+  boardPid = 2
+  Page.onReload()
+  local reads = statusReads(pump())
+  check("the radio on PID 1 and the flight controller on PID 2: the flights are not read again and again",
+    reads >= 1 and reads <= 2 and ui.loadStep == nil, reads .. " status reads")
+  boardPid = nil
   resetFlights()
 end
 
