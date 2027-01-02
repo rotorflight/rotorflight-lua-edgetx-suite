@@ -1,7 +1,7 @@
 -- ui/field_rows.lua
 -- The rows of a page that hold a name and up to two number fields. In a file of its own, so that only the pages
 -- with such rows hold it. The file answers a function that takes the page's Controls:
---   Rows = loadModule("ui/field_rows.lua")(Controls)
+--   Rows = rfsuite.require("ui/field_rows.lua")(Controls)
 --
 -- A row's name on the left, then up to two number fields, each with a short name of its own. A page lists its
 -- rows and draws them together, so that they share their columns:

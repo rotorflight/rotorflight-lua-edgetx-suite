@@ -226,6 +226,8 @@ local function newPage(path, mode, feature, profileRead)
     ["lib/sensors.lua"] = {},
     ["ui/loading_overlay.lua"] = {}
   })
+  -- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+  loadModule("lib/require.lua")
   local page = loadModule(path)
   local ctx = {
     children = {}, x = 0, y = 0, w = 480, h = 272,

@@ -124,6 +124,7 @@ local function optionsAt(apiVersion)
       parsedCache = ConfigApi.parse(configReply)
     }
   } }
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile(source("src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua")))()
   page.wakeup({ requestRebuild = function() end })
   if queued[1] and queued[1].command == ConfigApi.command then

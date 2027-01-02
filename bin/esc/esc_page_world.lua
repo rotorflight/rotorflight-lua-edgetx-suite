@@ -71,6 +71,8 @@ return function(family, opts)
     return loadfile(ROOT .. relative)
   end
 
+  -- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+  assert(loadfile(ROOT .. "lib/require.lua"))()
   h.page = dofile("bin/settings_core/page_host.lua")(assert(loadfile(ROOT .. BASE .. "escmfg/" .. family .. "/page.lua"))())
   for i = 1, 20 do
     local name, value = debug.getupvalue(h.page.hasUnsavedChanges, i)

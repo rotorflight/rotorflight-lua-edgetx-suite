@@ -53,16 +53,7 @@
 
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Common = nil
 local Controls = nil
@@ -285,9 +276,9 @@ end
 local function compactPass()
   if not ui.compactJob then
     if not ui.compactOwed then return true end
+    if not ChangeJournal then ChangeJournal = _G.rfsuite.loadForVisit("lib/change_journal.lua") end
+    if not JournalCompact then JournalCompact = _G.rfsuite.loadForVisit("lib/journal_compact.lua") end
     ui.compactOwed = false
-    if not ChangeJournal then ChangeJournal = loadModule("lib/change_journal.lua") end
-    if not JournalCompact then JournalCompact = loadModule("lib/journal_compact.lua") end
     if not (ChangeJournal and JournalCompact) then
       pageLog("debug", "change journal due to start afresh, but its modules did not load")
       return true
@@ -306,10 +297,10 @@ local function compactPass()
 end
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not Profile then Profile = loadModule("lib/profile.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  if not Profile then Profile = _G.rfsuite.require("lib/profile.lua") end
   if not t then t = Common and Common.pageT("flight_tuning_tune_advisor") or nil end
 end
 
@@ -1084,10 +1075,10 @@ local function readActiveProfiles()
   local pid, rate = liveProfiles()
   if pid ~= nil then settleProfiles(pid, rate, "telemetry"); return end
   local state = MspRuntime and MspRuntime.getState()
-  if not Armed then Armed = loadModule("lib/armed.lua") end
+  if not Armed then Armed = _G.rfsuite.require("lib/armed.lua") end
   local armed = (state and state.lastArmed == true) or (Armed and Armed.isArmed())
   local queue = getQueue()
-  local api = not armed and queue and loadModule("tasks/msp/api/status.lua") or nil
+  local api = not armed and queue and _G.rfsuite.loadForVisit("tasks/msp/api/status.lua") or nil
   if not api then settleProfiles(nil, nil, armed and "session, armed" or "session"); return end
   ui.profilesReading = true
   render()
@@ -1135,7 +1126,7 @@ local function readHistoryStep()
   elseif step == "read" then
     -- The module on one pass and the file on the next: together they were the dearest step
     if not TuneHistory then
-      TuneHistory = loadModule("lib/tune_history.lua")
+      TuneHistory = _G.rfsuite.loadForVisit("lib/tune_history.lua")
       if not TuneHistory then ui.loadStep = nil end
       return
     end
@@ -1184,7 +1175,7 @@ local function readHistoryStep()
     -- its lines per pass. Its entries are folded as they are read (TuneHistory.pilotFold), so no
     -- table of them is kept.
     if not ui.journalJob then
-      if not ChangeJournal then ChangeJournal = loadModule("lib/change_journal.lua") end
+      if not ChangeJournal then ChangeJournal = _G.rfsuite.loadForVisit("lib/change_journal.lua") end
       -- A journal above the size it starts afresh at does so first, so it is read whole. One left
       -- only as `.bak` by a start afresh cut short is put back under its name first, so it does too.
       if ChangeJournal and ui.compactOwed == nil then
@@ -1262,7 +1253,7 @@ end
 local function probe()
   -- Loaded for the request alone, which holds it until the answer; the build does not need it,
   -- and Clear loads it again
-  local api = loadModule("tasks/msp/api/tune_advisor.lua")
+  local api = _G.rfsuite.loadForVisit("tasks/msp/api/tune_advisor.lua")
   local queue = getQueue()
   if not api then ui.probeOwed = false; return end
   if not queue then return end
@@ -1315,11 +1306,12 @@ end
 local function clear()
   local mcu = ui.mcu
   if not mcu then return end
-  if not TuneHistory then TuneHistory = loadModule("lib/tune_history.lua") end
+  if not TuneHistory then TuneHistory = _G.rfsuite.loadForVisit("lib/tune_history.lua") end
+  local api = _G.rfsuite.loadForVisit("tasks/msp/api/tune_advisor.lua")
+  -- It loads as well: a stop behind the erase would leave the flight controller's statistics and the flights on the page.
+  local identity = MspRuntime and MspRuntime.pageIdentity()
   if TuneHistory then TuneHistory.erase(mcu) end
   TuneHistory = nil
-  local api = loadModule("tasks/msp/api/tune_advisor.lua")
-  local identity = MspRuntime and MspRuntime.pageIdentity()
   local cleared = false
   if api and identity and not ui.unsupported then
     local generation = ui.generation
@@ -1424,14 +1416,14 @@ end
 
 -- Nothing here is loaded by the opening chain; these are needed only after Save was confirmed.
 local function ensureSaveDeps()
-  if not StatusApi then StatusApi = loadModule("tasks/msp/api/status.lua") end
-  if not RcTuningApi then RcTuningApi = loadModule("tasks/msp/api/rc_tuning.lua") end
-  if not PidTuningApi then PidTuningApi = loadModule("tasks/msp/api/pid_tuning.lua") end
-  if not PidProfileApi then PidProfileApi = loadModule("tasks/msp/api/pid_profile.lua") end
-  if not SavePipeline then SavePipeline = loadModule("tasks/msp/save_pipeline.lua") end
-  if not Cache then Cache = loadModule("tasks/msp/cache.lua") end
-  if not Armed then Armed = loadModule("lib/armed.lua") end
-  if not ChangeJournal then ChangeJournal = loadModule("lib/change_journal.lua") end
+  if not StatusApi then StatusApi = _G.rfsuite.loadForVisit("tasks/msp/api/status.lua") end
+  if not RcTuningApi then RcTuningApi = _G.rfsuite.loadForVisit("tasks/msp/api/rc_tuning.lua") end
+  if not PidTuningApi then PidTuningApi = _G.rfsuite.loadForVisit("tasks/msp/api/pid_tuning.lua") end
+  if not PidProfileApi then PidProfileApi = _G.rfsuite.loadForVisit("tasks/msp/api/pid_profile.lua") end
+  if not SavePipeline then SavePipeline = _G.rfsuite.require("tasks/msp/save_pipeline.lua") end
+  if not Cache then Cache = _G.rfsuite.require("tasks/msp/cache.lua") end
+  if not Armed then Armed = _G.rfsuite.require("lib/armed.lua") end
+  if not ChangeJournal then ChangeJournal = _G.rfsuite.loadForVisit("lib/change_journal.lua") end
   return StatusApi and PidTuningApi and PidProfileApi and RcTuningApi and SavePipeline and Cache and Armed
 end
 
@@ -1618,11 +1610,12 @@ function M.onSave(ctx)
   end
   -- Only what this visit read and shows can be written
   if not M.canSave() then return finishApply(false, select(2, M.canSave())) or false end
+  -- In front of the mark: a load that raises would leave the page refusing every further Save as one that is still running.
+  if not ensureSaveDeps() then finishApply(false, ui.text.readFailed); return false end
   ui.applyGeneration = ui.applyGeneration + 1
   ui.applying, ui.status = true, ui.text.reading
   ui.runtime.requestRebuild = ctx and ctx.requestRebuild or ui.runtime.requestRebuild
   requestRebuild()
-  if not ensureSaveDeps() then finishApply(false, ui.text.readFailed); return false end
   local applyGeneration = ui.applyGeneration
   local generation = ui.generation
   local journalFailed = false
@@ -1918,7 +1911,7 @@ end
 function M.onStar(ctx)
   if ui.applying or captureState() == "reading" then return false end
   ensureDeps()
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
+  if not ConfirmDialog then ConfirmDialog = _G.rfsuite.require("ui/confirm_dialog.lua") end
   if not ConfirmDialog or not ui.text then return false end
   local generation, mcu = ui.generation, ui.mcu
   ConfirmDialog.show({

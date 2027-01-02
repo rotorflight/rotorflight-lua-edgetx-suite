@@ -80,6 +80,7 @@ local function newPage(family, apiName, unopened)
     return loadfile(ROOT .. relative)
   end
   local h = { api = api, queue = queue, state = state }
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   h.page = chunk(base .. family .. "/page.lua")()
   for i = 1, 40 do
     local name, value = debug.getupvalue(h.page.hasUnsavedChanges, i)

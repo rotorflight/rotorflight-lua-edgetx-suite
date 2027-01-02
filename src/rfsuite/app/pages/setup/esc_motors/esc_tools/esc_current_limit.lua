@@ -15,16 +15,6 @@
 -- chain: the value is a by-product of a page the pilot opened anyway.
 local M = {}
 
-local function loadModule(path)
-  if _G.rfsuite.require then return _G.rfsuite.require(path) end
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 --- The key one physical fact is stored under, named here so that no reader has to spell it.
 M.KEY = "esc_current_limit"
 
@@ -51,8 +41,7 @@ end
 -- Power Preferences also uses the constants above. Load the card policy only for
 -- an actual observation, and let the queued observation keep it through its reply.
 local function loadWriter()
-  local writer = loadModule("lib/settings_core/esc_current_limit_changes.lua")
-  if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("lib/settings_core/esc_current_limit_changes.lua") end
+  local writer = _G.rfsuite.loadForVisit("lib/settings_core/esc_current_limit_changes.lua")
   if type(writer) == "table" then return writer end
 end
 

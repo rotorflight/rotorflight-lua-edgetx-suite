@@ -73,6 +73,8 @@ local function newPage(spec)
   end
   -- The host and page load separate instances; their public views must share the run.
   local pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
+  -- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+  assert(loadfile("src/rfsuite/lib/require.lua"))()
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/" .. base .. spec.name .. "/page.lua"))())
   local ui
   for i = 1, 20 do
