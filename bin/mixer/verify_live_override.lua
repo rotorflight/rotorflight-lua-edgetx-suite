@@ -155,7 +155,8 @@ function loadScript(path)
   if real[relative] then return assert(loadfile("src/rfsuite/" .. relative)) end
   error("unexpected loadScript path: " .. tostring(path))
 end
-assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
+-- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+assert(loadfile("src/rfsuite/lib/require.lua"))()
 
 -- MIXER_CONFIG: main_rotor_dir, tail_rotor_mode, tail_motor_idle, tail_center_trim (S16), ...
 local function mixerConfig(tailMode, trimRaw)
