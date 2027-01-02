@@ -323,6 +323,10 @@ Once the model reads as disarmed again, the dashboard says so in a line at the l
 - That the restart could not be confirmed, and to power the flight controller off and on before flying, where a save needs a
   restart and the settings were stored or can be.
 
+An armed flight controller refuses the EEPROM write, and while it is logging it leaves its Blackbox configuration as it was. A save
+can fail on that before the radio has received the arming. So any save that failed up to three seconds ahead of it is told in the
+same way, whatever it failed on. Where an earlier save is still to be told, that one stays.
+
 The line is never shown while the model is armed, and not in full screen. It goes when the notice of that save has been read in the
 tool, which shows it the next time it is opened, or, for a save that restarts the flight controller, the next time that page is
 opened. It also goes when that page is saved again, when the link is lost behind it, or when another flight controller connects. The
