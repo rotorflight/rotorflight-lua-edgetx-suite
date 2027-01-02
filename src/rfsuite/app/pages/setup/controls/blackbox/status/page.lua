@@ -1,15 +1,6 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Controls = nil
 local Common = nil
@@ -65,13 +56,13 @@ local function getSession()
 end
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not DataflashSummaryApi then DataflashSummaryApi = loadModule("tasks/msp/api/dataflash_summary.lua") end
-  if not SdcardSummaryApi then SdcardSummaryApi = loadModule("tasks/msp/api/sdcard_summary.lua") end
-  if not DataflashEraseApi then DataflashEraseApi = loadModule("tasks/msp/api/dataflash_erase.lua") end
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  if not DataflashSummaryApi then DataflashSummaryApi = _G.rfsuite.loadForVisit("tasks/msp/api/dataflash_summary.lua") end
+  if not SdcardSummaryApi then SdcardSummaryApi = _G.rfsuite.loadForVisit("tasks/msp/api/sdcard_summary.lua") end
+  if not DataflashEraseApi then DataflashEraseApi = _G.rfsuite.loadForVisit("tasks/msp/api/dataflash_erase.lua") end
+  if not ConfirmDialog then ConfirmDialog = _G.rfsuite.require("ui/confirm_dialog.lua") end
   if not t then t = Common and Common.pageT("setup_blackbox") or nil end
 end
 
@@ -151,15 +142,6 @@ local function pollSummaries(isAuto)
     return
   end
 
-  ui.runtime.readPending = true
-  if not isAuto then
-    ui.loading = true
-    ui.progress = 0
-    if type(ui.runtime.requestRebuild) == "function" then
-      ui.runtime.requestRebuild()
-    end
-  end
-
   local dfApi = DataflashSummaryApi
   local sdApi = SdcardSummaryApi
 
@@ -233,6 +215,15 @@ local function pollSummaries(isAuto)
       end
     end
   })
+  -- Behind the queue: a stop in front of it has asked for nothing, and the next poll asks.
+  ui.runtime.readPending = true
+  if not isAuto then
+    ui.loading = true
+    ui.progress = 0
+    if type(ui.runtime.requestRebuild) == "function" then
+      ui.runtime.requestRebuild()
+    end
+  end
 end
 
 local function queueEraseDataflash()
@@ -474,7 +465,7 @@ function M.onReload(ctx)
 end
 
 function M.onHelp(ctx)
-  local help = loadModule("app/pages/setup/controls/blackbox/status/help.lua")
+  local help = _G.rfsuite.loadForVisit("app/pages/setup/controls/blackbox/status/help.lua")
   if type(help) == "function" then
     return help(ctx)
   end
