@@ -1326,7 +1326,7 @@ return {
         why_main_power_lost = "Mit Stütz- oder Empfängerakku: fällt der Hauptakku aus, während der Flugcontroller über das BEC weiterläuft, hörst du es, mit der BEC-Spannung.",
         why_pack_not_full = "Warnt einmal beim Verbinden, wenn die mittlere Zellspannung unter voll liegt, damit ein ungeladener Akku vor dem Start auffällt.",
         why_lq_alert = "Sagt die Linkqualität in Prozent an, wenn sie auf deine Werte fällt.",
-        why_telemetry_lost = "Bei scharfem Modell: sagt dir, wenn der Flugcontroller nichts mehr sendet, obwohl die Funkverbindung noch steht.",
+        why_telemetry_lost = "Bei scharfem Modell: sagt dir, wenn die Funkverbindung abreißt oder der Flugcontroller nichts mehr sendet, und wenn der Flug weitergeht.",
         why_dropouts_alert = "Bei scharfem Modell: sagt dir, wenn Telemetrieframes des Flugcontrollers zu oft ausbleiben.",
         why_tpwr_alert = "Bei scharfem Modell und dynamischer ExpressLRS-Leistung: sagt dir, wenn der Sender mit einem hohen Anteil seines Maximums senden muss.",
         why_rssi_alert = "Bei scharfem Modell: sagt dir, wenn das Signal an der aktiven Antenne des Modells der Empfindlichkeitsgrenze der Paketrate nahekommt.",
@@ -2020,10 +2020,10 @@ return {
         gvar_min_error = "Fehler: GV-Minimum liegt über -1024. Der Sentinel-Wert kann nicht gespeichert werden.",
         help_message = "Immer nur ein Modus, weil eine Ansage-Stufe unter der Master-Lautstärke die Ansagen nur leiser machen kann.\nAus (Sender-Standard): die Lautstärken des Senders; die Suite schreibt nichts.\nAnsage-Stufe: jede Ansage in der hier gewählten Stufe; die Master-Lautstärke bleibt beim Poti.\nMaster-Lautstärke: die Suite setzt die gesamte Lautstärke des Senders über eine globale Variable; die Modell-Einrichtung steht in der Doku.",
         help_mode = "Modus: Aus überlässt die Lautstärke dem Sender; Ansage-Stufe legt fest, wie laut die Ansagen sind; Master-Lautstärke setzt die gesamte Lautstärke des Senders über eine globale Variable.",
-        help_connected_only = "Nur wenn verbunden: aus (so startet eine neue Einrichtung), wirkt der Modus ab Start, bei Master-Lautstärke bleibt das Poti übersteuert; an, nur bei Verbindung.",
+        help_connected_only = "Nur wenn verbunden: aus (so startet eine neue Einrichtung), wirkt der Modus ab Start, bei Master-Lautstärke bleibt das Poti übersteuert; an, nur bei Verbindung und für Telemetrie verloren.",
         help_level = "Stufe: 1 bis 5 für jede Ansage und die Zahl danach; 3 klingt so laut wie die WAV-Lautstärke 0 des Senders, 5 am lautesten.",
         help_master_gvar = "Globale Variable: die GV, in die die Suite die Master-Lautstärke schreibt, -1024 beim Freigeben. Zur Wahl stehen nur die GVs dieses Senders; Modus Aus schaltet die Master-Lautstärke ab.",
-        help_master_normal = "Normale Stufe (%): die Master-Lautstärke, die die Suite schreibt; mit Nur wenn verbunden nur bei bestehender Verbindung.",
+        help_master_normal = "Normale Stufe (%): die Master-Lautstärke, die die Suite schreibt; mit Nur wenn verbunden nur bei bestehender Verbindung und für Telemetrie verloren.",
         help_master_alert = "Alarm-Stufe (%): wird direkt vor der Ansage eines kritischen Alarms geschrieben und bis 8 s nach der letzten gehalten; welche Alarme, sagen die Schalter Lautstärke anheben unter Ereignisse.",
         chain = "Modell-Kette",
         chain_unreadable = "Dieser Sender beantwortet die Fragen der Prüfung nicht.",
@@ -2212,7 +2212,7 @@ return {
         help_lq_alert = "Sagt die Linkqualität in Prozent, wenn sie auf die Warn- oder kritische Stufe fällt. Die Erholung bleibt still, ebenso ein Empfänger ohne Linkqualität. Standard: aus.",
         help_lq_warn = "Die obere Stufe in Prozent. Wird ohne Vibration gesagt. Standard: 70 %.",
         help_lq_critical = "Die untere Stufe in Prozent. Vibriert zusätzlich, wenn Haptisch an ist. Standard: 50 %.",
-        help_telemetry_lost = "Ansage, wenn der Flugregler des scharfen Modells bei stehender Verbindung verstummt, und erneut, wenn er wieder sendet. Einen Verbindungsverlust meldet der Sender selbst. Standard: aus.",
+        help_telemetry_lost = "Ansage, wenn die Funkverbindung zum scharfen Modell abreißt oder sein Flugregler verstummt, und erneut, wenn der Flug weitergeht. Den Abriss kann auch der Sender selbst melden. Standard: an.",
         help_tpwr_alert = "Scharf: sagt die Sendeleistung in % des Maximums an der Warn- oder kritischen Stufe. Nur mit dynamischer Leistung im ExpressLRS-Modul, sonst still. Standard: aus.",
         help_tpwr_warn = "Die untere Stufe in Prozent des Maximums. Wird ohne Vibration gesagt. Standard: 60 %.",
         help_tpwr_critical = "Die obere Stufe in Prozent des Maximums. Vibriert zusätzlich, wenn Haptisch an ist. Standard: 85 %.",
@@ -2271,7 +2271,7 @@ return {
         help_message = "Ansagen des SmartFuel-Stands bei Verbindung: berechnet vom Flugregler, wenn SmartFuel dort an ist (ab MSP API 12.0.9), sonst vom Sender (Setup > Power > Einstellungen).\nSmartFuel: der fallende Stand an den Stufen unten und eine Warnung bei 0 %.\nAnsage %: die Stufen, an denen der Stand gesagt wird.\nFeiner ab: von diesem Stand abwärts jede Feine Stufe.\nFeine Stufe: diese feine Stufe, 1, 2 oder 5 %.\nWiederholung: wie oft die Warnung bei 0 % spricht, alle 10 s.\nHaptisch: vibriert bei der Warnung bei 0 %.\nLautstärke anheben: nur Master-Lautstärke; die Warnung bei 0 % mit der Alarm-Stufe."
       },
       settings_audio_events_link = {
-        help_message = "Linkqualität, RSSI, Downlink und beide SNR: gesagt auf jeder Stufe; die Signalalarme als Reserve über der Grenze bzw. SNR zwischen den Schwellen; nur Kritisch vibriert.\nLautstärke anheben: nur Master-Lautstärke; die oberste Stufe mit der Alarm-Stufe.\nTelemetrie verloren: scharf, der Flugregler schweigt.\nTelemetrie-Aussetzer: scharf, Frames fehlen zu oft; Aussetzer: Lücken, Zeitfenster (s): die Zeit.\nSendeleistung: scharf, in % des Maximums, nur dynamisch; Eigenes Maximum setzt es.\nHaltezeit (s): so lange muss eine Stufe anstehen. Wiederholung: wie oft, alle 10 s. Haptisch: bei Kritisch."
+        help_message = "Linkqualität, RSSI, Downlink und beide SNR: gesagt auf jeder Stufe; die Signalalarme als Reserve über der Grenze bzw. SNR zwischen den Schwellen; nur Kritisch vibriert.\nLautstärke anheben: nur Master-Lautstärke; die oberste Stufe mit der Alarm-Stufe.\nTelemetrie verloren: scharf, Funk weg oder Flugregler still.\nTelemetrie-Aussetzer: scharf, Frames fehlen zu oft; Aussetzer: Lücken, Zeitfenster (s): die Zeit.\nSendeleistung: scharf, in % des Maximums, nur dynamisch; Eigenes Maximum setzt es.\nHaltezeit (s): so lange muss eine Stufe anstehen. Wiederholung: wie oft, alle 10 s. Haptisch: bei Kritisch."
       },
       settings_audio_events_rescue = {
         help_message = "Sagt Beginn und Ende einer Rettung an, je einmal und ohne Vibration. Braucht den Sensor Rettungsstatus (92) oder Systemstatus (120), Setup > Telemetrie.\nRettung aktiv: wird angesagt, sobald eine Rettung beginnt.\nRettung beendet: wird angesagt, wenn die Rettung vorbei ist."
@@ -4490,7 +4490,7 @@ return {
   templates = {
     rotorflight = {
       about = "Startpunkt für einen Rotorflight-Helikopter: vorbereitete Funktionsschalter, Schalterwarnungen, die Referenzkanäle und das RFSuite-Dashboard. Die Schalter und der Schacht des CRSF-Moduls werden direkt nach dem Anlegen abgefragt; den Flugregler richtet man danach in RFSuite ein.",
-      info = "Erstellt ein Rotorflight-Heli-Modell: alle sechs Funktionsschalter arm-bereit (ungruppiert, aus, rot wenn an), Schalterwarnungen, Telemetrie-Alarme des Senders aus, Blackbox-, Backup- und In-Flight-Tuning-Kanäle, ein CRSF-Modul und das RFSuite-Dashboard. Ein kurzer Dialog fragt dann die Schalter und den Modulschacht ab und legt die Kanäle wie die Referenzmodelle an. Link-Warnungen: unter Einstellungen > Audio > Ereignisse > Link einschalten.",
+      info = "Erstellt ein Rotorflight-Heli-Modell: alle sechs Funktionsschalter arm-bereit (ungruppiert, aus, rot wenn an), Schalterwarnungen, Telemetrie-Alarme des Senders aus, Blackbox-, Backup- und In-Flight-Tuning-Kanäle, ein CRSF-Modul und das RFSuite-Dashboard. Ein kurzer Dialog fragt dann die Schalter und den Modulschacht ab und legt die Kanäle wie die Referenzmodelle an. RFSuite sagt einen Funkabriss im Flug ab Werk an; die übrigen Link-Warnungen unter Einstellungen > Audio > Ereignisse > Link einschalten.",
       title_form = "Schalter wählen",
       row_arm = "Arming-Schalter",
       row_hold = "Hold: Motor GESPERRT bei",

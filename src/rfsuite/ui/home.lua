@@ -218,6 +218,11 @@ local function sink()
   return LogSink
 end
 
+-- What lib/audio.lua writes its log lines through, one table for every pass.
+local AUDIO_OPTS = {
+  log = function(msg, level) if Log then pcall(Log.emit, "rfsuite.audio", msg, level, false) end end
+}
+
 -- Navigation, in the log rather than only on the screen. The tool's whole job is to move
 -- between menus and pages, and until now almost none of that left a trace: a report that "it
 -- hung after I opened X" could not be checked against what the tool thought it had opened.
@@ -5400,14 +5405,12 @@ function M.run(event, touchState)
         state.telemetryState.rfConnected = state.rfConnected
         audioContext.state = state.telemetryState
         audioContext.modelName = modelName
-        Audio.process(audioContext, { log = function(msg, level) if Log then pcall(Log.emit, "rfsuite.audio", msg, level, false) end end })
+        Audio.process(audioContext, AUDIO_OPTS)
       elseif wasTelemetryReady then
         -- The connection is gone, and it was there a moment ago -- the edge, not the state.
-        -- Nothing is announced here: the edge cannot tell which half went away. `rfReady` and
-        -- the link behind `connected` fall within a moment of each other on a lost RF link,
-        -- which is the radio's own announcement, and a flight controller that stops sending with
-        -- the link up keeps its last readings and never reaches this edge. `Audio.process` hears
-        -- that case from the telemetry frames, while the tool is still in the branch above.
+        -- Nothing is announced here: the edge cannot tell which half went away. lib/audio.lua times a
+        -- lost RF link itself, in the branch above and in the last one below, and hears a flight
+        -- controller that stops sending with the link up from the telemetry frames.
         if Audio and type(Audio.resetConnectionState) == "function" then
           Audio.resetConnectionState(state.audioState)
         else
@@ -5469,8 +5472,8 @@ function M.run(event, touchState)
         state.telemetryState.skippedFrames = nil
       else
         -- Still not ready, and not the edge either -- the stretch in between. Nothing here is
-        -- connection state, so there is nothing to announce and nothing to clear, but the
-        -- master volume is a radio-side effect and has to keep following the pilot's setting
+        -- connection state, so there is nothing to clear, but a lost link is timed and announced
+        -- from this call (lib/audio.lua), and the master volume is a radio-side effect and has to keep following the pilot's setting
         -- while the tool waits. `Audio.process` drives it while the connection is up and the
         -- reset above drives it on the edge. The dashboard widget runs `process` only while it is
         -- ready, and refreshes the volume the same way as here while it is not
@@ -5493,7 +5496,7 @@ function M.run(event, touchState)
           audioContext.preferences = state.preferences
           state.telemetryState.rfConnected = state.rfConnected
           audioContext.state = state.telemetryState
-          Audio.refreshConnectionVolume(audioContext)
+          Audio.refreshConnectionVolume(audioContext, AUDIO_OPTS)
         end
       end
 

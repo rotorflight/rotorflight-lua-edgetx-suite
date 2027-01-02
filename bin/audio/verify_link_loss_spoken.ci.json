@@ -1,0 +1,9 @@
+{
+  "id": "link-loss-spoken",
+  "name": "Telemetry Lost speaks a radio link lost in flight",
+  "commands": [
+    "lua5.3 bin/audio/verify_link_loss_spoken.lua"
+  ],
+  "step": "Check that a lost link is announced once while armed, with its return, and never behind a landing",
+  "rationale": "A radio link lost in flight was left to EdgeTX, whose announcement is a switch of the model that the Rotorflight template turns off, so such a model said nothing. The check drives the real dashboard and the real tool over losses in flight, short gaps, packs taken off behind the disarm, telemetry that ends behind each arming, another helicopter and a flight controller that falls silent first. On a build that leaves the lost link to the radio it is red."
+}

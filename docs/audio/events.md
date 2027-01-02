@@ -267,7 +267,7 @@ this page reloads the dashboard.
 | Raise Volume | `lq_raise` | On | Radio | *Master volume* mode only -- see *Raise Volume* below. The link quality alert's critical level is spoken at the *Alert Level*. |
 | Warning (%) | `lq_warn` | 70% | Radio | First warning threshold (1 to 100%). |
 | Critical (%) | `lq_critical` | 50% | Radio | Critical link alarm threshold (1 to 100%). |
-| Telemetry Lost | `telemetry_lost` | Off | Radio | Announces a flight controller that stops sending telemetry while the model is armed and the radio link is up, and announces it again when its telemetry is back. |
+| Telemetry Lost | `telemetry_lost` | On | Radio | Announces a radio link that is lost while the model is armed, and a flight controller that stops sending while the link is up, and announces the return -- see *What Telemetry Lost Covers* below. Where this page was saved before with it off, it stays off. |
 | Raise Volume | `telemetry_lost_raise` | On | Radio | *Master volume* mode only -- see *Raise Volume* below. The lost telemetry announcement is spoken at the *Alert Level*; its return does not raise it. |
 | Telemetry Dropouts | `dropouts_alert` | Off | Radio | Speaks "Telemetry Dropouts" while the model is armed and the flight controller's telemetry frames go missing too often -- see *Telemetry Dropouts* below. |
 | Raise Volume | `dropouts_raise` | Off | Radio | *Master volume* mode only -- see *Raise Volume* below. The dropouts alert, which has one level, is spoken at the *Alert Level*. Off by default: a stuttering telemetry stream is not a danger in itself. |
@@ -312,10 +312,25 @@ The transmitter module's power (the `TPWR` reading, in mW) is judged as a share 
 - **In the tool**, while *ELRS Link* is reading the module itself, the alert waits and reads afterwards: the two would otherwise take each other's answers.
 - **Levels** as the link quality alert: a level entered is spoken at once with the percentage, recovering is silent, a level is left only 5 points below its line, and only the critical level vibrates. The power moves in the module's steps (for example 100 and 250 mW against a 250 mW maximum, 40% and 100%), so a module that steps down and back up again starts a new announcement each time it climbs back for longer than the hold.
 
-#### What Telemetry Lost Covers, and What It Leaves to the Radio
-Only a flight controller that stops sending while the radio link is still up is announced: the link statistics keep arriving and the radio stays connected, but the flight controller's telemetry frames have stayed away for 6 seconds. The radio cannot tell this case apart on its own until it reports each sensor as lost, 20 seconds later. A lost RF link is what the radio itself announces, and hearing the same event twice is worse than hearing it once, so a lost link stays silent here -- also when the flight controller's frames stopped with it. A drop while the model is disarmed is a normal power-off and stays silent too. The silence counts only after a telemetry frame has arrived since the suite's first audio pass of the current connection, so a flight controller that has sent none since then -- for example one that was already silent when the link returned -- is not announced.
+#### What Telemetry Lost Covers
+The connection to a model that was **armed** when it was last heard, lost in either of two ways:
 
-The loss is announced **once**. A model that stays silent keeps the announcement's recovery window open, and it is the return that speaks again -- not the silence, however long it lasts.
+- **The radio link is gone.** Announced once the radio has reported no link for a second and nothing has come from the model for 3 seconds; a shorter gap says nothing. The radio's report follows the loss by one to three seconds, and with ExpressLRS 4.1 or later by up to five, because the module holds the report back for a moment where the link was good. So the words come about three to six seconds after the loss.
+- **The flight controller stops sending while the radio link is still up.** The link statistics keep arriving and the radio stays connected, but the flight controller's telemetry frames have stayed away for 6 seconds. The radio cannot tell this case apart on its own until it reports each sensor as lost, 20 seconds later. The silence counts only after a telemetry frame has arrived since the suite's first audio pass of the current connection, so a flight controller that has sent none since then -- for example one that was already silent when the link returned -- is not announced.
+
+A drop while the model is disarmed is a normal power-off and stays silent. What counts is the last armed state the suite has read: where the pack comes off before the disarm has arrived, the loss is announced.
+
+A lost link is **not** announced:
+
+- where the model was heard armed for less than 10 seconds. With the ExpressLRS telemetry ratio *Race* the telemetry ends on purpose at each arming, and this keeps it from being called a loss every time. Nothing is known of the link for the rest of such a flight, so a real loss in it is not announced either;
+- where neither the dashboard nor the tool was running when the link went;
+- by the service widget, which makes no announcements.
+
+The loss is announced **once**, also where the flight controller falls silent first and the link goes behind it. Its return is announced within two minutes: after a silent flight controller with its first frame, armed or not; after a lost link once the model says that it is still armed. A model that comes back disarmed behind a lost link is on the ground, or is another one, and nothing is said. A link that comes and goes again before the model has said that it is armed is one loss.
+
+**The radio has an announcement of its own for a lost link**, and where both are on you can hear both. It is a switch of each model in EdgeTX, *Disable telemetry alarms* on the model's telemetry page, and a model made with the [Rotorflight template](../reference/model-template.md) has those alarms off. The suite cannot read that switch, so it speaks either way. To hear one of the two only, tick that box, or switch *Telemetry Lost* off here -- a flight controller that falls silent is then not announced either.
+
+With *Connected only* on ([Volume](../pages/settings/audio/volume.md)) the suite's volume ends with the link, but not for these words: the loss and its return are spoken at the level set on that page, as with the link up. Where the link is still gone 8 seconds after them, the radio's own volume rules again. See [Raise Volume](#raise-volume).
 
 #### RSSI and Downlink Headroom
 A signal strength in dBm means little without the rate the link runs at: ExpressLRS specifies, for every air rate, the weakest signal its receiver still decodes -- the rate's *sensitivity floor* -- and a faster rate has a higher floor. So both alerts speak the **headroom** above that floor rather than the dBm figure: 0% is the floor, 100% is -40 dBm or stronger, in whole percent, the scale the Urban theme's link bars draw. On a 500 Hz LoRa rate on ExpressLRS 4.x (floor -105 dBm) the default warning level of 15% is about -95 dBm, the critical level of 8% about -100 dBm.
@@ -433,7 +448,7 @@ test *Telemetry Lost* is spoken on (also when that announcement is off):
   flight controller whose telemetry never records one, nothing is held and *Telemetry Lost* is
   not spoken.
 
-A radio link that is lost in flight is a different case: while it is gone there are no readings at all. Once it is back and the telemetry says the model is still armed, and the first readings are in, the dashboard goes on with the model's own settings within a few seconds ([Connection status](../reference/connection-status.md)). A value that is past its alert level then is spoken, and so is a pack that the flight controller's own SmartFuel gives as empty by then, also one that was announced as empty before the loss. Where the suite estimates the fuel itself, or only the flight controller's raw figure is there, the fuel announcements wait until 25 seconds after the link came back, as on a connect: such an estimate starts anew after the loss, under load, and a pack whose voltage sags could pass for an empty one. With the flight controller's own SmartFuel the same holds for 25 seconds from the arming when the model is armed again right after the landing of such a flight, before the flight controller has answered: until it has, the suite estimates in its place. A pack that runs empty in that time may not be announced in that flight. The suite's tool, when it is open in flight, stays quiet until the landing.
+A radio link that is lost in flight is a different case: while it is gone there are no readings at all. Once it is back and the telemetry says the model is still armed, and the first readings are in, the dashboard goes on with the model's own settings within a few seconds ([Connection status](../reference/connection-status.md)). A value that is past its alert level then is spoken, and so is a pack that the flight controller's own SmartFuel gives as empty by then, also one that was announced as empty before the loss. Where the suite estimates the fuel itself, or only the flight controller's raw figure is there, the fuel announcements wait until 25 seconds after the link came back, as on a connect: such an estimate starts anew after the loss, under load, and a pack whose voltage sags could pass for an empty one. With the flight controller's own SmartFuel the same holds for 25 seconds from the arming when the model is armed again right after the landing of such a flight, before the flight controller has answered: until it has, the suite estimates in its place. A pack that runs empty in that time may not be announced in that flight. The suite's tool, when it is open in flight, stays quiet until the landing, but for *Telemetry Lost* and the return of the link.
 
 ## Raise Volume
 
@@ -478,7 +493,7 @@ such announcement. Another one within those 8 seconds extends the time and write
   its own. While it is open, the volume is not refreshed: a raise standing when it opens lasts
   until it is closed, and ends on the dashboard's next pass once its 8 seconds are over.
 - **Vibration is not affected**: *Haptic* stays the page's, whether or not the volume is raised.
-- With *Connected only* on, the link going down writes `-1024` at once, raised or not.
+- With *Connected only* on, the link going down writes `-1024` at once, raised or not. The words of *Telemetry Lost* are the one exception: right before a loss in flight is spoken, the *Alert Level* is written once more (the *Normal Level* with its *Raise Volume* off), and before its return the *Normal Level*, unless the raise for the loss still stands. 8 seconds after the last of them `-1024` follows, unless the link is back; a link that goes again after the return ends it without waiting for the 8 seconds. In *Callout level* the same holds for the level. A pack taken off after the landing is not announced and writes nothing but that first `-1024`.
 
 ---
 

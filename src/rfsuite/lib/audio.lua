@@ -101,6 +101,21 @@ local CONNECTION_RECOVERY_WINDOW = 120
 -- lost.
 local TELEMETRY_QUIET_SECONDS = 6
 
+-- How long nothing may have come from the model, with no link on the radio, before the link counts as lost. Counted from the
+-- last telemetry frame and not from the radio's finding, which comes one to three seconds behind the loss, and with
+-- ExpressLRS 4.1 and later up to five: the module holds a good link's last quality for as much as three seconds more.
+local LINK_LOST_SECONDS = 3
+-- And how long the radio has to have been without the link by then: frames can lie three seconds apart with the link up.
+local LINK_GONE_SECONDS = 1
+-- Telemetry frames come every few hundred milliseconds in flight; older than this, they have stopped for the moment.
+local FRAMES_COME_SECONDS = 0.5
+-- A loss whose beginning lies longer behind the last pass that saw the link was not seen.
+local LINK_UNSEEN_SECONDS = 3
+-- How long the model has to have been heard armed, by its last telemetry frame. With the ExpressLRS telemetry ratio Race the
+-- receiver stops sending at each arming, and the module then reports the link as gone. It stops with the first sync packet it
+-- gets, and the slowest rates send one every 3.2 s: until then "armed" still arrives. So three of them have to be missed.
+local ARMED_HEARD_SECONDS = 10
+
 local function is_rf_connected(self)
   if self and self.state and self.state.rfConnected ~= nil then
     return self.state.rfConnected == true
@@ -149,7 +164,7 @@ local function refresh_volume_state(self, isCritical, now)
     prefs = _G.rfsuite.preferences.audio
   end
   local mode, connectedOnly = resolve_volume_mode(prefs)
-  local linkUp = is_rf_connected(self)
+  local linkUp = is_rf_connected(self) or now < PlaybackState.lossUntil
 
   -- Callout level: handed to playFile and playNumber, in its own mode only.
   local v = mode == VOLUME_MODE_LEVEL and tonumber(prefs.level) or 0
@@ -187,10 +202,9 @@ local function refresh_volume_state(self, isCritical, now)
   local pct = isCritical and (tonumber(prefs.master_alert) or 100) or (tonumber(prefs.master_normal) or 80)
 
   -- Connected only: the pot rules until the link is up and again once it is down, a raised level
-  -- included -- every critical announcement is made with the link up, and a lost link is the
-  -- radio's own announcement. Without it the level is set on the first refresh -- the dashboard
-  -- or the tool starting -- and the link changes nothing, so the pot stays overridden for as long
-  -- as the mode is on.
+  -- included -- but for the words of a lost connection (`lossUntil`). Without it the level is set on
+  -- the first refresh -- the dashboard or the tool starting -- and the link changes nothing, so the
+  -- pot stays overridden for as long as the mode is on.
   local raw = pct_to_vol_raw(pct)
   if connectedOnly and not linkUp then raw = VOL_GVAR_OFF end
   if raw ~= master_gvar_last then
@@ -899,13 +913,11 @@ local RAISE_OFF_BY_DEFAULT = { dropouts = true }
 local function tryPlayAlertFile(self, audioState, events, now, relativePath, opts, alertKey, critical)
   if critical and now >= (audioState.nextAllowedAt or 0) and resolveEventPath(relativePath) then
     PlaybackState.quietUntil = now + BOOST_SECONDS
-  end
-  if critical and now >= (audioState.nextAllowedAt or 0) then
     local key = RAISE_KEYS[alertKey]
-    if key and prefEnabled(events, key, not RAISE_OFF_BY_DEFAULT[alertKey]) and resolveEventPath(relativePath) then
+    if key and prefEnabled(events, key, not RAISE_OFF_BY_DEFAULT[alertKey]) then
       PlaybackState.boostUntil = now + BOOST_SECONDS
-      refresh_volume_state(self, true, now)
     end
+    refresh_volume_state(self, boost_active(now), now)
   end
   return tryPlayEventFile(audioState, now, relativePath, opts)
 end
@@ -2482,52 +2494,44 @@ local function txPowerAlert(self, audioState, events, now, opts)
   end
 end
 
---- The flight controller has stopped sending. Called from `Audio.process` once its telemetry
---- frames, after at least one arrived during this connection, have stayed away for
---- TELEMETRY_QUIET_SECONDS.
+--- The connection is lost in flight. Called from `Audio.process` once the flight controller's telemetry frames, after
+--- at least one arrived during this connection, have stayed away for TELEMETRY_QUIET_SECONDS, and from watchLink for a
+--- radio link that is gone (`rfLinkUp` false).
 ---
---- `rfLinkUp` is the radio's link at that moment, and it is what keeps this out of EdgeTX's way.
---- The radio announces a lost RF LINK itself, so that half is deliberately not ours; what is ours
---- is the case the radio cannot see, where the link is there and the flight controller has
---- stopped sending. A pilot with the radio's own announcement enabled therefore never hears the
---- same event twice.
+--- The radio can announce a lost link itself, and a pilot who has that on hears both. It is said here all the same: the
+--- radio's call is a switch of the model, off in the model template, and nothing here can read it, so leaving the call
+--- to the radio left such a model without any.
 ---
---- A caller's connection gate cannot decide it. The gate shuts when the link goes, through
---- getRSSI() reaching zero, and the link sensors read on that pass can still show a live link
---- for a moment longer -- which is how a plain link loss used to be announced here. And while the
---- link stays up the gate stays open on the flight controller's last readings, so it never sees
---- the case this is for.
+--- A drop while disarmed is a normal power-off and says nothing, so the last armed state heard is the gate: here for a
+--- silent flight controller, in watchLink for a lost link. That state and the flags set here outlive the reset a caller
+--- does when its gate shuts, because the recovery has to survive it.
 ---
---- A drop while disarmed is a normal power-off and says nothing, so the last armed state the
---- pass saw is the gate. That state and the two flags set here outlive the reset a caller does
---- when its gate shuts later on, because the recovery has to survive it.
+--- Returns false where the announcement has to be tried again: another one was handed over a moment ago.
 function Audio.announceConnectionLost(self, rfLinkUp, opts)
   if type(self) ~= "table" or type(self.audioState) ~= "table" then
     return
   end
 
   local audioState = self.audioState
-  -- Asked on every pass while the frames stay away, so everything below happens once per loss.
+  -- Once per loss, whichever half went first.
   if audioState.connectionLostPending then
     return
   end
 
   local events = (self.preferences and self.preferences.audio_events) or {}
-  if not prefEnabled(events, "telemetry_lost", false) then
+  if not prefEnabled(events, "telemetry_lost", true) then
     return
   end
-  if audioState.flightArmed ~= true then
+  if rfLinkUp == true and audioState.flightArmed ~= true then
     return
   end
-  if rfLinkUp ~= true then
-    emitLog(opts, "connection lost with the RF link, which the radio announces itself", "debug")
-    return
-  end
-
   local now = nowSeconds()
+  if now < (audioState.nextAllowedAt or 0) then return false end
+
   audioState.connectionLostPending = true
   audioState.connectionLostAt = now
-  emitLog(opts, "telemetry lost while armed, RF link still up", "info")
+  audioState.connectionLostLink = rfLinkUp ~= true
+  emitLog(opts, rfLinkUp == true and "telemetry lost while armed, RF link still up" or "RF link lost while armed", "info")
 
   if not resolveEventPath(CONNECTION_LOST_SOUND) then
     if not audioState.connectionSoundMissingLogged then
@@ -2537,10 +2541,77 @@ function Audio.announceConnectionLost(self, rfLinkUp, opts)
     return
   end
 
+  PlaybackState.lossUntil = now + BOOST_SECONDS
   -- Booked through the same path as every other alert so that the pilot's haptic setting for
   -- the link category reaches it. It says itself once per loss, so nothing reads the count.
   if tryPlayAlertFile(self, audioState, events, now, CONNECTION_LOST_SOUND, opts, "telemetry_lost", true) then
     alertSpoken(audioState, events, "telemetry_lost", now)
+  end
+end
+
+-- The loss that was announced is over, with the recovery spoken or without. One that the cooldown refuses stays owed.
+local function endLoss(self, now, recovered, opts)
+  local audioState = self.audioState
+  local since = now - (tonumber(audioState.connectionLostAt) or 0)
+  if not recovered then
+    emitLog(opts, "link back, but disarmed: no recovery", "debug")
+  elseif since <= CONNECTION_RECOVERY_WINDOW then
+    if now >= (audioState.nextAllowedAt or 0) and resolveEventPath(CONNECTION_OK_SOUND) then
+      PlaybackState.lossUntil = now + BOOST_SECONDS
+      refresh_volume_state(self, boost_active(now), now)
+    end
+    if not announcementDone(tryPlayEventFile(audioState, now, CONNECTION_OK_SOUND, opts)) then return end
+    emitLog(opts, "telemetry recovered after " .. string.format("%.1f", since) .. " s", "info")
+  else
+    emitLog(opts, "telemetry back after " .. string.format("%.1f", since) .. " s, too late to call it a recovery", "debug")
+  end
+  audioState.connectionLostPending = nil
+  audioState.connectionLostAt = nil
+  audioState.connectionLostLink = nil
+end
+
+-- Follows the radio link and the armed state heard over it, on every pass of both doors a caller has: `Audio.process`
+-- while its connection gate is open, `Audio.refreshConnectionVolume` while it is shut. The gate can stay shut for
+-- the rest of a flight behind a lost link, so neither the next loss nor the recovery can wait for it.
+--
+-- `heardArmedAt` is when the model was first heard armed behind a disarmed state, nil where it is disarmed: a link that comes
+-- back in flight leaves it. `linkGoneAt` is when the radio was first seen without the link, nil with it, and false where the
+-- beginning was not seen: a widget that stood still behind the tool does not know whether the flight went on.
+local function watchLink(self, audioState, now, opts)
+  if not rf_link_up() then
+    if audioState.linkGoneAt == nil then
+      audioState.linkGoneAt = now - (audioState.linkSeenAt or 0) <= LINK_UNSEEN_SECONDS and now
+      -- The flight controller fell silent first: its return is judged as that of a link from here on. With no loss told,
+      -- the volume held for the words of the last return ends with this link: it can be the pack taken off.
+      if audioState.connectionLostPending then
+        audioState.connectionLostLink = true
+      else
+        PlaybackState.lossUntil = 0
+      end
+    end
+    -- A disarm the caller has read in the very pass in which the link went. The tool's gate clears its state instead.
+    if self.state and self.state.armFlags and not isArmedFromState(self.state) then audioState.heardArmedAt = nil end
+    -- Heard last with the last telemetry frame, or where nothing has noted one, on the last pass that saw the link.
+    local heardAt = _G.rfsuite.session.telemetryFrameAt or audioState.linkSeenAt or now
+    local goneAt, armedAt = audioState.linkGoneAt, audioState.heardArmedAt
+    if goneAt and armedAt and now - goneAt >= LINK_GONE_SECONDS and now - heardAt >= LINK_LOST_SECONDS
+        and heardAt - armedAt >= ARMED_HEARD_SECONDS then
+      Audio.announceConnectionLost(self, false, opts)
+    end
+    return
+  end
+
+  audioState.linkSeenAt, audioState.linkGoneAt = now, nil
+  -- Only what this link has sent counts, and not the caller's state, which it reads while its gate is open alone.
+  local Msp = _G.rfsuite.require("tasks/msp/runtime.lua")
+  if not Msp then return end
+  local armed, known = Msp.armedReading()
+  if not known then return end
+  audioState.heardArmedAt = armed and (audioState.heardArmedAt or now) or nil
+
+  if audioState.connectionLostPending and audioState.connectionLostLink then
+    -- Still armed is still in the air. One that comes back disarmed is on the ground, or is another one.
+    endLoss(self, now, armed, opts)
   end
 end
 
@@ -2590,13 +2661,6 @@ function Audio.resetConnectionState(audioState)
   end
 
   local now = nowSeconds()
-  if audioState.connectionLostPending then
-    local lostAt = tonumber(audioState.connectionLostAt) or 0
-    if lostAt <= 0 or (now - lostAt) > CONNECTION_RECOVERY_WINDOW then
-      audioState.connectionLostPending = nil
-      audioState.connectionLostAt = nil
-    end
-  end
   -- The master volume as it stands: raised while a critical announcement's time runs (it is this
   -- module's, not the connection's, so it outlives the reset), the pilot's own level otherwise.
   refresh_volume_state(nil, boost_active(now), now)
@@ -2667,7 +2731,7 @@ function Audio.resetConnectionState(audioState)
   -- `connectionLostPending`, `connectionLostAt` and `flightArmed` are deliberately NOT cleared
   -- here. Every caller runs this function at the moment the connection goes down, and a flight
   -- controller that fell silent before the link went is still owed its recovery when the link
-  -- comes back; clearing them would throw that away.
+  -- comes back; clearing them would throw that away. endLoss ends them.
 
   if type(audioState.lastValues) == "table" then
     for k in pairs(audioState.lastValues) do
@@ -2714,7 +2778,7 @@ function Audio.resetConnectionState(audioState)
   end
 end
 
---- Drive the master volume, and nothing else.
+--- What a caller that waits for a connection runs: it drives the master volume, and times a lost link (watchLink).
 --
 -- The master volume is a radio-side effect rather than audio state: it has to keep following
 -- the pilot's setting and the alert level whether or not the connection is up. Both callers of
@@ -2729,12 +2793,13 @@ end
 -- Whether the level is raised is not asked for: it is the time a critical announcement raised it
 -- for, the same test `resetConnectionState` and `Audio.process` make, so a caller that waits ends
 -- a raised level when its time is up, as they do.
-function Audio.refreshConnectionVolume(self)
+function Audio.refreshConnectionVolume(self, opts)
   if type(self) ~= "table" or type(self.audioState) ~= "table" then
     return
   end
   local now = nowSeconds()
   refresh_volume_state(self, boost_active(now), now)
+  watchLink(self, self.audioState, now, opts)
 end
 
 function Audio.process(self, opts)
@@ -2806,9 +2871,17 @@ function Audio.process(self, opts)
     and (now - math.max(frameAt, audioState.telemetryWatchFrom)) >= TELEMETRY_QUIET_SECONDS
   if fcQuiet ~= (audioState.telemetryQuiet == true) then
     audioState.telemetryQuiet = fcQuiet
-    if fcQuiet then
-      Audio.announceConnectionLost(self, rf_link_up(), opts)
+    if fcQuiet and rf_link_up() and Audio.announceConnectionLost(self, true, opts) == false then
+      audioState.telemetryQuiet = false
     end
+  end
+  -- While frames come and no return is owed there is nothing to judge. Once they stop, watchLink asks the radio what it
+  -- received last: a pack taken off stops them half a second and more before the link reads as gone.
+  -- Where nothing notes the frames, a lost link is judged behind the gate, which it shuts.
+  if (frameAt == nil or now - frameAt < FRAMES_COME_SECONDS) and not audioState.connectionLostPending then
+    audioState.linkSeenAt, audioState.linkGoneAt = now, nil
+  else
+    watchLink(self, audioState, now, opts)
   end
   -- While the frames stay away, every reading the flight controller sends -- pack voltage, BEC,
   -- ESC and MCU temperature, ESC load, and the fuel estimate built from them -- holds its last
@@ -2818,24 +2891,13 @@ function Audio.process(self, opts)
   -- arrives: nothing is spoken and nothing they have counted is reset. The link alerts read the
   -- radio's own link statistics, which stay live, and are judged as before.
 
-  -- A frame that arrived after the loss was announced is the recovery, and nothing else is: a
-  -- gate that re-opens after the link went as well can do so on the flight controller's last
-  -- readings while it is still silent. The window bounds it, so a model brought back to the
-  -- bench long after it went quiet does not open with an announcement about a flight that is
-  -- over.
-  if audioState.connectionLostPending and frameAt ~= nil
+  -- A frame that arrived after the silence was announced is the recovery, and nothing else is: the
+  -- readings the radio keeps are the flight controller's last ones while it is still silent. The
+  -- window bounds it, so a model brought back to the bench long after it went quiet does not open
+  -- with an announcement about a flight that is over. Behind a lost link watchLink decides it.
+  if audioState.connectionLostPending and not audioState.connectionLostLink and frameAt ~= nil
       and frameAt > (tonumber(audioState.connectionLostAt) or 0) then
-    local since = now - (tonumber(audioState.connectionLostAt) or 0)
-    audioState.connectionLostPending = nil
-    audioState.connectionLostAt = nil
-    if since <= CONNECTION_RECOVERY_WINDOW then
-      emitLog(opts, "telemetry recovered after " .. string.format("%.1f", since) .. " s", "info")
-      if resolveEventPath(CONNECTION_OK_SOUND) then
-        tryPlayEventFile(audioState, now, CONNECTION_OK_SOUND, opts)
-      end
-    else
-      emitLog(opts, "telemetry back after " .. string.format("%.1f", since) .. " s, too late to call it a recovery", "debug")
-    end
+    endLoss(self, now, true, opts)
   end
 
   local events = (self.preferences and self.preferences.audio_events) or {}
@@ -3192,6 +3254,9 @@ function Audio.process(self, opts)
   do
     local batteryPrefs = readBatteryPrefs()
     local armed = isArmedFromState(self.state)
+    -- By the state and not on its edge: a landing behind the shut gate is heard by watchLink alone. Where watchLink has
+    -- heard a disarm the caller's state does not show, the time starts again, too young for a loss.
+    audioState.heardArmedAt = armed and (audioState.heardArmedAt or now) or nil
     if audioState.flightArmed ~= armed then
       audioState.flightArmed = armed
       -- A safeguard: re-evaluate the silence from the next pass, so that a quiet edge spent

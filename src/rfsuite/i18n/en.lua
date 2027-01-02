@@ -1326,7 +1326,7 @@ return {
         why_main_power_lost = "With a backup or receiver pack: if the main pack goes while the flight controller still runs on its BEC, you hear it, with the BEC voltage.",
         why_pack_not_full = "Warns once on connect when the average cell voltage is below full, so an uncharged pack is caught before take-off.",
         why_lq_alert = "Speaks the link quality in percent when it falls to your levels.",
-        why_telemetry_lost = "While armed: tells you when the flight controller stops sending while the radio link is still up.",
+        why_telemetry_lost = "While armed: tells you when the radio link is lost or the flight controller stops sending, and when the flight goes on.",
         why_dropouts_alert = "While armed: tells you when the flight controller's telemetry frames go missing too often.",
         why_tpwr_alert = "While armed, with ExpressLRS dynamic power: tells you when the transmitter must send at a high share of its maximum.",
         why_rssi_alert = "While armed: tells you when the signal at the model's active antenna nears the weakest the air rate can receive.",
@@ -2020,10 +2020,10 @@ return {
         gvar_min_error = "Error: GV minimum is above -1024. The sentinel value cannot be stored.",
         help_message = "One mode at a time, because a callout level under the master volume can only make the announcements quieter.\nOff (radio default): the radio's own volumes; the suite writes nothing.\nCallout level: every announcement at the level set here; the master volume stays with the pot.\nMaster volume: the suite sets the radio's whole volume through a global variable; the model setup is on the docs page.",
         help_mode = "Mode: Off leaves the volume to the radio; Callout level sets how loud the announcements play; Master volume sets the radio's whole volume through a global variable.",
-        help_connected_only = "Connected only: off (how a new setup starts), the mode acts from the start and in Master volume the pot stays overridden; on, only while the link is up.",
+        help_connected_only = "Connected only: off (how a new setup starts), the mode acts from the start and in Master volume the pot stays overridden; on, only while the link is up, and for Telemetry Lost.",
         help_level = "Level: 1 to 5 for every announcement and the number after it; 3 plays as loud as the radio's Wav volume 0, 5 is the loudest.",
         help_master_gvar = "Global Variable: the GV the suite writes the master volume to, -1024 when it lets go. Only the GVs this radio has are listed; Mode Off turns the master volume off.",
-        help_master_normal = "Normal Level (%): the master volume the suite writes; with Connected only on, only while the link is up.",
+        help_master_normal = "Normal Level (%): the master volume the suite writes; with Connected only on, only while the link is up, and for Telemetry Lost.",
         help_master_alert = "Alert Level (%): written right before a critical alarm speaks and kept until 8 s after the last one; which alarms, the Raise Volume switches under Events say.",
         chain = "Model chain",
         chain_unreadable = "This radio does not answer the questions the check needs.",
@@ -2212,7 +2212,7 @@ return {
         help_lq_alert = "Speaks the link quality in percent when it falls to the warning or critical level. Recovering is silent, and so is a receiver that reports no link quality. Off by default.",
         help_lq_warn = "The upper level in percent. Spoken without vibration. Default 70 %.",
         help_lq_critical = "The lower level in percent. Vibrates too if Haptic is on. Default 50 %.",
-        help_telemetry_lost = "Speaks when the armed model's flight controller stops sending while the radio link is up, and again when it is back. A lost link is the radio's own announcement. Off by default.",
+        help_telemetry_lost = "Speaks when the radio link to the armed model is lost or its flight controller stops sending, and again when the flight goes on. The radio can announce a lost link as well. On by default.",
         help_tpwr_alert = "Armed: speaks the transmitter's power in % of its maximum at the warning or critical level. Only with dynamic power on in the ExpressLRS module, else silent. Off by default.",
         help_tpwr_warn = "The lower level in percent of the maximum. Spoken without vibration. Default 60 %.",
         help_tpwr_critical = "The upper level in percent of the maximum. Vibrates too if Haptic is on. Default 85 %.",
@@ -2271,7 +2271,7 @@ return {
         help_message = "Callouts of the SmartFuel level while connected: computed by the flight controller with SmartFuel on (MSP API 12.0.9 or later), else by the radio (Setup > Power > Preferences).\nSmartFuel: the falling level at the steps below, and a warning at 0 %.\nCallout %: the steps at which the level is spoken.\nFiner below: from this level down, every Finer step instead.\nFiner step: that finer step, 1, 2 or 5 %.\nRepeat: how often the warning at 0 % speaks, 10 s apart.\nHaptic: vibrates with the warning at 0 %.\nRaise Volume: Master volume only; the warning at 0 % at the Alert Level."
       },
       settings_audio_events_link = {
-        help_message = "Link Quality, RSSI, Downlink and both SNR: spoken at each level; the signal ones as headroom over the air rate's floor or SNR between its thresholds; only Critical vibrates.\nRaise Volume: Master volume only; the top level at the Alert Level.\nTelemetry Lost: armed, the controller stops.\nTelemetry Dropouts: armed, frames missing too often; Dropouts: how many gaps, Window (s): the time.\nTX Power: armed, power in % of the maximum, dynamic only; Own Maximum sets it.\nHold (s): how long a level must hold first. Repeat: how often an alert speaks, 10 s apart. Haptic: vibrates at Critical."
+        help_message = "Link Quality, RSSI, Downlink and both SNR: spoken at each level; the signal ones as headroom over the air rate's floor or SNR between its thresholds; only Critical vibrates.\nRaise Volume: Master volume only; the top level at the Alert Level.\nTelemetry Lost: armed, the link or the controller is gone.\nTelemetry Dropouts: armed, frames missing too often; Dropouts: how many gaps, Window (s): the time.\nTX Power: armed, power in % of the maximum, dynamic only; Own Maximum sets it.\nHold (s): how long a level must hold first. Repeat: how often an alert speaks, 10 s apart. Haptic: vibrates at Critical."
       },
       settings_audio_events_rescue = {
         help_message = "Announces the start and the end of a rescue, once each and without vibration. Needs the Rescue State (92) or System Status (120) sensor, Setup > Telemetry.\nRescue Active: spoken as soon as a rescue starts.\nRescue Off: spoken when the rescue is over."
@@ -4496,7 +4496,7 @@ return {
   templates = {
     rotorflight = {
       about = "Starting point for a Rotorflight helicopter: prepared function switches, switch warnings, the reference channels and the RFSuite dashboard. Your switches and the CRSF module slot are asked right after creation; the flight controller is set up afterwards in RFSuite.",
-      info = "Creates a Rotorflight helicopter model: all six function switches arm-ready (ungrouped, off, red while on), switch warnings, the radio's telemetry alarms off, blackbox, backup and in-flight tuning channels, a CRSF module and the RFSuite dashboard. A short dialog then asks for your switches and the module slot and lays the channels out like the reference models. Link warnings: switch them on under Settings > Audio > Events > Link.",
+      info = "Creates a Rotorflight helicopter model: all six function switches arm-ready (ungrouped, off, red while on), switch warnings, the radio's telemetry alarms off, blackbox, backup and in-flight tuning channels, a CRSF module and the RFSuite dashboard. A short dialog then asks for your switches and the module slot and lays the channels out like the reference models. RFSuite announces a link lost in flight by default; switch the other link warnings on under Settings > Audio > Events > Link.",
       title_form = "Pick your switches",
       row_arm = "Arming switch",
       row_hold = "Hold: motor LOCKED at",

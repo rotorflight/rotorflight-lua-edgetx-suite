@@ -3357,9 +3357,8 @@ local function updateConnectionState(self)
       -- Open, and shut again: from here on there is something to steady and the hold is paid.
       if wasReady then self.everReady = true end
       widgetLog(self, "FBL not ready yet", "info")
-      -- Nothing is announced here. The gate shuts on `connected`, i.e. on the RF link, and a lost
-      -- link is the radio's own announcement; a flight controller that stops sending with the
-      -- link up never shuts it, and lib/audio.lua hears that case from the telemetry frames.
+      -- Nothing is announced here. lib/audio.lua times a lost link itself, on this gate's both sides; a
+      -- flight controller that stops sending with the link up never shuts it, and is heard there as well.
       --
       -- The skipped-frame count goes with the connection, as the tool's does when its telemetry
       -- stops being ready: after an armed flight the telemetry read stops while the link is down,
@@ -6417,11 +6416,11 @@ function Runtime.new(zone, options)
       -- Not ready, so nothing above drives the master volume, and the connection edges alone
       -- would leave it where the last of them put it. The tool may have written it since -- a
       -- raise it left behind when it was closed within the raise's time -- so it follows the
-      -- pilot's setting here as it does in the tool's own waiting pass (ui/home.lua). The volume
-      -- and nothing else: no announcement, no connection state.
+      -- pilot's setting here as it does in the tool's own waiting pass (ui/home.lua). The same call
+      -- times a lost link and announces it, as nothing else of lib/audio.lua runs while it is gone.
       self._volumeRefreshAt = now
       if self.audioState and DashboardAudio and type(DashboardAudio.refreshConnectionVolume) == "function" then
-        DashboardAudio.refreshConnectionVolume(self)
+        DashboardAudio.refreshConnectionVolume(self, self._audioOpts)
       end
     end
 
