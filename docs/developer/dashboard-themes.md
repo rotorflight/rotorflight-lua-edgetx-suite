@@ -1712,6 +1712,14 @@ the theme back. The battery picker's packs, NO BATTERY and its X do the same. On
 that says `exitFullscreen` — the widget's own X on the theme, or one of the theme's — a short
 press on RTN where the theme bound `ctx.keys.exit` to it, and a long press on RTN leave fullscreen.
 
+### EdgeTX's menu button in App mode
+
+In the screen layout *App mode* EdgeTX draws its own menu button over the top left corner of the widget: 45 x 45 pixels, on
+an 800x480 screen 62 x 62. It is there in the zone only, not in full screen. EdgeTX does not tell a script of it, but
+`lvgl.isAppMode()` says whether the layout is that one. A theme that draws itself and has something in this corner asks it
+in `build` where it gets no `ctx`, and starts beside the button, as the headers of Deck, Grid and Urban do
+(`lib/app_mode.lua`). A copy of one of the three made from now on does so as well.
+
 ## Views of a theme's own
 
 A free-form theme may list views in its `init.lua`. Each is a module in the theme's folder that

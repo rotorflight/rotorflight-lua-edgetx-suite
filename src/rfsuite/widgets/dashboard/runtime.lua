@@ -1633,7 +1633,9 @@ local function standbyJobStep(self)
     local firstStart = assert(loadScript(core .. "first_start.lua", _G.rfsuite.loadMode or "t"))()
     local t = (self.i18n and self.i18n.t) or function(_, fallback) return fallback end
     local title, lines = firstStart(t)
-    local x, y, w, h = DashboardStandby.noticeArea(self.zone.w, self.zone.h)
+    -- The tile comes in the zone alone, where App mode has EdgeTX's menu button in the corner.
+    local AppMode = requireModule("lib/app_mode.lua")
+    local x, y, w, h = DashboardStandby.noticeArea(self.zone.w, self.zone.h, AppMode and AppMode.buttonWidth())
     local nodes = {}
     local rows = Notice.append(nodes, x, y, w, h, title, lines,
       requireModule("lib/color_schemes.lua").colors(utils.colorScheme(self)))
@@ -1672,6 +1674,8 @@ local function standbyJobStep(self)
   self._standbyCache.elrsBuildWidths = job.elrsWidths
   -- A label reading the line, as on the splash: see splashJobStep.
   self._statusLineText = self._statusLineText or function() return self.statusLine or "Please wait..." end
+  local AppMode = not job.fullscreen and requireModule("lib/app_mode.lua")
+  self._standbyCache.corner = AppMode and AppMode.buttonWidth() or 0
   job.children = DashboardStandby.build(self.zone, self._statusLineText, text, job.intro and {} or items, values,
     self._standbyCache, info, utils.colorScheme(self))
   if job.introNodes then

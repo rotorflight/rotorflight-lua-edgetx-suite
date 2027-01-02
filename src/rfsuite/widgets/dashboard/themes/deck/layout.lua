@@ -49,6 +49,7 @@ end
 
 local Common = requireModule("widgets/dashboard/themes/deck/common.lua")
 local Log = requireModule("lib/log.lua")
+local AppMode = requireModule("lib/app_mode.lua")
 if not Common then return {} end
 
 local L = {}
@@ -192,10 +193,10 @@ local CARD_PAD = 4
 -- gives every button a theme-coloured border of its own; the outline lines lie over it.
 --
 -- Returns the width it took, so the model name can start after it. Without a ctx -- the widget zone,
--- a host that does not know the key -- nothing is drawn and nothing is taken: the glyph is a
--- full screen control only.
+-- a host that does not know the key -- nothing is drawn: the glyph is a full screen control only. In the zone of EdgeTX's
+-- App mode its own menu button stands in that place, and its width is what is taken.
 function L.menuControl(nodes, ctx, x, y, h)
-  if type(ctx) ~= "table" or type(ctx.action) ~= "function" then return 0 end
+  if type(ctx) ~= "table" or type(ctx.action) ~= "function" then return AppMode and AppMode.buttonWidth() or 0 end
   local action = ctx.action
   local boxH = math.max(8, h - 2)
   local boxW = boxH

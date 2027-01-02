@@ -38,10 +38,16 @@ Before the dialog asks anything, the model already has:
   preview switch first, is listed [there](../dashboard/inflight-tuning.md#what-it-needs).
 - **51 telemetry sensors**, so values show up without discovering sensors first. See
   [System Status and System Config in the model template](telemetry-sensors.md#system-status-and-system-config-in-the-model-template).
-- **The RFSuite dashboard** on the first screen.
+- **The RFSuite dashboard** on the first screen, in EdgeTX's layout *App mode*: it fills the whole
+  screen, without top bar, sliders and trims. EdgeTX keeps its menu button in the top left corner, and
+  the keys belong to EdgeTX. The standby screen and the header of Deck, Grid and Urban start beside that
+  button. The other themes do not move, so the button can cover the edge of what they draw there, a
+  picture, a gauge or a caption. A long press on the dashboard opens it in full screen; there the button
+  is gone, SYS opens the suite and TELE the quick menu. A long RTN leads back.
 
 A model created from an earlier version of the template keeps what it has: CH11 on pot P2 and CH12 on
-the trim buttons. *Set up radio* changes it over, and *Restore previous setup* puts it back.
+the trim buttons. *Set up radio* changes it over, and *Restore previous setup* puts it back. Its dashboard
+stays in the screen layout it has.
 
 No pot drives a channel of the new model. A knob for the master gain, as the
 [setup wizard](../pages/helicopter_setup.md) offers it, needs a mixer line on a channel of its own first.

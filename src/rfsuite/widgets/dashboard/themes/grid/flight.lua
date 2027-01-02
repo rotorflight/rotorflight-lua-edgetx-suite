@@ -26,7 +26,7 @@ local Layout = requireModule("widgets/dashboard/themes/grid/layout.lua") or {}
 local Theme = {}
 
 -- `ctx` arrives on the full screen build only, from a host that lets a theme bind its own
--- controls; layout.lua then draws them. The zone build gets none and draws exactly what it did.
+-- controls; layout.lua then draws them. The zone build gets none and draws none.
 function Theme.build(zone, state, ctx)
   if type(Layout.buildFlight) ~= "function" then return {} end
   return Layout.buildFlight(zone, state or {}, ctx)
