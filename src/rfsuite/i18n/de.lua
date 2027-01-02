@@ -4739,6 +4739,7 @@ return {
         info_api_unsupported = "Kompatibilitätsprüfung fehlgeschlagen",
         info_suite_loading = "Suite bereitet dieses Modell vor",
         info_competing_decoder = "rf2bg aus Spezialfunktionen entfernen",
+        info_theme_missing = "Theme %s fehlt: Default, bis es wieder da ist",
         info_receiver_telemetry_missing = "Empfängertelemetrie fehlt",
         info_battery_telemetry_missing = "Akkutelemetrie fehlt",
         info_starting = "Dashboard-Start steht noch aus",

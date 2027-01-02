@@ -747,10 +747,12 @@ function M.lookForDecoder(cache, height)
   cache.competingDecoder = look.module.look(look, now)
 end
 
---- Whether the information strip names the decoder that was found. The lowest zones have one line for
---- text, and it keeps saying what the dashboard waits for.
-function M.showsDecoder(cache, height)
-  return cache ~= nil and cache.competingDecoder ~= nil and height >= ONE_LINE_HEIGHT
+--- What the information strip says in place of the general reason, or nil: the decoder that was found, then
+--- `themeMissing`, the widget's word on a theme that is not on the card. The lowest zones have one line for text,
+--- and it keeps saying what the dashboard waits for.
+function M.stripNotice(cache, height, themeMissing)
+  if height < ONE_LINE_HEIGHT then return nil end
+  return cache ~= nil and cache.competingDecoder ~= nil and "competing_decoder" or themeMissing
 end
 
 function M.build(zone, statusLine, i18n, items, values, cache, info, scheme)

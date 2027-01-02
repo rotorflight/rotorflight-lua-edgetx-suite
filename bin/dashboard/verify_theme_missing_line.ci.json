@@ -1,0 +1,9 @@
+{
+  "id": "theme-missing-line",
+  "name": "Dashboard line about a theme that is not on the card",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_theme_missing_line.lua"
+  ],
+  "step": "Check when the waiting screen names a theme that is missing, that the line fits, and that a theme that is there is never called missing",
+  "rationale": "The dashboard draws Default for a theme that is not on the card and for one that does not load. Only the first is missing: the line would send a pilot looking for a theme that is there. This runs the real runtime with the theme missing, broken, installed under a shipped name, and with a card that does not answer yet."
+}

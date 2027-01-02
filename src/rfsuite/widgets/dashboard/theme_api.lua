@@ -62,6 +62,15 @@ function M.files(path)
   return known[path] or path
 end
 
+--- Whether the theme `path` is nowhere on the card, neither installed nor shipped. The card is asked each time, for Default's file
+--- first: one that does not answer misses nothing. For a theme that did not load, not for each pass. One of a single file,
+--- widget.lua, is a theme as well.
+function M.missing(path)
+  local name = string.match(path or "", "^%a+/(.+)$")
+  return name ~= nil and there(SYSTEM_THEMES .. "default/init.lua") and not there(SYSTEM_THEMES .. name .. "/init.lua")
+    and not there(USER_THEMES .. name .. "/init.lua") and not there(USER_THEMES .. name .. "/widget.lua")
+end
+
 --- The path the settings of the theme `path` are kept under: "system/urban" for "user/urban" where the installed one stands in
 --- the shipped one's place, has given it back or is gone. So what the pilot has chosen and set for the theme goes with it, and stands
 --- where it was when the installed one is taken away.

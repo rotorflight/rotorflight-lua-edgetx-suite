@@ -4745,6 +4745,7 @@ return {
         info_api_unsupported = "Compatibility check failed",
         info_suite_loading = "Suite is preparing this model",
         info_competing_decoder = "Remove rf2bg from Special Functions",
+        info_theme_missing = "Theme %s is missing: Default until it is back",
         info_receiver_telemetry_missing = "Receiver telemetry is missing",
         info_battery_telemetry_missing = "Battery telemetry is missing",
         info_starting = "Dashboard startup is pending",
