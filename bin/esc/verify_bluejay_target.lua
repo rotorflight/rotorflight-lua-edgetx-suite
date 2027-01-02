@@ -263,5 +263,31 @@ scenario("a read reply from before the page closed is ignored by the next visit"
   assertNotRead(activePage, "new visit after a late reply")
 end)
 
+-- A module that the page needs up to there is broken or missing: it ends before anything goes to the four-way link, in the
+-- next pass as well.
+for _, file in ipairs({ "ui/controls.lua", "tasks/msp/api/motor_config.lua", "tasks/msp/api/4wif_esc_fwd_prog.lua" }) do
+  for _, how in ipairs({ "broken", "missing" }) do
+    scenario(file .. " " .. how, function()
+      -- Without a number of ESCs in the session the page asks for it first.
+      local h = newWorld("bluejay", { session = {} })
+      local load, refused = _G.loadScript, 0
+      _G.loadScript = function(path)
+        if not string.find(path, file, 1, true) then return load(path) end
+        refused = refused + 1
+        if how == "broken" then return function() error("broken", 0) end end
+        return nil, "missing"
+      end
+      local say = print
+      print = function() end
+      local first, second = pcall(h.page.wakeup, h.ctx), pcall(h.page.wakeup, h.ctx)
+      print = say
+      _G.loadScript = load
+      equal(refused > 0, true, "the file is asked for")
+      equal(first or second, false, "the page ends")
+      for _, entry in ipairs(h.queue.entries) do equal(entry.isWrite, false, "no ESC is selected") end
+    end)
+  end
+end
+
 print("Bluejay target: " .. checks .. " checks, " .. failures .. " failures")
 os.exit(failures == 0 and 0 or 1)

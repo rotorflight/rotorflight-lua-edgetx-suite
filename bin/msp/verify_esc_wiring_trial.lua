@@ -82,6 +82,7 @@ local function newPage(apiVersion)
   local state = { lastConnected = true, lastArmed = false, values = {}, link = { up = true, cleaned = true },
     queue = { add = function(_, message) queued[#queued + 1] = message end } }
   modules["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return state end })
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source("src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua")))())
   local ctx = { requestRebuild = function() end }
   page.wakeup(ctx)
@@ -483,6 +484,7 @@ do
   local state = { lastConnected = true, lastArmed = false, values = {}, link = { up = true, cleaned = true },
     queue = { add = function(_, message) queued[#queued + 1] = message end } }
   modules["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return state end })
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source("src/rfsuite/app/pages/setup/esc_motors/telemetry/page.lua")))())
   page.wakeup({ requestRebuild = function() end })
   assert(#queued == 1 and queued[1].command == ConfigApi.command, "configuration read not queued")

@@ -1,4 +1,4 @@
-local Esc = loadScript(_G.rfsuite.paths.core .. "/app/pages/setup/esc_motors/esc_tools/esc_page.lua", "t")()
+local Esc = assert(_G.rfsuite.loadForVisit("app/pages/setup/esc_motors/esc_tools/esc_page.lua"))
 local pageText = Esc.pageT("setup_esc_motors")
 
 -- The firmware enables a current limit only for bytes 1..100 (Src/main.c:730-731), and the API

@@ -85,6 +85,7 @@ function loadScript(path)
   return loadfile(sourceRoot .. relative)
 end
 _G.rfsuite = { session = {}, palette = {}, paths = { core = "/SCRIPTS/RFSUITE/core" } }
+assert(loadfile(sourceRoot .. "lib/require.lua"))() -- the real module loader, over the stand-in above
 stubs["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return mspState end })
 Pipeline = assert(loadfile(sourceRoot .. "tasks/msp/save_pipeline.lua"))()
 local GovernorApi = assert(loadfile(sourceRoot .. "tasks/msp/api/governor_config.lua"))()
@@ -130,6 +131,7 @@ local function newPage(name)
   mspState.link = { id = "board-a", up = true, cleaned = true }
   mspState.pageVisit = { link = mspState.link }
   _G.rfsuite.session = { signature = "board-a", mcu_id = "board-a" }
+  _G.rfsuite.clearAllModules() -- what the loader shares ends with the scenario
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(sourceRoot .. "app/pages/setup/governor/" .. name .. "/page.lua"))())
   local ctx = {
     children = {}, x = 0, y = 0, w = 480, h = 320,
@@ -612,6 +614,7 @@ for _, module in ipairs({ "lib/settings_core/record_reader.lua" }) do
     local page, ctx = openPage(name)
     page.onClose()
     refusedModule = module
+    _G.rfsuite.clearModule(module) -- shared: the visit before has loaded it
     local ok = pcall(function() page.wakeup(ctx); page.build(ctx) end)
     refusedModule = nil
     eq(ok, true, "refused loader does not break wakeup/build on re-entry")
@@ -739,10 +742,10 @@ for _, spec in ipairs({ PAGES[2], PAGES[3], { name = "curves" } }) do
 end
 
 -- 13. A hosted page uses the existing pipeline instance; the standalone
--- fixture above covers the loadScript fallback without rfsuite.require.
+-- fixture above asks the suite's own loader, whose loadScript hands out the same instance.
 for _, name in ipairs({ "time", "filters", "curves" }) do
   scenario(name .. " shared pipeline loader", function(eq)
-    local loads = 0
+    local loads, suiteRequire = 0, _G.rfsuite.require
     _G.rfsuite.require = function(path)
       if path == "tasks/msp/save_pipeline.lua" then loads = loads + 1; return Pipeline end
       if stubs[path] then return stubs[path] end
@@ -758,7 +761,7 @@ for _, name in ipairs({ "time", "filters", "curves" }) do
       eq(Pipeline.getProgress().status, "done", "host sees the unchanged save complete")
       eq(queued(CMD.reboot), false, "unchanged save does not reboot")
     end)
-    _G.rfsuite.require = nil
+    _G.rfsuite.require = suiteRequire
     if not ok then error(err, 0) end
   end)
 end

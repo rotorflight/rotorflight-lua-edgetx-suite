@@ -1,21 +1,11 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Controls = nil
 local Reader = nil
 local Common = nil
 local MspRuntime = nil
-local ConfirmDialog = nil
 local ApiVersion = nil
 local EscSensorTrialApi = nil
 local Armed = nil
@@ -52,23 +42,15 @@ local function getSession()
 end
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = loadModule("tasks/msp/runtime.lua") end
-  if not ConfirmDialog then ConfirmDialog = loadModule("ui/confirm_dialog.lua") end
-  if not ApiVersion then ApiVersion = loadModule("lib/api_version.lua") end
-  if not EscSensorTrialApi then EscSensorTrialApi = loadModule("tasks/msp/api/esc_sensor_trial.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Reader then Reader = _G.rfsuite.require("lib/settings_core/record_reader.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  if not ApiVersion then ApiVersion = _G.rfsuite.require("lib/api_version.lua") end
+  if not EscSensorTrialApi then EscSensorTrialApi = _G.rfsuite.loadForVisit("tasks/msp/api/esc_sensor_trial.lua") end
   -- The shared copy: lib/armed.lua counts arm/disarm changes per Lua state, and only the copy
-  -- the tool asks on every pass sees them. A private copy would not, so where the tool's
-  -- loader exists there is no fallback; a failed load is remembered as false (no retry per pass).
-  if Armed == nil then
-    if _G.rfsuite and _G.rfsuite.require then
-      Armed = _G.rfsuite.require("lib/armed.lua") or false
-    else
-      Armed = loadModule("lib/armed.lua") or false
-    end
-  end
+  -- the tool asks on every pass sees them. A failed load is remembered as false (no retry per pass).
+  if Armed == nil then Armed = _G.rfsuite.require("lib/armed.lua") or false end
   if not t then t = Common and Common.pageT("setup_esc_motors") or nil end
   if type(ui.runtime) ~= "table" then ui.runtime = newRuntime() end
 end
@@ -587,7 +569,7 @@ function M.onReload()
 end
 
 function M.onHelp(ctx)
-  local help = loadModule("app/pages/setup/esc_motors/telemetry/help.lua")
+  local help = _G.rfsuite.loadForVisit("app/pages/setup/esc_motors/telemetry/help.lua")
   if type(help) == "function" then
     return help(ctx)
   end
@@ -611,7 +593,6 @@ function M.onClose()
   Reader = nil
   Common = nil
   MspRuntime = nil
-  ConfirmDialog = nil
   ApiVersion = nil
   EscSensorTrialApi = nil
   Armed = nil

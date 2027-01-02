@@ -99,6 +99,8 @@ local function useModules(modules)
     assert(modules[relative], "unexpected module: " .. tostring(path))
     return function() return modules[relative] end
   end
+  -- The module loader itself is the real one; what it asks the card for goes through the stand-in above.
+  assert(loadfile("src/rfsuite/lib/require.lua"))()
 end
 
 -- The module on its own.
