@@ -14,6 +14,7 @@ written to its EEPROM straight away.
 
 *Tools* → *Copy Profiles*
 
+In the menu from user level *Intermediate*.
 Greyed out until the flight controller answers. Read-only while the model is armed.
 
 ## Settings

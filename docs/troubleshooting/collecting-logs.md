@@ -6,7 +6,7 @@ sidebar_label: Collecting logs
 # Collecting logs for a report
 
 The suite keeps its log in memory and shows it under *System* → *Tools* → *Diagnostics* →
-*Session Logs*. That ring belongs to the script that holds it, so it is gone the moment that
+*Session Logs*, from [user level](../pages/settings/general.md#user-levels) *Intermediate*. That ring belongs to the script that holds it, so it is gone the moment that
 script stops — which is exactly the case a report is usually about. Writing the log to the card
 is what survives it.
 

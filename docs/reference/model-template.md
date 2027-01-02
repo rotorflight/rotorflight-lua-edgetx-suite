@@ -22,7 +22,7 @@ Before the dialog asks anything, the model already has:
 - **Switch warnings** for SA to SF, all expected up at power-on. The throttle warning is off.
 - **The radio's telemetry alarms are off.** That silences two EdgeTX warnings: *sensor lost* and
   the low and critical RSSI alarms. RFSuite's own link announcements are off too until you switch
-  them on, under *System* → *Settings* → *Audio* → *Events* → *Link*. Until you do, the model
+  them on, under *System* → *Settings* → *Audio* → *Events* → *Link* (from user level *Intermediate*). Until you do, the model
   warns you about nothing on the link. To get the radio's alarms back, untick *Disable telemetry
   alarms* on the model's telemetry page.
 - **CH9 Blackbox and CH10 Backup**, held at the bottom of their travel (source `MIN`) until the

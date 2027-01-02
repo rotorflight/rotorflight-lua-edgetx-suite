@@ -5,8 +5,8 @@
 --
 --   what it is   `level` (a menu of entries), `page`, or `tiles` (a menu that opens in the tool with
 --                its tiles: its entries depend on what only the tool reads, or are made at runtime)
---   whether it is there at all, here: a feature switched off, or firmware too old while connected,
---                is simply absent
+--   whether it is there at all, here: a feature switched off, an entry above the pilot's user level, or
+--                firmware too old while connected, is simply absent
 --   whether it works now: no flight controller and armed are passing states, so such a row stays and
 --                says why
 --
@@ -26,6 +26,7 @@ local requireModule = (_G.rfsuite and _G.rfsuite.require) or function(path)
 end
 
 local Log = requireModule("lib/log.lua")
+local Preferences = requireModule("lib/preferences.lua")
 
 local TAG = "rfsuite.widget.roll"
 
@@ -92,7 +93,14 @@ function M.versionPassed(row)
   return reaches(row.minApiVersion) == true
 end
 
--- Whether an entry is on the menu at all, as far as the widget can tell now.
+-- The pilot's level by its number, as the tool's menu reads it (ui/home.lua).
+local function userLevel(widget)
+  if type(Preferences) ~= "table" or type(Preferences.userLevel) ~= "function" then return 3 end
+  return Preferences.userLevel(widget.preferences)
+end
+
+-- Whether an entry is there at all, as far as the widget can tell now. The pilot's level is not asked here: it
+-- hides rows of the suite's menu (rowsOf), and not a page the pilot has put in the quick menu (M.target).
 local function exists(widget, entry)
   local visibleWhen = entry.visibleWhen
   if visibleWhen ~= nil and not preference(widget, visibleWhen) then return false end
@@ -163,10 +171,12 @@ end
 
 local function rowsOf(widget, pages, inherited)
   local rows = {}
+  local level = userLevel(widget)
   for i = 1, #pages do
     local entry = pages[i]
-    if exists(widget, entry) then rows[#rows + 1] = rowOf(widget, entry, inherited) end
+    if (entry.minLevel or 1) <= level and exists(widget, entry) then rows[#rows + 1] = rowOf(widget, entry, inherited) end
   end
+  trace("level " .. level .. ": " .. #rows .. " of " .. #pages .. " entries")
   return rows
 end
 
@@ -225,7 +235,8 @@ function M.isTarget(session, id)
 end
 
 --- The row of the page `id`, or nil where it is not one of them or not there on this radio and board: a
---- feature switched off, or firmware too old while connected. `group` is the menu it stands in, where its
+--- feature switched off, or firmware too old while connected. It is there on every user level: the pilot
+--- asked for it by name. `group` is the menu it stands in, where its
 --- name alone could mean another page too. Whether it can be opened now is M.why.
 function M.target(widget, session, id)
   local targets = targetsOf(session)

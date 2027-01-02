@@ -14,6 +14,7 @@ relative to the horizon for self-leveling and rescue.
 
 *Configuration* → *Setup* → *Accelerometer*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed. Calibration also checks the flight controller's
 arming status and accelerometer presence before sending the start command.
 

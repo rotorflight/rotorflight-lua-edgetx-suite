@@ -26,7 +26,7 @@ Read-only while the model is armed.
 ## Notes
 
 - **CRSF reads an external CRSF sensor wired to a serial port.** Set that port to *CRSF Sensors*
-  on the [Ports](../ports.md) page first. The flight controller opens the port only when it
+  on the [Ports](../ports.md) page (in the menu from user level *Intermediate*) first. The flight controller opens the port only when it
   starts; a Ports save restarts it, a save on this page does not.
 - Without readings from the sensor -- no port set to *CRSF Sensors*, nothing connected, or no
   frame for longer than the sensor timeout -- the flight controller reads 0 V and 0 A from it.

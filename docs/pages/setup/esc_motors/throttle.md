@@ -13,6 +13,7 @@ signal uses. Saving reboots the flight controller.
 
 *Configuration* → *Setup* → *ESC & Motors* → *Throttle*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings

@@ -14,6 +14,7 @@ telemetry output, the governor and the runup timing, and the protection limits.
 
 *Configuration* → *Setup* → *ESC & Motors* → *ESC Tools* → *Scorpion*
 
+In the menu from user level *Advanced*.
 Lit only while the flight controller reports this ESC telemetry protocol. Read-only while
 the model is armed.
 

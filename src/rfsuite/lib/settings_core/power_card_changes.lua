@@ -51,7 +51,8 @@ function M.saveCardChanges(session, edit, values)
 		-- The first identity cannot retroactively own the previous read. A new complete
 		-- page read and deliberate Save on this same link can use the accepted card keys. So can a page that was
 		-- opened on this flight controller and changed behind a short loss, before it had given its id again.
-		if link ~= edit.link and MspRuntime.pageLink().id ~= id then return false, "unread" end
+		-- Asked of the edit's own link, not of the page that is up: that one may be closed by now.
+		if link ~= edit.link and edit.link.id ~= id then return false, "unread" end
 		local keys = {}
 		for key in pairs(values) do keys[#keys + 1] = key end
 		edit = M.captureCardEdit(session, keys)

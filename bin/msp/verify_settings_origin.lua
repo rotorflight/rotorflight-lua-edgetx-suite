@@ -11,7 +11,8 @@
 --   never confirmed  a read that brought no answer: with the end of the link the kept settings go, so that
 --             another flight controller armed before its own reads does not warn by them;
 --   short gap telemetry away for less than two seconds, so that the connect tasks do not run again: the settings
---             stay as they are, nothing is asked, and #1446's sequence behind it finds them;
+--             stay as they are, none of them is asked for, and #1446's sequence behind it finds them. Another flight controller
+--             that gives its id begins the connection anew, one that does not is taken for the same;
 --   late id   its own settings stay when its id comes after them;
 --   lost      no answer for the same one: the old settings stay, and the battery's are asked for again;
 --   refused   answered, but not with the settings: the old ones go;
@@ -312,17 +313,27 @@ end
 
 -- The connect tasks do not run again behind a short gap, so nothing may be dropped or taken for missing there.
 for _, gap in ipairs({ 3, 10, 18 }) do
-  for _, board in ipairs({ "A", "B" }) do
+  for _, who in ipairs({ "A", "B", "B without its id" }) do
+    local board = string.sub(who, 1, 1)
     connect()
+    local old = snapshot()
     local battery, fuel, governor = session().battery_config, session().smartfuel_config, session().governor_config
     lose(gap)
     back(board)
+    if who == "B without its id" then w.mute[ID] = true end
     local from = w.cycle
     run(300)
     local asked = 0
-    for _, r in ipairs(w.requests) do if r.cmd == BATTERY and r.at > from then asked = asked + 1 end end
-    check(session().battery_config == battery and session().smartfuel_config == fuel and session().governor_config == governor
-      and asked == 0, "short gap: " .. gap / 10 .. " s, " .. board .. " behind it, the settings stay", missing() .. " asked " .. asked)
+    for _, r in ipairs(w.requests) do
+      if r.at > from and (r.cmd == BATTERY or r.cmd == FUEL or r.cmd == GOVERNOR) then asked = asked + 1 end
+    end
+    if who == "B" then
+      check(missing() == "" and standing(old) == "" and asked == 3, "short gap: " .. gap / 10 .. " s, B behind it, its own are read",
+        "missing " .. missing() .. ", A's " .. standing(old) .. ", asked " .. asked)
+    else
+      check(session().battery_config == battery and session().smartfuel_config == fuel and session().governor_config == governor
+        and asked == 0, "short gap: " .. gap / 10 .. " s, " .. who .. " behind it, the settings stay", missing() .. " asked " .. asked)
+    end
     if board == "A" then
       w.armed = true
       run(40)

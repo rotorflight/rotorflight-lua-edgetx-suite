@@ -13,6 +13,7 @@ open before reporting a problem, and the page whose values go into the report.
 
 *System* → *Tools* → *Diagnostics* → *Info*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings

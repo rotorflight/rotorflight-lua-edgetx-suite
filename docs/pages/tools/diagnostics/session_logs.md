@@ -13,6 +13,7 @@ problem that has just happened can be read on the radio without taking the card 
 
 *Tools* → *Diagnostics* → *Session Logs*
 
+In the menu from user level *Intermediate*.
 Always available. The page keeps following the log while the model is disarmed; while it is
 armed it shows what it had when the model was armed and RELOAD is refused, as it is everywhere
 else in the tool.

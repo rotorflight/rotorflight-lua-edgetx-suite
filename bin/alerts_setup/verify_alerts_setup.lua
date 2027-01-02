@@ -344,16 +344,20 @@ local function runAt(W, H, lang)
   press(header())
   check(problems(), "", "the overview fits")
   -- The assistant has no `?`, its tile menu included; the menu above it keeps its own.
-  local function helpButtons(menuId)
+  -- `inHeader`: a page's own rows may carry one too, and only the header's is asked for.
+  local function helpButtons(menuId, inHeader)
     current = menuId
     Stubs.lvgl.trees = {}; M.buildUI()
     local n = 0
-    for _, b in ipairs(all("button")) do if b.text == "?" and b.y < 20 then n = n + 1 end end
+    -- The header's buttons stand beside the page, everything else is inside it.
+    for _, b in ipairs(inHeader and Stubs.lvgl.trees[#Stubs.lvgl.trees] or all("button")) do
+      if b.type == "button" and b.text == "?" and b.y < 20 then n = n + 1 end
+    end
     return n
   end
   check(helpButtons("alerts_setup_menu"), 0, "the assistant's tile menu draws no ?")
   check(helpButtons("wizards_menu"), 1, "the Wizards menu keeps its ?")
-  check(helpButtons("settings_general_page"), 1, "a page with header actions of its own keeps its ?")
+  check(helpButtons("settings_general_page", true), 1, "a page with header actions of its own keeps its ?")
   check(pairsSeen, 2, "Finer below with Finer step, Own Maximum with Maximum (mW) were looked at (instrument)")
 
   -- A menu path in one of the assistant's texts names the tiles as the menus do in that language.
@@ -680,7 +684,7 @@ local function runAt(W, H, lang)
   local seen = tally(ESC)
   check(seen.switches, 3, "ESC asks for its three alarms")
   check(seen.numberEdit == 0 and seen.choice == 1 and seen.toggle == 1, true, "ESC Temperature alone brings Repeat and Haptic but no levels: they are the model's")
-  check(seen.texts["Speaks the ESC temperature at its warning and critical levels. They are set under Settings > Audio > Events > ESC: radio-wide, or for a connected model its own."],
+  check(seen.texts["Speaks the ESC temperature at its warning and critical levels. Set under Settings > Audio > Events > ESC (from user level Intermediate), radio-wide or for the connected model."],
     true, "its line says where the levels are set")
   events.esc_temperature, events.mcu_temperature = false, true
   seen = tally(ESC)

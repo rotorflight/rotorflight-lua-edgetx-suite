@@ -12,6 +12,7 @@ Sets how the flight controller's I-term behaves: how fast the accumulated error 
 
 *Configuration* → *Flight Tuning* → *Advanced* → *PID Controller*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

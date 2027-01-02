@@ -13,6 +13,7 @@ Tail Torque Assist input, the precompensation and the governor's D-term.
 
 *Configuration* → *Setup* → *Governor* → *Filters*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings
