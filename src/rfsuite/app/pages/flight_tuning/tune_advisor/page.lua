@@ -1058,17 +1058,19 @@ end
 
 local function profileKey(pid, rate) return pid * 16 + rate end
 
-local function settleProfiles(pid, rate, how)
+-- `asked`: the radio's profiles when the flight controller was asked, for an answer of its own
+local function settleProfiles(pid, rate, how, asked)
   local nowPid, nowRate = currentProfiles()
   if pid == nil or rate == nil then pid, rate = nowPid, nowRate end
   ui.activePid, ui.activeRate, ui.profilesReading = pid, rate, false
   -- What wakeup() compares with once the flights are read: a switch while they are is seen then,
   -- also one back to the profiles shown before this read. It is what the radio reports, not what
   -- was read. Where the two differ, a switch may lie between the flight controller's answer and
-  -- now: no key, so the flights are read once more; only once, since they may differ for good
-  local differ = nowPid ~= pid or nowRate ~= rate
-  ui.profileKey = not (differ and not ui.readOnceMore) and profileKey(nowPid, nowRate) or nil
-  ui.readOnceMore = differ and not ui.readOnceMore
+  -- now: no key, so the flights are read once more; only once, since they may differ for good,
+  -- unless the radio's profiles have changed since the question: that is another switch
+  local differ, key = nowPid ~= pid or nowRate ~= rate, profileKey(nowPid, nowRate)
+  ui.readOnceMore = differ and (not ui.readOnceMore or key ~= asked)
+  ui.profileKey = not ui.readOnceMore and key or nil
   ui.loadStep = "read"
   pageLog("debug", "active profiles PID %s, rates %s (%s)", tostring(pid), tostring(rate), how)
 end
@@ -1089,7 +1091,7 @@ local function readActiveProfiles()
   if not api then settleProfiles(nil, nil, armed and "session, armed" or "session"); return end
   ui.profilesReading = true
   render()
-  local generation, token = ui.generation, ui.profileRead
+  local generation, token, asked = ui.generation, ui.profileRead, profileKey(currentProfiles())
   -- Only the newest read settles the profiles: Reload, or a newly saved flight, starts another
   -- read of the flights while this one may still be out
   local function stale()
@@ -1113,7 +1115,7 @@ local function readActiveProfiles()
           pcall(Profile.setSessionPidProfile, p)
           pcall(Profile.setSessionRateProfile, r)
         end
-        settleProfiles(p + 1, r + 1, "read")
+        settleProfiles(p + 1, r + 1, "read", asked)
       else
         settleProfiles(nil, nil, "session, read not understood")
       end

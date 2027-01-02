@@ -1604,6 +1604,39 @@ do
     tostring(agreed) .. " / " .. detail)
   _G.rfsuite.session.tuneCapture = nil
 
+  -- Switched during the read, and once more during the reread it caused, back or on to a third one:
+  -- each answer is out of date when it is taken
+  for _, kind in ipairs({ "pid", "rate" }) do
+    for start, last in ipairs({ 3, 2 }) do     -- opened on 1 and on to 3; opened on 2 and back to 2
+      profiles.pid, profiles.rate = 1, 1
+      profiles[kind] = start
+      openPage(true)
+      local offered = canSave()
+      profiles[kind] = 2
+      Page.onReload()
+      local answers, unsafe = 0, false
+      for _ = 1, 400 do
+        ticks = ticks + 5
+        if wantBuild then build() end
+        Page.wakeup(ctx)
+        local m = table.remove(queue.entries, 1)
+        if m and m.command == codecs.status.command then
+          local answer = statusReply()
+          answers = answers + 1
+          if answers == 1 then profiles[kind] = 1 elseif answers == 2 then profiles[kind] = last end
+          m.processReply(m, answer)
+        elseif m and m.command == Api.command then m.processReply(m, Api.simulatorResponseFor(1)) end
+        if ui.axes and ui["active" .. (kind == "pid" and "Pid" or "Rate")] ~= profiles[kind] and canSave() then unsafe = true end
+      end
+      check("opened on " .. kind .. " profile " .. start .. ", read on 2, on 1 at the answer, on " .. last .. " at the next: the page is on it, in three reads",
+        string.find(ui.view.data or "", "PID " .. profiles.pid .. ", rates " .. profiles.rate, 1, true) ~= nil
+          and answers == 3 and ui.loadStep == nil, tostring(ui.view.data) .. ", " .. answers .. " status reads")
+      check("the same: Save is never offered for another profile's flights (control: offered on profile 1 before it)",
+        offered == (start == 1) and not unsafe and not canSave(), tostring(offered) .. " / " .. tostring(unsafe))
+    end
+  end
+  profiles.pid, profiles.rate = 1, 1
+
   -- Where the radio and the flight controller name different profiles for good, the page settles
   local function statusReads(sent)
     local n = 0
