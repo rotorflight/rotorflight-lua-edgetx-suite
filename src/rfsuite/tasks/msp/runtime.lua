@@ -100,6 +100,8 @@ local state = {
   -- until then; `cleaned` once nothing of the link before is left (doDisconnect); `before` the one before
   -- it. A step that is missed costs a read and never permits a write. `unsure` once a request went unanswered
   -- through all its tries, until the flight controller has said again who it is (enqueueIdentityCheck).
+  -- `dataOf` carries the id last accepted across ordinary losses of the link. Confirming a different id drops it when the
+  -- link is replaced, and a completed disconnect of the event runtime clears it.
   link = { up = false, cleaned = true },
   -- The link the page that is up was opened on, nil without one (setDefaultClient), and the one of a page
   -- whose close hook runs right now (Runtime.closing).
@@ -613,7 +615,8 @@ local function loseLink(otherBoard)
   old.before = nil
   -- The confirmed-board token follows the new link, even if another loss happens before
   -- the event runtime has finished clearing its old connect chain.
-  state.link = { up = false, before = old, boardChanged = otherBoard and {} or old.boardChanged }
+  state.link = { up = false, before = old, boardChanged = otherBoard and {} or old.boardChanged,
+    dataOf = not otherBoard and old.dataOf or nil }
 end
 
 -- The next tick runs doDisconnect, clearing the response cache, old queue entries and identity.
@@ -966,6 +969,13 @@ local function enqueueUidRead(now)
       local parsed = UidApi.parse(buf)
       if parsed and parsed.mcuId and parsed.mcuId ~= "" then
         state.consecutiveUidFailures = 0
+        -- The previous id survived the gap, so a mismatch starts a fresh connection. Nothing of the new id is noted before:
+        -- it is asked for again there, and who looks at the link that goes finds no flight controller that it never served.
+        if link == state.link and link.dataOf ~= nil and link.dataOf ~= tostring(parsed.mcuId) then
+          loseLink(true)
+          log("another flight controller behind a short loss of the link; the connection begins anew", "info")
+          return
+        end
         state.values.mcuId = tostring(parsed.mcuId)
         if link.id == nil then
           -- A read cached before the first UID was not proved to belong to this board.
@@ -974,6 +984,7 @@ local function enqueueUidRead(now)
         end
         if state.pageLink and state.pageLink.id ~= state.values.mcuId then giveUpPage(link) end
         link.id = state.values.mcuId
+        link.dataOf = link.id
         applyModelPreferencesForMcu(state.values.mcuId)
       else
         -- An answer that carries no UID identifies nothing, and the queue counts it as done, so

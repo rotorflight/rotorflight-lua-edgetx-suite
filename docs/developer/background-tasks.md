@@ -277,6 +277,12 @@ also names the task that is still running, through `Events.getOnconnectPendingTa
 reboot of the flight controller that is too short to bring the link down does not re-run the
 chain on its own. `Events.rerunOnconnect()` resets this runner only.
 
+A link lost for less than two seconds does not re-run it either, unless another flight controller gives its id
+behind it. The MSP runtime carries the id it last accepted from link to link (`dataOf`) and compares the next one
+with it; without one from before there is nothing to compare.
+Another one begins the connection anew: the session's connect data is cleared, `Events.resetOtherBoard()` resets the
+event runners, and then the versions, the id and the connect tasks start as on any new link.
+
 ### `onarm`: on every arm edge
 
 Widget only.
