@@ -558,14 +558,19 @@ end
 -- column `after`, which ends at byte `rest` of the row; `ok` says whether the columns up to `last`,
 -- all that is read of the row, can be read. A row of the header's number can: a sensor exchanged for
 -- another does not show. A shorter one lost a sensor, or its end, and is left out. The answer is
--- kept for the rows after it, and forgotten where a flight or a read starts (NO_LAYOUT).
+-- kept for the rows after it, and forgotten where a flight or a read starts (NO_LAYOUT). A longer row
+-- that cannot be read may be a damaged one: its answer is kept only where the row before (`before`,
+-- its layout) had as many columns and could not be read either. Asking each such row would cost a
+-- step of the plot several times what a widget call may spend.
 local NO_LAYOUT = { pats = { "^[^%s%S]" }, ok = false }     -- matches no row
-local function layoutOf(str, s, rest, after, last, normal)
+local function layoutOf(str, s, rest, after, last, normal, before)
   if restMatches(str, rest, normal.pats) then return normal end
   local row = string.sub(str, s, (string.find(str, "\n", s, true) or #str + 1) - 1)
   local _, commas = string.gsub(row, ",", "")
   local extra = commas + 1 - #S.columns
-  return { pats = restPatterns(after, commas + 1), ok = extra > 0 and sensorsStand(row, extra, last) }
+  local ok = extra > 0 and sensorsStand(row, extra, last)
+  local keep = ok or extra <= 0 or before.commas == commas
+  return { pats = keep and restPatterns(after, commas + 1) or NO_LAYOUT.pats, ok = ok, commas = commas }
 end
 
 -- The summary's time parse: seconds with a fractional part, and deliberately NOT the
@@ -597,7 +602,7 @@ local function statsLine(st, str, s, ts)
   local time, vbat, curr, capa, hspd, esct, thr, arm
   local lay = S.statLay
   if not restMatches(str, s, lay.pats) then
-    lay = layoutOf(str, s, s, 0, S.statLast, S.statNorm)
+    lay = layoutOf(str, s, s, 0, S.statLast, S.statNorm, lay)
     S.statLay = lay
   end
   if not lay.ok then
@@ -864,6 +869,7 @@ local function extractLine(str, s, _, off)
   S.extRows = S.extRows + 1
   if rest == nil then
     S.extLeft = S.extLeft + 1
+    S.plotLay = NO_LAYOUT                   -- a row in between: the next is asked itself
     return
   end
   -- restMatches for the layout of the row before, written out: this runs for every row of the window.
@@ -873,7 +879,7 @@ local function extractLine(str, s, _, off)
     if at then at = string.match(str, pats[i], at) end
   end
   if not at then
-    lay = layoutOf(str, s, rest, S.plotAfter, S.plotAfter, S.plotNorm)
+    lay = layoutOf(str, s, rest, S.plotAfter, S.plotAfter, S.plotNorm, lay)
     S.plotLay = lay
   end
   if not lay.ok then

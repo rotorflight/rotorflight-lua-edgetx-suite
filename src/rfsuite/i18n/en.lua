@@ -4460,7 +4460,7 @@ return {
         graph_none = "None",
         graph_flight = "Flight",
         graph_flight_help = "Which flight of the log to show; a log can hold several, each listed with its length.",
-        rows_left_out = "%d of %d rows hold other sensors than the first line of the log and are left out.",
+        rows_left_out = "%d of %d rows could not be read and are left out.",
         graph_curve_help = "A column of the log to draw as this curve, or None; up to four curves, each in its own colour.",
         graph_show = "Show",
         graph_full = "Full",

@@ -4454,7 +4454,7 @@ return {
         graph_none = "Keiner",
         graph_flight = "Flug",
         graph_flight_help = "Welcher Flug des Logs gezeigt wird; ein Log kann mehrere enthalten, jeder mit seiner Dauer.",
-        rows_left_out = "%d von %d Zeilen haben andere Sensoren als die erste Zeile des Logs und sind ausgelassen.",
+        rows_left_out = "%d von %d Zeilen waren nicht lesbar und fehlen in der Auswertung.",
         graph_curve_help = "Eine Spalte des Logs, die als diese Kurve gezeichnet wird, oder Keiner; bis zu vier Kurven, jede in eigener Farbe.",
         graph_show = "Anzeigen",
         graph_full = "Ganz",

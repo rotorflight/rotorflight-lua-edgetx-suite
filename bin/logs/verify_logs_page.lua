@@ -1581,6 +1581,50 @@ do
       "a damaged row, cut " .. case[1], tostring(s.leftOut) .. " " .. s.vMin .. ".." .. s.vMax .. " " .. s.rMax)
     G.close()
   end
+  -- A damaged row with as many columns as the good rows after it does not speak for them, in the
+  -- summary and in the plot. Two in a row do: the answer is kept from there on, for the cost of it.
+  for _, case in ipairs({ { "no damaged row (control)", 0, 0 }, { "one damaged row", 1, 1 }, { "two damaged rows", 2, 20 } }) do
+    files[DAY] = dayFile(function(o)
+      rows(o, 0, 9); rows(o, 10, 29, "6.0,5000,23.70,")
+      for i = 12, 11 + case[2] do                -- three fields too many in front, none behind
+        o[i] = string.gsub(string.gsub(o[i], ",6.0,5000,23.70,", ",", 1), "^([^,]*,[^,]*),", "%1,7,7,7,")
+      end
+    end, head)
+    G = summarised(DAY)
+    s = G.getSummary()
+    G.setGeometry(0, 0, 760, 200)
+    plot(G, { 7, 10 })
+    _, left = G.getRowsLeftOut()
+    local want, low = case[2] < 2 and 43.94 or 43.98, G.getCurveRange(1)
+    check(s.sampleCount == 30 and s.leftOut == case[3] and left == case[3] and s.vEnd == want and low <= want and low > want - 0.02,
+      case[1] .. " before good ones of its width", s.leftOut .. " " .. left .. " " .. s.vEnd .. " " .. low)
+    G.close()
+  end
+  -- Two damaged rows with a short one between them are not two in a row, in the plot either.
+  files[DAY] = dayFile(function(o)
+    rows(o, 0, 9); rows(o, 10, 29, "6.0,5000,23.70,")
+    for _, i in ipairs({ 12, 14 }) do
+      o[i] = string.gsub(string.gsub(o[i], ",6.0,5000,23.70,", ",", 1), "^([^,]*,[^,]*),", "%1,7,7,7,")
+    end
+    o[13] = string.sub(o[13], 1, 30)
+  end, head)
+  G = summarised(DAY)
+  s = G.getSummary()
+  G.setGeometry(0, 0, 760, 200)
+  plot(G, { 7, 10 })
+  _, left = G.getRowsLeftOut()
+  check(s.leftOut == 3 and left == 3 and s.vEnd == 43.94, "two damaged rows with a short one between them", s.leftOut .. " " .. left .. " " .. s.vEnd)
+  G.close()
+  -- One sensor deleted and two added: the last sensor of the header has moved to the front and one of
+  -- its shape stands in its place. Left out, never 4.1 V for a battery of 43.9 V.
+  files[DAY] = dayFile(function(o)
+    o[#o + 1] = "2026-10-01,12:00:00.000,10.0,44.0,0,0,0x0,8.1"
+    for i = 1, 3 do o[#o + 1] = "2026-10-01,12:00:00." .. i .. "00,43.9,4.1,1800,0,0,0x0,8.1" end
+  end, "Date,Time,Curr(A),Vbat(V),Rud,Ele,LSW,TxBat(V)")
+  G = summarised(DAY)
+  s = G.getSummary()
+  check(s.leftOut == 3 and s.vEnd == 44 and s.cPeak == 10, "the last sensor moved to the front: left out", s.leftOut .. " " .. s.vEnd .. " " .. s.cPeak)
+  G.close()
   -- Rows cut inside a wanted column and behind all of them.
   files[DAY] = dayFile(function(o) rows(o, 0, 9); o[4] = string.sub(o[4], 1, string.find(o[4], "44.00,", 1, true)); o[6] = string.sub(o[6], 1, -20) end, head)
   G = summarised(DAY)

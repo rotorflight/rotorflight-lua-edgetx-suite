@@ -73,7 +73,7 @@ to the summary of the flight the graph showed last.
 | --- | --- |
 | Flight Time | The time from the first to the last row of the flight, and the number of rows. |
 | Voltage | The battery voltage at the start, the lowest with the sag from the start, and at the end. |
-| Current | The peak and average current, and the consumption: the last capacity reading, or the average current over the flight time where the log has no capacity reading. |
+| Current | The peak and average current, and the consumption: the last capacity reading, or the average current over the flight time where the log has no capacity reading. With rows left out (see below), that average is the one of the rows that were read. |
 | Headspeed | The highest headspeed, and the lowest above 1000 rpm, both only while the motor is driving the head (armed, and throttle at 25 % or more or current at 1.5 A or more). |
 | ESC Temp | The highest and the starting ESC temperature, and the highest throttle. |
 
@@ -91,8 +91,9 @@ first line then stay where they were and are read to the end; only the sticks, s
 behind them have moved. The page tells this from the form of the values (whole number, one decimal,
 two decimals, text), compared with the file's first row, and asks it anew for each flight. Where a value has moved, or could have, and
 where a row has fewer values than the first line has names, the row counts for the flight time and
-the number of rows, and its values are left out of the summary or of the graph. A graph with a stick,
-switch or channel among its curves leaves such rows out for all of them. Both then say how many
+the number of rows, and its values are left out of the summary or of the graph. So are those of a
+damaged row with another number of values; a single one does not keep the rows after it from being
+read. A graph with a stick, switch or channel among its curves leaves such rows out for all of them. Both then say how many
 rows of the flight were left out, from two on: a single one is usually the last row, cut off when
 the radio was switched off. With none of a flight's rows left, its figures are `--`. One sensor
 exchanged for another cannot be told from the file, also where others were added.
