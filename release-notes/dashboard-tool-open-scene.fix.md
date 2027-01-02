@@ -1,1 +1,0 @@
-- **Opening a page from the dashboard's rolling menu could switch the widget off with trace logging on; the menu now leaves the screen before the page loads (`widgets/dashboard`)**

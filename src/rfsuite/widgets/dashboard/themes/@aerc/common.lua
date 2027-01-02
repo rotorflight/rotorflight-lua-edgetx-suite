@@ -164,6 +164,10 @@ function Common.gaugeValueFont(_, state)
   return MIDSIZE
 end
 
+-- The two go by the zone's width alone, so a scene asks them once (staticFont in widgets/dashboard/objects/common.lua).
+local zoneFonts = _G.rfsuite.zoneFonts
+if zoneFonts then zoneFonts[Common.compactStatsFont], zoneFonts[Common.gaugeValueFont] = true, true end
+
 function Common.gaugeValueOffset(_, state)
   if isTx16Mk3(state) then
     return 0

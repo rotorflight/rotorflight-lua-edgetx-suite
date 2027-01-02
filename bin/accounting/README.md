@@ -64,6 +64,8 @@ reported as a margin to widen rather than a pass to celebrate.
   walked with the decoders, and the run fails unless each entry is consumed at its encoder's
   width and each frame to its last byte. A decoder added for a sensor with no width there
   fails the run too, until its width is added.
+  The two packed status words carry the arming state, the governor and the profiles of the scenario, and the radio has
+  their rows: the flight controller of every scenario sends System Status and System Config.
 - **Every tool page the dashboard can open**: the build of the page, hosted. See below.
 
 ## The tool's pages
@@ -293,6 +295,10 @@ cache here, because that one returns nil for a module that is not there and seve
 objects probe for optional submodules exactly that way. Both of its failure paths report
 through `print()`, and the stub records those lines: a missing stub surface shows up as a
 module that would not execute, instead of as a pass that came out cheap.
+
+`getSourceValue` answers as a radio does: the value, whether it is current, and whether it is fresh. `lib/sensors.lua` asks
+it on most reads of the arming state and of the packed words, so a world without it leaves that part of a read uncounted. The
+rows stand as soon as a scenario sets them, a step ahead of the frames that carry the same value.
 
 Stubs answer; they never compute. Anything clever in a stub is a measurement error
 waiting to be found.

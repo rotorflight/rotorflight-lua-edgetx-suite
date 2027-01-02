@@ -553,6 +553,20 @@ end)
 
 -- The screen ------------------------------------------------------------------------------
 
+-- Opened between the pass that asks for the line and the one that makes it: the line waits for the zone, with all its time.
+scenario("full screen opened as it is asked for", function(is)
+  local world = newWorld({ cv = 6 * 420 })
+  for _ = 1, CONNECT do
+    watch(world, 1)
+    if world.w._job and world.w._job.kind == "cells_notice" then break end
+  end
+  is(world.w._job ~= nil and world.w._job.kind == "cells_notice", "it is asked for (control)")
+  local history = watch(world, 150, 0)
+  is(history == "", "nothing of it in full screen", history)
+  local after, passes = watch(world, 200)
+  is(after == "6S detected" and passes >= 95 and passes <= 101, "told behind it for ten seconds", after .. " " .. passes)
+end)
+
 scenario("full screen", function(is)
   local world = newWorld({ cv = 6 * 420 })
   is(watch(world, CONNECT, 0) == "", "nothing in a full-screen view")

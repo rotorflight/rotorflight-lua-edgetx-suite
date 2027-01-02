@@ -1,0 +1,1 @@
+- **A pilot's own theme is asked for again also where the radio stopped its `init.lua` (`widgets/dashboard`):** met by EdgeTX's instruction limit there, in the first load or behind a change of theme, it was given up at once for the Default theme. It has the same three tries now as a theme whose screen file was stopped. This holds for a theme installed with the updater too.

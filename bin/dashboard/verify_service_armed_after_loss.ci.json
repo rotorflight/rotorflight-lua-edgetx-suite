@@ -1,0 +1,8 @@
+{
+  "id": "service-armed-after-loss",
+  "name": "Service widget alone after a link lost while armed",
+  "commands": [
+    "lua5.3 bin/dashboard/verify_service_armed_after_loss.lua"
+  ],
+  "step": "Check how long the service widget alone holds the armed state after a lost link"
+}

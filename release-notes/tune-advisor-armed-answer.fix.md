@@ -1,0 +1,1 @@
+- **The Tune Advisor sends no further setting once the flight controller answers ahead of a write that it is armed (`flight_tuning/tune_advisor`)** (#1656)

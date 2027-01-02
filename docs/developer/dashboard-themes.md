@@ -36,11 +36,12 @@ stays `system/urban`, and only its files come out of the user folder. So what a 
 for a phase, and every setting of the theme stand as they are, also when the installed one is taken away again. The updater
 leaves `installed.json` in the folder; that together with `init.lua` is the sign (`widgets/dashboard/theme_api.lua`,
 `files`), and the suite does not read what is in it. A folder without that file is a pilot's own theme, `user/urban`, with
-settings of its own, also where it is a copy of ours put on by hand. The files are read from their source and run like those
+settings of its own, also where it is a copy of ours put on by hand. A choice stored as `user/urban` with no `init.lua` left in that
+folder stands for `system/urban`; what is stored is not changed for it. The files are read from their source and run like those
 of any theme in the user folder. In the theme's own files `suite.path` is `system/urban` and `suite.dir` the user folder.
 
 An installed theme that does not load gives its place back to the shipped one until the radio is started again, with a line in
-the log; one whose phase file is stopped at the instruction limit in the first load or behind a change of theme is asked for
+the log; one whose `init.lua` or phase file is stopped at the instruction limit in the first load or behind a change of theme is asked for
 three times first, as any theme of the user folder is. Inside the dashboard the two are two themes: it goes by the path of the
 files, `user/urban` while the installed one stands, and by `system/urban` for the settings alone. So giving the place back is a
 change of theme like any other, and what was drawn before stands until the shipped one is there.
@@ -224,9 +225,9 @@ goes while the id is still owed leaves the summary standing, as after any flight
 is a new session.
 
 **The postflight module waits for the disarm's event tasks, up to three seconds.** The disarm
-starts the `ondisarm` tasks (`tasks/events/ondisarm/manifest.lua`: the flight record, the flight
-log entry, the flight statistics, the dataflash summary and the tune history, which only
-schedules its own reads for later). While that runner still has tasks, the widget keeps the
+closes the flight record and, one call later, starts the `ondisarm` tasks
+(`tasks/events/ondisarm/manifest.lua`: the flight log entry, the flight statistics, the dataflash
+summary and the tune history, which only schedules its own reads for later). While that runner still has tasks, the widget keeps the
 inflight screen and holds the reload of the postflight module, until three seconds after the hold
 began, whether or not the tasks have finished by then. The tasks run in the widget's own calls,
 one logic tick after another, and the phase change follows the telemetry read cadence, so
@@ -363,11 +364,11 @@ A load that the radio stops at its instruction limit is not taken for done. Stop
 tick, the whole load runs again after the widget's pause, three runs in all; if the third is stopped
 too, the theme before stays on the screen until the next change. Where no theme stands yet, the load is
 asked for until one does. Stopped while the readings are collected, that half runs again, and after the
-third time the scene is built without them. A user theme's phase module that is stopped in its first load, or in
+third time the scene is built without them. A user theme's `init.lua` or phase module that is stopped in its first load, or in
 the load after a change of theme, is asked for again on the widget's next ticks, three times in a row at most and without a
 pause; after that the Default theme stands in its place until the next load, or the shipped theme where an installed one has
-taken its place (see [above](#where-a-theme-lives)). It does so at once for a module that is stopped
-in a change of phase, for one with a fault, and where a stopped `init.lua` leaves the theme without a module: a fault in a theme is not tried again. A `boxes` or `sources` function of a user theme that is stopped leaves its
+taken its place (see [above](#where-a-theme-lives)). It does so at once for a file that is stopped
+in a change of phase and for one with a fault: a fault in a theme is not tried again. A `boxes` or `sources` function of a user theme that is stopped leaves its
 readings out until then. `bin/dashboard/verify_theme_load_stopped.lua` stops
 both halves at many points.
 

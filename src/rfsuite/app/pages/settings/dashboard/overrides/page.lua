@@ -438,7 +438,9 @@ local function installedTheme(path)
   if ui.themesByPath == nil or ui.themesIndexed ~= ui.themes then
     local byPath = {}
     for i = #ui.themes, 1, -1 do byPath[ui.themes[i].path] = ui.themes[i] end
-    ui.themesByPath, ui.themesIndexed = byPath, ui.themes
+    -- What it was made of last: stopped in between, it is made again.
+    ui.themesByPath = byPath
+    ui.themesIndexed = ui.themes
   end
   -- One chosen as "user/urban", before the installed one took the shipped one's place, is listed by that one's path.
   return ui.themesByPath[path] or ui.themesByPath[DashboardLib.canonicalPath(path)]

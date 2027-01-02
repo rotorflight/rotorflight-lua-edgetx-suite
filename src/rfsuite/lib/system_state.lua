@@ -1,6 +1,8 @@
 -- Packed Rotorflight telemetry fields, matching firmware telemetry/status.h.
 -- These describe observed state; neither word acknowledges an MSP write or
--- carries the complete arming-disable flags.
+-- carries the complete arming-disable flags: arming_block is the most critical one alone, as its
+-- bit number plus 1. Firmware that sends system_config but not yet flight_mode and arming_block
+-- leaves both at 0, so a 0 in them alone does not say acro, nor that nothing blocks the arming.
 local M = {}
 local fields = {
   system_status = {
@@ -11,10 +13,11 @@ local fields = {
     {"blackbox_logging",24}, {"governor_state",25,15}
   },
   system_config = {
-    {"pid_profile",0,7}, {"rate_profile",3,7}, {"battery_profile",6,7},
+    {"pid_profile",0,7}, {"rate_profile",3,7}, {"battery_profile",6,7}, {"flight_mode",9,3},
     {"unsaved_changes",12}, {"saving",13}, {"reboot_required",14}, {"beeper_on",15},
     {"acc_present",16}, {"baro_present",17}, {"mag_present",18}, {"gps_present",19},
-    {"blackbox_full",21}, {"rpm_source_active",22}, {"governor_mode",23,7}
+    {"blackbox_full",21}, {"rpm_source_active",22}, {"governor_mode",23,7},
+    {"arming_block",26,31}
   }
 }
 -- Ordered definitions are shared with the diagnostic presentation.

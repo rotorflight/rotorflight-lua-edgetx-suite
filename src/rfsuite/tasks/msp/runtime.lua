@@ -641,6 +641,22 @@ local function lookAtLink()
   return connected
 end
 
+-- The model is read as armed from here on. An armed flight controller refuses some writes before the radio has received the
+-- arming, which it reports at once and repeats every three seconds. So a save that has failed up to three seconds ahead of it is
+-- taken for one that the arming has ended, and told on the dashboard as such (widgets/dashboard/cells_notice.lua). One that is
+-- to be told already stays. Only the shared state is asked, the save pipeline need not be loaded.
+local function noteFailedSave()
+  local saves = _G.rfsuite.tasks and _G.rfsuite.tasks.savePipeline
+  local failed = saves and saves.failed
+  if not failed then return end
+  local ago = nowSeconds() - failed.at
+  if ago <= 3 and not saves.cutByArm then
+    saves.cutByArm = { result = failed.result }
+    log(string.format("the model armed %.1f s behind a save that failed: told behind the disarm", ago), "info")
+  end
+  saves.failed = nil
+end
+
 -- May the queue send or take anything in this call? Asked by the queue itself, whoever drives it. It looks
 -- again although tick() has looked: lib/armed.lua reads the signal in between, and may see it gone.
 local function mayProcess()
@@ -1602,6 +1618,7 @@ function Runtime.tick()
       state.lastArmed, state.armings = true, state.armings + 1
       state.queue:clear()
       log("MSP paused while ARMED", "info")
+      noteFailedSave()
     end
     state.queue:clear()
   else
@@ -1691,6 +1708,7 @@ function Runtime.pump(afterEvents)
     state.lastArmed = true
     state.queue:clear()
     log("MSP paused while ARMED", "info")
+    noteFailedSave()
     return false
   end
 
@@ -1711,10 +1729,12 @@ end
 --- the radio was started, and the id the flight controller has given on this link, nil until then. The dashboard
 --- compares both around its turns of tick() and pump(). Third, whether the craft is known to be armed, by the reading
 --- of tick() or by an arm the event runtime has decoded behind it in this same call. Fourth, a count that has moved where
---- an armed value has been read in between, however short it stood (state.armings).
+--- an armed value has been read in between, however short it stood: state.armings, and the changes lib/armed.lua counts as it
+--- answers, for a tick() that is stopped between that answer and its own count.
 function Runtime.passNews()
   return state.queue and state.queue.answersTaken or 0, state.link.id,
-    state.lastArmed == true or (state.link.armedInPass or false) ~= false, state.armings
+    state.lastArmed == true or (state.link.armedInPass or false) ~= false,
+    state.armings + (Armed and Armed.changeCount and Armed.changeCount() or 0)
 end
 
 --- Did a flight go on over this link? True where the link came back with the craft still armed and the flight controller

@@ -334,7 +334,8 @@ local function dashboard(c)
     Preferences.save(widget.preferences)
     c.saving = nil
   end
-  -- Settings marked as not read are not read again on their own (widgets/dashboard/runtime.lua): the
+  -- Settings marked as not read are tried again 30 s later (widgets/dashboard/runtime.lua, and
+  -- bin/core/verify_widgets_read_settings_again.lua), which is behind the end of these legs: the
   -- widget keeps refusing their save after the card answers again, until another save moves the reload
   -- request. That save is the tool's, here through the same module in the same state, after the fault:
   -- at 1.1 s for a fault of the load alone (after the widget's first look, which takes the files as

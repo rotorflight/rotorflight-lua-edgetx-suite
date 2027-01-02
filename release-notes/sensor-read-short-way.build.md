@@ -1,0 +1,1 @@
+- **The dashboard and the tool read telemetry with less work, which leaves more room under EdgeTX's instruction limit (`lib/sensors`)**

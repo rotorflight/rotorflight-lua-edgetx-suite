@@ -246,8 +246,9 @@ draws the armed phase with a module of its own, the first sample follows that sc
 
 On the flight controller's arm flag, as the event runtimes read it — the same edge the flight log
 and the post-disarm reads already fire on. The arm edge opens a record; the disarm edge moves it to
-`last` and starts an empty one. The record is closed **first** of everything that runs on the
-disarm edge, so anything behind it in that chain reads a finished flight. The dashboard holds the
+`last` and starts an empty one. The event runtime closes the record itself, in the call that sees the
+disarm, and starts the disarm's tasks in the next one, so the flight log reads a finished flight and
+the call of the disarm loads none of their code. The dashboard holds the
 load of its post-flight theme module while the event runtimes still drive the disarm's tasks
 (`Events.edgeChainActive()` returns `"ondisarm"`), for at most three seconds from the start of the
 hold, so the module load does not share a widget call with the flight log write. A chain still

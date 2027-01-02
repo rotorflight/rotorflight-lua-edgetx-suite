@@ -127,6 +127,8 @@ time -- from the card, unless the tool already holds its compiled chunk (see bel
   adjustment teller, which it loads only while *Adjustment events* is on. It loads the settings
   store (`lib/config_store.lua`) before the settings module, which keeps what it finds when it
   loads. A store that is still missing at the fourth attempt is given up.
+- The page registry (`app/pages/init.lua`) runs a page's own `page.lua` itself. One that cannot be read or that raises becomes
+  the page's failure screen until the pilot leaves the page. One that the radio's instruction limit stops is run again at once.
 
 ## A load the instruction limit stops
 

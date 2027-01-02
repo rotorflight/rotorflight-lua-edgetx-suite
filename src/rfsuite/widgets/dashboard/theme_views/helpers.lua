@@ -714,8 +714,7 @@ function M.fuel(state)
   return num(state.fuel)
 end
 
--- The fuel reading, decoded once per value change and shared by every node that follows it:
--- a gauge's segments all ask one such closure, so the colour is computed once per change rather than
+-- The fuel reading, decoded once per value change and shared by every node that follows it, so the colour is computed once per change rather than
 -- once per node per frame, and no two of them can disagree about it. The two steps are the theme's
 -- (`M.fuelSteps`).
 function M.fuelLevel(state)
@@ -730,7 +729,7 @@ function M.fuelLevel(state)
     -- Written out rather than as `cond and nil or value`: that idiom cannot yield nil in Lua --
     -- `true and nil` is false, so the `or` arm runs and the reading comes back anyway.
     --
-    -- M.fuel is written out here too: up to a dozen nodes ask this closure every frame.
+    -- M.fuel is written out here too: this closure is asked in every frame.
     local p = nil
     if state.fuelTelemetrySeen == true and state.mainPowerLost ~= true then
       p = state.fuel
@@ -752,6 +751,27 @@ function M.fuelLevel(state)
     elseif notFull then lastColor = M.C.bar_warn
     else lastColor = M.C.bar_ok end
     return p, lastColor
+  end
+end
+
+-- The colours of a gauge's segments: called once for each threshold, in drawing order. The first answer is the colour of the
+-- segment, the second that of a part drawn over it. The first segment's colour asks for the level in every frame and all behind
+-- it go by that answer, since EdgeTX asks the nodes of a page in the order they were made, on the build as well
+-- (radio/src/lua/lua_lvgl_widget.cpp, callRefs). So the level is worked out once a frame.
+function M.fuelSegments(state, empty)
+  local level = M.fuelLevel(state)
+  local reading, fill, first = nil, nil, true
+  return function(threshold)
+    local function color()
+      if reading ~= nil and reading >= threshold then return fill end
+      return empty
+    end
+    if not first then return color, color end
+    first = false
+    return function()
+      reading, fill = level()
+      return color()
+    end, color
   end
 end
 

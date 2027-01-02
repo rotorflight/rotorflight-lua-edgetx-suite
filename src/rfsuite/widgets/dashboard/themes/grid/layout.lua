@@ -1192,8 +1192,11 @@ local function armingOverride(nodes, state, x, y, w, fontH, font)
   local textW = w - 2 * CARD_PAD
   local fitted = armingTexts(font, textW)
   local index, since, lastList, lastText, lastName = 1, nil, nil, "", nil
+  -- Whether the bar's other texts stand: worked out by this label, which EdgeTX asks ahead of them in each frame.
+  local clear = true
   Common.label(nodes, x + CARD_PAD, y, textW, fontH, function()
     local l = list()
+    clear = l == nil
     if l == nil then
       since, lastList = nil, nil
       return ""
@@ -1211,7 +1214,7 @@ local function armingOverride(nodes, state, x, y, w, fontH, font)
     end
     return lastText
   end, font, C.warning, LEFT)
-  return function() return list() == nil end
+  return function() return clear end
 end
 
 -- What the middle of the flight view's bar says, and in which colour, as ONE closure the text node

@@ -139,6 +139,8 @@ function Derived.build(state, sources)
   end
 
   local snap, sized = {}, false
+  -- The speed controller's status is asked for once: its text and its level are two sources of one verdict.
+  local verdict, asked = nil, false
   if type(sources) == "table" then
     for i = 1, #sources do
       local source = sources[i]
@@ -146,7 +148,13 @@ function Derived.build(state, sources)
       if source == "model_image_size" then
         sized = true
       elseif type(source) == "string" and source ~= "" and source ~= "model_name" then
-        snap[source] = Utils.mapTelemetrySource(source, state)
+        local field = Utils.ESC_FIELDS[source]
+        if field then
+          if not asked then verdict, asked = Utils.escVerdict(state), true end
+          snap[source] = verdict and verdict[field]
+        else
+          snap[source] = Utils.mapTelemetrySource(source, state)
+        end
       end
     end
   end

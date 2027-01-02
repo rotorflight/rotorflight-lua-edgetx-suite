@@ -312,7 +312,12 @@ before as *The flight controller has not come back yet*.
 
 A model armed while the tool closes gets nothing more of what was still waiting: the rest of a save, its EEPROM write and
 the restart of the flight controller are dropped, as they are when a model is armed with the tool open. The suite learns of
-the arming from the flight controller's telemetry, so what goes out before that has arrived still reaches the model.
+the arming from the flight controller's telemetry, so what goes out before that has arrived still reaches the model. The
+pages whose values belong to one PID or rate profile ask the flight controller for its active profile ahead of each
+of their records, and the same answer says whether it is armed: then that record and every later one are not sent, nor the
+EEPROM write. Ahead of the first record the notice says that the model is armed. Behind one that has gone out it says that
+some of the new values may already be in use, and offers the restart while the model reads as disarmed. Armed only behind
+the last record, the EEPROM write still goes out; the flight controller refuses it and stores the values at the disarm.
 
 Once the model reads as disarmed again, the dashboard says so in a line at the lower edge of the widget:
 
@@ -322,6 +327,10 @@ Once the model reads as disarmed again, the dashboard says so in a line at the l
   read any more: the settings can be stored.
 - That the restart could not be confirmed, and to power the flight controller off and on before flying, where a save needs a
   restart and the settings were stored or can be.
+
+An armed flight controller refuses the EEPROM write, and while it is logging it leaves its Blackbox configuration as it was. A save
+can fail on that before the radio has received the arming. So any save that failed up to three seconds ahead of it is told in the
+same way, whatever it failed on. Where an earlier save is still to be told, that one stays.
 
 The line is never shown while the model is armed, and not in full screen. It goes when the notice of that save has been read in the
 tool, which shows it the next time it is opened, or, for a save that restarts the flight controller, the next time that page is
@@ -543,11 +552,14 @@ the radio's Tools menu takes such a card for one that does not answer, and refus
 
 The dashboard widget reads the radio's file again when it changes -- a Save of the radio's settings in
 the tool does that; a Save of a model's own settings usually reads only that model's file -- or when it starts
-again. Settings it could not read at its start refuse its own saves until then. Settings it had read
-before and keeps after a read the card did not answer are not refused: they are what the file held.
+again. After a read the card did not answer, it tries the file again every 30 seconds, while it is on
+screen and the model is not armed, and takes the settings over once the card gives them. Settings it had
+read before it keeps meanwhile. Until then its own saves are refused: the settings it holds are the defaults,
+or can be older than those in the file.
 Where it found no settings file at all, it reads the file once as soon as the card lists one. The
-service widget reads the file again with its next change. The tool reads it when it is closed and opened
-again, and a change refused there has to be made again.
+service widget looks for a change every 30 seconds while the model is not armed, and reads the file at each
+look for as long as the card does not give it; it keeps the settings it had read before as well. The tool
+reads it when it is closed and opened again, and a change refused there has to be made again.
 
 ## When the profile changes under an open page
 

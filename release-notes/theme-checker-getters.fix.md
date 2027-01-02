@@ -1,2 +1,0 @@
-- **The theme checker asks `active` and `file` as the radio does, and a theme that shows a lost link is held to it without the optional facts, too (`bin/themes/validate.lua`)**
-- **The transmitter's battery is no longer read for a theme's view that the waiting screen has closed (`widgets/dashboard/runtime.lua`)**

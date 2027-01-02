@@ -158,12 +158,21 @@ local closePageModule
 -- Runs a page file and returns what it returns, or false and the message when the file cannot
 -- be loaded -- a card that cannot be read, a missing file, no memory left -- or its top level
 -- raises.
+-- A stop at the radio's instruction limit is no fault of the file. In the tool opened from the dashboard it is raised once in a
+-- widget call, this pcall takes it, and the rest of the call runs on without a limit: so the file is run again at once. Taken for
+-- a broken file, it left the page a failure screen until the pilot had left it.
 local function runPageFile(fullPath)
   local chunk, err = loadScript(fullPath, "t")
   if not chunk then
     return false, err
   end
-  return pcall(chunk)
+  local ok, module = pcall(chunk)
+  if not ok and type(module) == "string" and string.find(module, "CPU limit", 1, true) then
+    local Log = _G.rfsuite.require("lib/log.lua")
+    if Log then pcall(Log.emitf, "rfsuite.pages", "debug", "%s stopped at the instruction limit, run again", fullPath) end
+    return pcall(chunk)
+  end
+  return ok, module
 end
 
 -- What the registry hands out for a page whose file could not be run. Raising here would end the

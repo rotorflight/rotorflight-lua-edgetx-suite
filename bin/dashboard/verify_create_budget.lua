@@ -9,7 +9,8 @@
 local LIMIT, CREATE_BUDGET, REFRESH_BUDGET, REFRESHES = 20000, 12000, 17000, 12
 -- With every log line written: the first refresh, which loads the modules, and the ones behind it, which bring the theme.
 local FIRST_AT_TRACE, BEHIND_AT_TRACE = 19000, 17000
-local GAPS = { 2, 10, 20, 35, 60, 100 }
+-- In hundredths of a second. Behind a second the calls also meet the work that falls due once a second and every few seconds.
+local GAPS = { 2, 10, 20, 35, 60, 100, 110, 120 }
 -- A theme of the pilot's own, read from the folder of the tests.
 local USER, OWN = "/SCRIPTS/RFSUITE/user/dashboard/", "user/srb-rc"
 -- Two processes at a time: every instruction of some thousand calls is counted.

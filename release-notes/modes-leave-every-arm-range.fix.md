@@ -1,1 +1,0 @@
-- **The documentation of Modes says that ARM has to be off once before the model can arm after a save: with several ranges joined by OR the switch has to leave all of them (`setup/controls/modes`)**
