@@ -13,6 +13,7 @@ processor is. Open it when the model does not arm, or before a flight that is to
 
 *System* → *Tools* → *Diagnostics* → *FBL Status*
 
+In the menu from user level *Intermediate*.
 Greyed out until the flight controller answers. Read-only while the model is armed.
 
 ## What it shows

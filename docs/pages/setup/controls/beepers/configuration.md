@@ -13,6 +13,7 @@ that is switched off stays silent; the ESCs' own beacon is set on [ESC Beacon](d
 
 *Configuration* → *Setup* → *Controls* → *Beepers* → *Configuration*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

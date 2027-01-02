@@ -103,7 +103,7 @@ local function newWidget()
     zone = { w = 800, h = 480 }, connectionReady = true, built = true, renderKey = "test", theme = {},
     state = { armed = false, connectionReady = true, batteryProfile = 2,
       battery_config = { batteryCapacity_0 = 2000, batteryCapacity_1 = 3000 } },
-    preferences = { general = { menu_style = "rotary" }, dashboard = {} },
+    preferences = { general = { menu_style = "rotary", user_level = "advanced" }, dashboard = {} },
   }
 end
 

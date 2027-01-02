@@ -654,6 +654,7 @@ for _, how in ipairs({ "the tool opened again", "the tool left open" }) do
     run(60)
     w.home = w.widget._toolHost.home
     w.state = find(w.home.run, "state")
+    w.state.menu.setUserLevel(3)
   else
     assert(w.state.menu.openRootEntry("configuration", "setup") and w.state.menu.openEntry("ports"), "the menu refused Ports")
     hidden("scheduleBuildUI")(false)

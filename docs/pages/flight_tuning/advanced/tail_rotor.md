@@ -12,6 +12,7 @@ Fine-tunes the yaw axis: stop acceleration, feedforward precompensation from cyc
 
 *Configuration* → *Flight Tuning* → *Advanced* → *Tail Rotor*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

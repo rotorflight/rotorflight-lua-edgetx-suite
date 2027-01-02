@@ -12,6 +12,7 @@ Sets rescue behavior in the active PID profile, whose number appears in the page
 
 *Configuration* → *Flight Tuning* → *Advanced* → *Rescue*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

@@ -23,7 +23,7 @@ local function defaultsFrom(m)
   return nil
 end
 
--- Returns a { load, save, defaults } object.
+-- Returns a { load, save, defaults, userLevel } object.
 -- `loadModuleFn` is the host's loadModule function so the path resolution
 -- stays consistent with the rest of the build.
 function PreferencesSafe.new(loadModuleFn)
@@ -75,7 +75,13 @@ function PreferencesSafe.new(loadModuleFn)
     return saveOk, err, disposition
   end
 
-  return { load = load, save = save, defaults = defaults }
+  -- The pilot's level by its number (lib/preferences.lua). Without the library nothing is hidden.
+  local function userLevel(prefs)
+    local m = getModule()
+    return m and type(m.userLevel) == "function" and m.userLevel(prefs) or 3
+  end
+
+  return { load = load, save = save, defaults = defaults, userLevel = userLevel }
 end
 
 return PreferencesSafe

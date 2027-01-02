@@ -12,6 +12,7 @@ Sets the stick-response dynamics in the active rate profile, whose number appear
 
 *Configuration* → *Flight Tuning* → *Advanced* → *Rates (Advanced)* → *Advanced*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

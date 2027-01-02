@@ -12,6 +12,9 @@ CRSF telemetry link, and the same installation brings a dashboard widget and voi
 announcements. Requirements and installation are in the
 [README](../README.md).
 
+How much of the menu shows is the user level, *Beginner* until another one is saved under
+*System* → *Settings* → [*General*](pages/settings/general.md).
+
 A feature marked *preview* is hidden until it is switched on under *System* → *Settings* →
 *General*. Pages that change the flight controller are read-only while the model is armed, and
 a page that needs a newer MSP API than the flight controller reports is hidden. The full menu,

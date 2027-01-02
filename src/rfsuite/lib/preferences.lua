@@ -102,11 +102,13 @@ local SCHEMA = {
       log_runs                     = 10,
       debug_level                  = "off",
     },
-    -- Read by the connect tasks that copy the craft's name and parameters onto the radio, and
+    -- `user_level`: "beginner", "intermediate" or "advanced", how much of the menu shows (M.userLevel below). Without
+    -- a default, so the file says whether the pilot ever chose one.
+    -- `syncname`, `syncparams`: read by the connect tasks that copy the craft's name and parameters onto the radio, and
     -- written by Setup > Model. They carry no default because neither is a setting of the
     -- radio's: absence is the same as off, and seeding them would write a flag into every
     -- pilot's file for a feature most of them never turn on.
-    optional = { "syncname", "syncparams" },
+    optional = { "user_level", "syncname", "syncparams" },
   },
   localizations = {
     keys = {
@@ -240,6 +242,21 @@ local SCHEMA = {
   developer = { open = true },
 }
 
+-- How many of the menu's entries show: an entry carries the lowest level that shows it (`minLevel` in
+-- app/manifest.lua), and one without it shows on all of them.
+local USER_LEVELS = { beginner = 1, intermediate = 2, advanced = 3 }
+
+--- The pilot's level by its number. Beginner until one is saved, on a new radio and after an update
+--- alike. Where the card holds settings that could not be read, or that are broken, the level is not
+--- known and nothing is hidden: M.load marks such a table with `levelUnknown`. The mark is no section of
+--- the schema, so no save writes it, and a level the pilot saves counts in its place.
+function M.userLevel(prefs)
+  local general = type(prefs) == "table" and prefs.general or nil
+  if type(general) ~= "table" then return USER_LEVELS.advanced end
+  local level = USER_LEVELS[string.lower(tostring(general.user_level))]
+  return level or (prefs.levelUnknown and USER_LEVELS.advanced) or USER_LEVELS.beginner
+end
+
 -- Asked for again where it could not be loaded: this module stays for the whole session, and one pass stopped by the
 -- instruction limit under the load would leave the settings unread until the radio starts again.
 local ConfigStore, store
@@ -336,6 +353,7 @@ end
 function M.unreadDefaults(reason)
   local out = M.defaults()
   out.loadError = reason or "not read"
+  out.levelUnknown = true
   return out
 end
 
@@ -410,6 +428,7 @@ function M.load()
     local out = schemaDefaults()
     -- As below: a save that finds the store loaded by then must not write these over the file.
     out.loadError = "lib/config_store.lua could not be loaded"
+    out.levelUnknown = true
     return out, false
   end
   local path = M.getPath()
@@ -439,6 +458,7 @@ function M.load()
   --                 once the card lists it with content (widgets/dashboard/runtime.lua). A text instead of
   --                 true: the unfinished file this table was read from, or that a save of it began
   --                 to write (M.save below). A file that holds just that is no pilot's and is written over.
+  --                 Only where it is true is this a new radio, whose first file carries Beginner (M.save).
   if info.unread then
     prefs.loadError = "the file could not be read"
   elseif info.error and string.find(info.error, "CPU limit", 1, true) then
@@ -448,6 +468,7 @@ function M.load()
   elseif not info.found and not info.legacy then
     prefs.absentAtLoad = true
   end
+  if info.unread or info.error then prefs.levelUnknown = true end
   M.settleInflight(prefs)
 
   publishIfUnclaimed(prefs)
@@ -486,6 +507,7 @@ local function refusal(prefs, path)
   if type(prefs) == "table" and prefs.loadError == nil then
     if not prefs.absentAtLoad or not store:appeared(path, prefs.absentAtLoad) then return nil end
     prefs.loadError = "listed by the card only after the settings were read"
+    prefs.levelUnknown = true
   end
   local L = _G.rfsuite and _G.rfsuite.Log
   if L and type(L.emitf) == "function" then
@@ -510,6 +532,15 @@ function M.save(prefs)
   local path = M.getPath()
   local why = refusal(prefs, path)
   if why then return false, why, "refused" end
+  -- The first file of a new radio, whoever writes it: its pilot has only ever seen the Beginner menu, which
+  -- a file without a level would pass off as an update (ui/home.lua). That the card holds no file by now
+  -- either, refusal has just asked. Before the text is made below. An unfinished file (a text, M.load) may be
+  -- an older release's and says itself whether a level was chosen.
+  if prefs.absentAtLoad == true and type(prefs.general) == "table" and prefs.general.user_level == nil then
+    prefs.general.user_level = "beginner"
+    local L = _G.rfsuite and _G.rfsuite.Log
+    if L and type(L.emitf) == "function" then L.emitf("rfsuite.preferences", "info", "first settings file of this radio, user level beginner") end
+  end
   ensureUserDir(path)
 
   -- The mark follows the card as the save goes, not behind it, since a pass can be stopped in between. Once the unfinished

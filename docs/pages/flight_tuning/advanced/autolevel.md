@@ -12,6 +12,7 @@ Sets the gains and angle limits for Acro trainer, Angle mode and Horizon mode in
 
 *Configuration* → *Flight Tuning* → *Advanced* → *Autolevel*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

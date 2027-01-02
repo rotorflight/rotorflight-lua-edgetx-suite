@@ -14,6 +14,7 @@ reports which settings it has, and a setting it does not report is not shown.
 
 *Configuration* → *Setup* → *ESC & Motors* → *ESC Tools* → *OMP*
 
+In the menu from user level *Advanced*.
 Lit only while the flight controller reports this ESC telemetry protocol. Read-only while
 the model is armed.
 

@@ -15,6 +15,7 @@ is not set up from a wire that carries nothing, and both from frames that arrive
 
 *System* → *Tools* → *Diagnostics* → *CRSF Sensors*
 
+In the menu from user level *Intermediate*.
 Greyed out until the flight controller answers. Needs MSP API 12.10; greyed out on an older
 flight controller, which does not have this message. Read-only while the model is armed.
 
