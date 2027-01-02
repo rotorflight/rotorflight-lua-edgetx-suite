@@ -51,12 +51,25 @@ local function world()
   Stubs.installTool()
 end
 
--- The pilot's theme is put on the card once: no world clears it.
+-- The pilot's theme is put on the card once: no world clears it. Its settings get two more options than
+-- the sample has, so that a Save stopped half way shows as some of them stored and not all.
+local function withOptions(source)
+  local function put(old, new)
+    local from, to = string.find(source, old, 1, true)
+    assert(from and not string.find(source, old, to + 1, true), "the sample's settings have changed: " .. old)
+    source = string.sub(source, 1, from - 1) .. new .. string.sub(source, to + 1)
+  end
+  put("  bec_warn = 6.5,\n", "  bec_warn = 6.5,\n  second = 90,\n  third = 200,\n")
+  put("{ bec_warn = cfg.bec_warn }", "{ bec_warn = cfg.bec_warn, second = cfg.second, third = cfg.third }")
+  return source
+end
+
 world()
 for _, name in ipairs({ "init", "common", "preflight", "configure" }) do
   local from = assert(io.open("bin/themes/fixtures/srb-rc/" .. name .. ".lua", "rb"))
   local to = assert(io.open("/SCRIPTS/RFSUITE/user/dashboard/srb-rc/" .. name .. ".lua", "wb"))
-  to:write(from:read("a"))
+  local source = string.gsub(from:read("a"), "\r\n", "\n")
+  to:write(name == "configure" and withOptions(source) or source)
   from:close()
   to:close()
 end
@@ -424,7 +437,7 @@ do
   local total = countOf(Page.onSave, ctx)
   local reference = stored()
   checks = checks + 1
-  if reference ~= "cfg_user_srb_rc_bec_warn=6.4 cfg_user_srb_rc_esctemp_max=200 cfg_user_srb_rc_esctemp_warn=90" or #reports ~= 1 then
+  if reference ~= "cfg_user_srb_rc_bec_warn=6.4 cfg_user_srb_rc_second=90 cfg_user_srb_rc_third=200" or #reports ~= 1 then
     fail(label .. ": the unstopped Save stores " .. reference)
   end
   local stops = 0

@@ -4811,8 +4811,6 @@ return {
       critical = "CRITICAL",
       altitude_max = "MAX ALTITUDE",
       bec_warning = "BEC Warning",
-      esc_warning = "ESC Warning",
-      esc_max = "ESC Max",
       -- The adjustment functions the in-flight tuning overlay names on screen. The same
       -- wording as the adjustments page under app.pages.setup_adjustments: the widget ships
       -- without a locale bundle, so every string it shows is resolved into the build at

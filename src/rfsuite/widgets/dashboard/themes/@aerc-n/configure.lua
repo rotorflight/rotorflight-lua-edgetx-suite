@@ -24,8 +24,6 @@ local THEME_DEFAULTS = {
     bec_min = 3.0,
     bec_warn = 6.0,
     bec_max = 13.0,
-    esctemp_warn = 90,
-    esctemp_max = 140,
 }
 
 -- The pages init.lua declares beside Look: what the tiles of each phase show, and the keys.
@@ -42,8 +40,6 @@ local ui = {
         bec_min_tenths = 30,
         bec_warn_tenths = 60,
         bec_max_tenths = 130,
-        esctemp_warn = 90,
-        esctemp_max = 140,
     }
 }
 
@@ -52,6 +48,10 @@ local function clamp(value, minValue, maxValue)
     if value > maxValue then return maxValue end
     return value
 end
+
+-- Each limit stops one step short of its partner, so that the gauge between them has a span to draw.
+local RPM_GAP = 1
+local BEC_GAP = 1
 
 local function loadConfig(prefs)
     if ui.loaded then return end
@@ -64,16 +64,12 @@ local function loadConfig(prefs)
     ui.config.bec_min_tenths = math.floor(((tonumber(cfg.bec_min) or THEME_DEFAULTS.bec_min) * 10) + 0.5)
     ui.config.bec_warn_tenths = math.floor(((tonumber(cfg.bec_warn) or THEME_DEFAULTS.bec_warn) * 10) + 0.5)
     ui.config.bec_max_tenths = math.floor(((tonumber(cfg.bec_max) or THEME_DEFAULTS.bec_max) * 10) + 0.5)
-    ui.config.esctemp_warn = tonumber(cfg.esctemp_warn) or THEME_DEFAULTS.esctemp_warn
-    ui.config.esctemp_max = tonumber(cfg.esctemp_max) or THEME_DEFAULTS.esctemp_max
     
-    ui.config.rpm_min = clamp(ui.config.rpm_min, 0, 20000)
-    ui.config.rpm_max = clamp(ui.config.rpm_max, 1, 20000)
-    ui.config.bec_min_tenths = clamp(ui.config.bec_min_tenths, 20, 150)
+    ui.config.rpm_min = clamp(ui.config.rpm_min, 0, 20000 - RPM_GAP)
+    ui.config.rpm_max = clamp(ui.config.rpm_max, ui.config.rpm_min + RPM_GAP, 20000)
+    ui.config.bec_min_tenths = clamp(ui.config.bec_min_tenths, 20, 150 - BEC_GAP)
     ui.config.bec_warn_tenths = clamp(ui.config.bec_warn_tenths, 20, 150)
-    ui.config.bec_max_tenths = clamp(ui.config.bec_max_tenths, 20, 150)
-    ui.config.esctemp_warn = clamp(ui.config.esctemp_warn, 0, 200)
-    ui.config.esctemp_max = clamp(ui.config.esctemp_max, 1, 200)
+    ui.config.bec_max_tenths = clamp(ui.config.bec_max_tenths, ui.config.bec_min_tenths + BEC_GAP, 150)
     
     ui.loaded = true
 end
@@ -90,8 +86,6 @@ local function saveConfig(ctx)
             bec_min = (tonumber(ui.config.bec_min_tenths) or 30) / 10,
             bec_warn = (tonumber(ui.config.bec_warn_tenths) or 60) / 10,
             bec_max = (tonumber(ui.config.bec_max_tenths) or 130) / 10,
-            esctemp_warn = tonumber(ui.config.esctemp_warn) or THEME_DEFAULTS.esctemp_warn,
-            esctemp_max = tonumber(ui.config.esctemp_max) or THEME_DEFAULTS.esctemp_max,
         })
     end
 end
@@ -101,7 +95,7 @@ local function getRpmMin()
 end
 
 local function setRpmMin(value)
-    ui.config.rpm_min = clamp(tonumber(value) or 0, 0, 20000)
+    ui.config.rpm_min = clamp(tonumber(value) or 0, 0, (tonumber(ui.config.rpm_max) or 3000) - RPM_GAP)
 end
 
 local function getRpmMax()
@@ -109,7 +103,7 @@ local function getRpmMax()
 end
 
 local function setRpmMax(value)
-    ui.config.rpm_max = clamp(tonumber(value) or 3000, 1, 20000)
+    ui.config.rpm_max = clamp(tonumber(value) or 3000, (tonumber(ui.config.rpm_min) or 0) + RPM_GAP, 20000)
 end
 
 local function getBecMin()
@@ -117,7 +111,7 @@ local function getBecMin()
 end
 
 local function setBecMin(value)
-    ui.config.bec_min_tenths = clamp(tonumber(value) or 30, 20, 150)
+    ui.config.bec_min_tenths = clamp(tonumber(value) or 30, 20, (tonumber(ui.config.bec_max_tenths) or 130) - BEC_GAP)
 end
 
 local function getBecWarn()
@@ -133,23 +127,7 @@ local function getBecMax()
 end
 
 local function setBecMax(value)
-    ui.config.bec_max_tenths = clamp(tonumber(value) or 130, 20, 150)
-end
-
-local function getEscWarn()
-    return tonumber(ui.config.esctemp_warn) or 90
-end
-
-local function setEscWarn(value)
-    ui.config.esctemp_warn = clamp(tonumber(value) or 90, 0, 200)
-end
-
-local function getEscMax()
-    return tonumber(ui.config.esctemp_max) or 140
-end
-
-local function setEscMax(value)
-    ui.config.esctemp_max = clamp(tonumber(value) or 140, 1, 200)
+    ui.config.bec_max_tenths = clamp(tonumber(value) or 130, (tonumber(ui.config.bec_min_tenths) or 30) + BEC_GAP, 150)
 end
 
 local M = {}
@@ -287,51 +265,6 @@ function M.build(ctx)
         set = setBecMax,
         display = function(value)
             return string.format("%.1fV", (tonumber(value) or 130) / 10)
-        end
-    })
-
-    -- ESC Temp Section
-    local escSectionTitle = "@AERC Nitro ESC Temperature"
-    if i18n and i18n.t then
-        local translated = i18n.t("widgets.dashboard.esc_temp")
-        if translated and translated ~= "widgets.dashboard.esc_temp" and translated ~= "" then
-            escSectionTitle = translated
-        end
-    end
-
-    Controls.appendSectionHeader(children, x, cursorY, w, escSectionTitle, true, function() end)
-    cursorY = cursorY + Controls.SECTION_H
-
-    local escWarnLabel = "Warning"
-    local escMaxLabel = "Max"
-    if i18n and i18n.t then
-        local warnTranslated = i18n.t("widgets.dashboard.warning")
-        if warnTranslated and warnTranslated ~= "widgets.dashboard.warning" and warnTranslated ~= "" then
-            escWarnLabel = warnTranslated
-        end
-        local maxTranslated = i18n.t("widgets.dashboard.max")
-        if maxTranslated and maxTranslated ~= "widgets.dashboard.max" and maxTranslated ~= "" then
-            escMaxLabel = maxTranslated
-        end
-    end
-
-    cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w, escWarnLabel, {
-        min = 0,
-        max = 200,
-        get = getEscWarn,
-        set = setEscWarn,
-        display = function(value)
-            return tostring(tonumber(value) or 90) .. "°C"
-        end
-    })
-
-    cursorY = cursorY + Controls.appendNumberField(children, x, cursorY, w, escMaxLabel, {
-        min = 1,
-        max = 200,
-        get = getEscMax,
-        set = setEscMax,
-        display = function(value)
-            return tostring(tonumber(value) or 140) .. "°C"
         end
     })
 

@@ -53,6 +53,12 @@ local function clamp(value, minValue, maxValue)
     return value
 end
 
+-- Each limit stops one step short of its partner, so that the gauge between them has a span to draw.
+local RPM_GAP = 1
+local BEC_GAP = 1
+-- The ESC temperature arcs of preflight.lua and inflight.lua start here.
+local ESC_TEMP_FLOOR = 20
+
 local function loadConfig(prefs)
     if ui.loaded then return end
 
@@ -67,13 +73,13 @@ local function loadConfig(prefs)
     ui.config.esctemp_warn = tonumber(cfg.esctemp_warn) or THEME_DEFAULTS.esctemp_warn
     ui.config.esctemp_max = tonumber(cfg.esctemp_max) or THEME_DEFAULTS.esctemp_max
     
-    ui.config.rpm_min = clamp(ui.config.rpm_min, 0, 20000)
-    ui.config.rpm_max = clamp(ui.config.rpm_max, 1, 20000)
-    ui.config.bec_min_tenths = clamp(ui.config.bec_min_tenths, 20, 150)
+    ui.config.rpm_min = clamp(ui.config.rpm_min, 0, 20000 - RPM_GAP)
+    ui.config.rpm_max = clamp(ui.config.rpm_max, ui.config.rpm_min + RPM_GAP, 20000)
+    ui.config.bec_min_tenths = clamp(ui.config.bec_min_tenths, 20, 150 - BEC_GAP)
     ui.config.bec_warn_tenths = clamp(ui.config.bec_warn_tenths, 20, 150)
-    ui.config.bec_max_tenths = clamp(ui.config.bec_max_tenths, 20, 150)
-    ui.config.esctemp_warn = clamp(ui.config.esctemp_warn, 0, 200)
-    ui.config.esctemp_max = clamp(ui.config.esctemp_max, 1, 200)
+    ui.config.bec_max_tenths = clamp(ui.config.bec_max_tenths, ui.config.bec_min_tenths + BEC_GAP, 150)
+    ui.config.esctemp_max = clamp(ui.config.esctemp_max, ESC_TEMP_FLOOR + 1, 200)
+    ui.config.esctemp_warn = clamp(ui.config.esctemp_warn, 0, ui.config.esctemp_max - 1)
     
     ui.loaded = true
 end
@@ -101,7 +107,7 @@ local function getRpmMin()
 end
 
 local function setRpmMin(value)
-    ui.config.rpm_min = clamp(tonumber(value) or 0, 0, 20000)
+    ui.config.rpm_min = clamp(tonumber(value) or 0, 0, (tonumber(ui.config.rpm_max) or 3000) - RPM_GAP)
 end
 
 local function getRpmMax()
@@ -109,7 +115,7 @@ local function getRpmMax()
 end
 
 local function setRpmMax(value)
-    ui.config.rpm_max = clamp(tonumber(value) or 3000, 1, 20000)
+    ui.config.rpm_max = clamp(tonumber(value) or 3000, (tonumber(ui.config.rpm_min) or 0) + RPM_GAP, 20000)
 end
 
 local function getBecMin()
@@ -117,7 +123,7 @@ local function getBecMin()
 end
 
 local function setBecMin(value)
-    ui.config.bec_min_tenths = clamp(tonumber(value) or 30, 20, 150)
+    ui.config.bec_min_tenths = clamp(tonumber(value) or 30, 20, (tonumber(ui.config.bec_max_tenths) or 130) - BEC_GAP)
 end
 
 local function getBecWarn()
@@ -133,7 +139,7 @@ local function getBecMax()
 end
 
 local function setBecMax(value)
-    ui.config.bec_max_tenths = clamp(tonumber(value) or 130, 20, 150)
+    ui.config.bec_max_tenths = clamp(tonumber(value) or 130, (tonumber(ui.config.bec_min_tenths) or 30) + BEC_GAP, 150)
 end
 
 local function getEscWarn()
@@ -141,7 +147,7 @@ local function getEscWarn()
 end
 
 local function setEscWarn(value)
-    ui.config.esctemp_warn = clamp(tonumber(value) or 90, 0, 200)
+    ui.config.esctemp_warn = clamp(tonumber(value) or 90, 0, (tonumber(ui.config.esctemp_max) or 140) - 1)
 end
 
 local function getEscMax()
@@ -149,7 +155,7 @@ local function getEscMax()
 end
 
 local function setEscMax(value)
-    ui.config.esctemp_max = clamp(tonumber(value) or 140, 1, 200)
+    ui.config.esctemp_max = clamp(tonumber(value) or 140, math.max(ESC_TEMP_FLOOR, getEscWarn()) + 1, 200)
 end
 
 local M = {}
