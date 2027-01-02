@@ -99,9 +99,8 @@ for _, screen in ipairs(SCREENS) do
         check(free >= GAP or full and free >= 0, label .. ": the message ends above what follows", free .. " px free, " .. rows .. " row(s)")
         if free < GAP then touching = touching + 1 end
         check(button.y + button.h <= box.y + box.h, label .. ": the button stands in the box")
-        if box.h <= h - 16 then
-          check(box.y >= header and box.y + box.h <= screen.h, label .. ": the box stands on the screen", box.y .. " + " .. box.h)
-        end
+        check(box.h <= h - 16 and box.y >= header and box.y + box.h <= screen.h and box.x >= 0 and box.x + box.w <= screen.w,
+          label .. ": the box stands on the screen", string.format("%d + %d, %d + %d", box.x, box.w, box.y, box.h))
       end
     end
   end
