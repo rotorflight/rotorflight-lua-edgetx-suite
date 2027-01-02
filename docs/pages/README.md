@@ -95,7 +95,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Power → Alerts | [setup/power/alerts.md](setup/power/alerts.md) | yes | always available | written |
 | Power → Sources | [setup/power/sources.md](setup/power/sources.md) | yes | read-only while armed | written |
 | Power → SmartFuel | [setup/power/smartfuel.md](setup/power/smartfuel.md) | yes | from user level Intermediate, read-only while armed, needs MSP API 12.09 | written |
-| Power → Preferences | [setup/power/preferences.md](setup/power/preferences.md) | yes | from user level Intermediate, always available | written |
+| Power → Preferences | [setup/power/preferences.md](setup/power/preferences.md) | yes | from user level Intermediate | written |
 | ESC & Motors → Throttle | [setup/esc_motors/throttle.md](setup/esc_motors/throttle.md) | yes | from user level Intermediate, read-only while armed | written |
 | ESC & Motors → Telemetry | [setup/esc_motors/telemetry.md](setup/esc_motors/telemetry.md) | yes | from user level Intermediate, read-only while armed | written |
 | ESC & Motors → RPM | [setup/esc_motors/rpm.md](setup/esc_motors/rpm.md) | yes | from user level Intermediate, read-only while armed | written |
@@ -141,7 +141,7 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Diagnostics → SmartFuel | `tools/diagnostics/smartfuel.md` | no | from user level Intermediate, needs the flight controller, read-only while armed, needs MSP API 12.09 | to write |
 | Diagnostics → CRSF Sensors | [tools/diagnostics/crsf_sensors.md](tools/diagnostics/crsf_sensors.md) | yes | from user level Intermediate, needs the flight controller, read-only while armed, needs MSP API 12.10 | written |
 | Diagnostics → System Status | [tools/diagnostics/system_status.md](tools/diagnostics/system_status.md) | yes | from user level Intermediate, read-only while armed; the sensors need MSP API 12.10 | written |
-| Diagnostics → Session Logs | [tools/diagnostics/session_logs.md](tools/diagnostics/session_logs.md) | yes | from user level Intermediate, always available | written |
+| Diagnostics → Session Logs | [tools/diagnostics/session_logs.md](tools/diagnostics/session_logs.md) | yes | from user level Intermediate | written |
 | Diagnostics → Info | [tools/diagnostics/info.md](tools/diagnostics/info.md) | yes | from user level Intermediate, read-only while armed | written |
 
 ## System → Logs
@@ -163,17 +163,17 @@ a page file are in [_template.md](../_template.md), and the mechanics are explai
 | Dashboard → Standby screen | [settings/dashboard/standby.md](settings/dashboard/standby.md) | yes | always available | written |
 | Dashboard → In-Flight Tuning | [settings/dashboard/inflight.md](settings/dashboard/inflight.md) | yes | preview switch *In-flight tuning* | written |
 | Localization | [settings/localization.md](settings/localization.md) | yes | always available | written |
-| Audio → Volume | [settings/audio/volume.md](settings/audio/volume.md) | yes | from user level Intermediate, always available | written |
-| Audio → Events → On Connect | `settings/audio/events/connect.md` | yes | from user level Intermediate, always available | to write |
-| Audio → Events → Arming | `settings/audio/events/arming.md` | yes | from user level Intermediate, always available | to write |
-| Audio → Events → Governor | `settings/audio/events/governor.md` | yes | from user level Intermediate, always available | to write |
-| Audio → Events → Voltage | `settings/audio/events/voltage.md` | yes | from user level Intermediate, always available | to write |
-| Audio → Events → Profiles | `settings/audio/events/profiles.md` | yes | from user level Intermediate, always available | to write |
-| Audio → Events → ESC | `settings/audio/events/esc.md` | yes | from user level Intermediate, always available | to write |
-| Audio → Events → Adjustments | `settings/audio/events/adjustment.md` | yes | from user level Intermediate, always available | to write |
-| Audio → Events → SmartFuel | [settings/audio/events/fuel.md](settings/audio/events/fuel.md) | yes | from user level Intermediate, always available | written |
-| Audio → Events → Link | `settings/audio/events/link.md` | yes | from user level Intermediate, always available | to write |
-| Audio → Events → Rescue | [settings/audio/events/rescue.md](settings/audio/events/rescue.md) | yes | from user level Intermediate, always available | written |
+| Audio → Volume | [settings/audio/volume.md](settings/audio/volume.md) | yes | from user level Intermediate | written |
+| Audio → Events → On Connect | `settings/audio/events/connect.md` | yes | from user level Intermediate | to write |
+| Audio → Events → Arming | `settings/audio/events/arming.md` | yes | from user level Intermediate | to write |
+| Audio → Events → Governor | `settings/audio/events/governor.md` | yes | from user level Intermediate | to write |
+| Audio → Events → Voltage | `settings/audio/events/voltage.md` | yes | from user level Intermediate | to write |
+| Audio → Events → Profiles | `settings/audio/events/profiles.md` | yes | from user level Intermediate | to write |
+| Audio → Events → ESC | `settings/audio/events/esc.md` | yes | from user level Intermediate | to write |
+| Audio → Events → Adjustments | `settings/audio/events/adjustment.md` | yes | from user level Intermediate | to write |
+| Audio → Events → SmartFuel | [settings/audio/events/fuel.md](settings/audio/events/fuel.md) | yes | from user level Intermediate | written |
+| Audio → Events → Link | `settings/audio/events/link.md` | yes | from user level Intermediate | to write |
+| Audio → Events → Rescue | [settings/audio/events/rescue.md](settings/audio/events/rescue.md) | yes | from user level Intermediate | written |
 
 ## System → Developer
 

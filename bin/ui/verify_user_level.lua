@@ -592,6 +592,15 @@ do
   level()
   state.menu.setUserLevel(3)
   check(level() == 3, "a screen gives the menu a level only where the settings changed theirs", state.menu.userLevel)
+  -- A word nobody knows reads as Beginner in the menu and on the page, and the next Save writes what the page shows.
+  state = start("expert")
+  page = assert(loadScript(pagePath, "t"))()
+  ctx.preferences, ctx.menu, ctx.savePreferences = state.preferences, state.menu, _G.rfsuite.savePreferences
+  field = choice()
+  check(field and field.get() == 1 and state.menu.userLevel == 1, "an unknown word shows as Beginner, as in the menu", field and field.get())
+  page.onSave(ctx)
+  check(string.find(readCard(PREF), 'user_level = "beginner"', 1, true) ~= nil and not string.find(readCard(PREF), "expert", 1, true),
+    "and a Save writes the level that stands there", readCard(PREF))
   -- Over a broken file the page says what the menu does, and its Save stores what it says.
   world({ [PREF] = "return { general = " })
   Home.init({ hosted = true })

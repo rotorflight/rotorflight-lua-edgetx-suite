@@ -80,13 +80,14 @@ local function ensureDeps()
   end
 end
 
+local LEVELS = { "beginner", "intermediate", "advanced" }
+
 -- Loads all settings from preferences using the schema — no manual field list.
 local function copyFromPrefs(prefs)
   Common.readSettings(prefs, "general", CONFIG_SCHEMA, ui.config)
-  -- Settings that were not read, or a broken file: shown as the menu takes it (lib/preferences.lua).
-  if type(prefs) == "table" and prefs.levelUnknown and (type(prefs.general) ~= "table" or prefs.general.user_level == nil) then
-    ui.config.user_level = "advanced"
-  end
+  -- The level as the menu takes it (lib/preferences.lua), also where the file holds no level, one nobody knows,
+  -- or could not be read: what the row shows is what Save writes.
+  ui.config.user_level = LEVELS[_G.rfsuite.require("lib/preferences.lua").userLevel(prefs)]
 end
 
 local function ensureLoaded(prefs)
@@ -119,10 +120,7 @@ local function getValueSetter(key)
 end
 
 -- ─── The user level ──────────────────────────────────────────────────────────
--- The page's first row, above the sections, so that a pilot who misses a page finds it. A value the
--- list does not hold counts as the default everywhere (lib/preferences.lua), and so it does here.
-local LEVELS = { beginner = true, intermediate = true, advanced = true }
-
+-- The page's first row, above the sections, so that a pilot who misses a page finds it.
 local function buildUserLevel(cursorY, children, x, w, i18n)
   return cursorY + Controls.appendComboSelect(children, x, cursorY, w,
     t(i18n, "user_level", "User level"),
@@ -131,7 +129,7 @@ local function buildUserLevel(cursorY, children, x, w, i18n)
       { value = "intermediate", label = t(i18n, "user_level_intermediate", "Intermediate") },
       { value = "advanced", label = t(i18n, "user_level_advanced", "Advanced") },
     },
-    LEVELS[ui.config.user_level] and ui.config.user_level or "beginner",
+    ui.config.user_level,
     ui.runtime.getValueSetter("user_level"),
     { helpText = t(i18n, "help_user_level", "How much of the menu shows. Beginner: what a first setup needs. Intermediate adds the pages for tuning and checking, Advanced all others. Nothing hidden loses its setting.") }
   )
