@@ -456,7 +456,7 @@ return {
     ["page.settings_dashboard_settings_page.build"] = { target = 18650, measured = 12895 },
     ["page.settings_dashboard_standby_page.build"] = { target = 14900, measured = 11763 },
     ["page.settings_dashboard_theme_page.build"] = { target = 13250, measured = 10585 },
-    ["page.settings_general_page.build"] = { target = 3150, measured = 2503, proposed = 2200 },
+    ["page.settings_general_page.build"] = { target = 4300, measured = 3416, proposed = 2200 },
     ["page.settings_localization_page.build"] = { target = 2350, measured = 1878 },
     ["page.setup_accelerometer_page.build"] = { target = 4050, measured = 3240 },
     ["page.setup_alignment_page.build"] = { target = 20000, measured = 16113 },

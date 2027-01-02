@@ -12,6 +12,7 @@ Sets how combined roll and pitch inputs are processed in the active rate profile
 
 *Configuration* → *Flight Tuning* → *Advanced* → *Rates (Advanced)* → *Cyclic Behaviour*
 
+In the menu from user level *Advanced*.
 Read-only while the model is armed.
 
 ## Settings

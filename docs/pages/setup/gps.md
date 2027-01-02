@@ -12,6 +12,7 @@ Where the flight controller takes its GPS data from, and how it sets the receive
 
 *Configuration* → *Setup* → *GPS*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings

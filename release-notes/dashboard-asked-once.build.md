@@ -1,0 +1,1 @@
+- **The dashboard leaves a little more room under EdgeTX's instruction limit in every call (`widgets/dashboard`)**

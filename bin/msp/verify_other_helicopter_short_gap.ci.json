@@ -1,0 +1,7 @@
+{
+  "id": "other-helicopter-short-gap",
+  "name": "Another helicopter behind a short loss of the link",
+  "commands": [
+    "lua5.3 bin/msp/verify_other_helicopter_short_gap.lua"
+  ]
+}

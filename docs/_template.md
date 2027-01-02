@@ -19,6 +19,7 @@ sidebar_position: <order of the tile in its menu, times 10>
        lockedWhileArmed = true        -> Read-only while the model is armed.
        minApiVersion = { 12, 0, 9 }   -> Needs MSP API 12.09; hidden on an older flight controller.
        visibleWhen = "preview..."     -> Hidden until *System* → *Settings* → *General* → *Preview* → *<Feature>* is on.
+       minLevel = 2 or 3              -> In the menu from user level *Intermediate* (or *Advanced*); also where a menu above it says so.
        hideWhenDisabled = true        -> Not listed at all while its condition is off.
        enabledWhen = "escProto<n>"    -> Lit only while the flight controller reports this ESC telemetry protocol.
        enabledWhen = "escProtoAm32"   -> Lit only while the flight controller reports BLHELI32 or GOOSKY.

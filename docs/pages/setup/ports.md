@@ -13,6 +13,7 @@ opens it to move a receiver, a GPS, an ESC telemetry line or a blackbox logger t
 
 *Configuration* → *Setup* → *Ports*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings

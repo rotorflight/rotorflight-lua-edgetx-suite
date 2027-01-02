@@ -107,9 +107,9 @@ high enough, the model name the flight controller reports.
 | Restart the radio | That is through, and the link stays down until the radio has been restarted (see [What not to do](#what-not-to-do)). If copying your data to the new folder failed, the tool says so once when it opens (see [Configuration files](../reference/configuration-files.md#the-move-to-scriptsrfsuite)). |
 | Waiting for MSP link | No link to the flight controller yet: the receiver is off, not bound, or the telemetry link is down. |
 | Loading data... (n/m) | Linked; the connect chain is reading the flight controller's configuration, step *n* of *m*. |
-| No MSP reply | The link is up, but the flight controller did not answer an MSP request while the connect chain was running. |
+| No MSP reply | The link is up, but the flight controller did not answer an MSP request while the connect chain was running, or the chain finished with something missing. |
 | MSP API x.y not supported | The flight controller's firmware is older than RFSuite supports (see the requirements in the README). |
-| Connected | Linked, and the connect chain has finished. |
+| Connected | Linked, and the connect chain has finished. Also shown when the list of its steps could not be loaded from the SD card, so that none of them ran; where the [log](../troubleshooting/collecting-logs.md) is written to the card, it then has a line with `manifest missing` or `invalid manifest`. |
 
 A zone in the top bar has room for one status line. Where *Preparing suite* or *Restart the radio*
 does not fit on that line, the tile shows *Preparing* or *Restart* instead; a top-bar widget made

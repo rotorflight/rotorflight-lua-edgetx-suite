@@ -1,0 +1,1 @@
+- **The service widget says *Connected* once the connection is complete, instead of *Loading data... (10/10)* for good (`widgets/service`)** (#1327)

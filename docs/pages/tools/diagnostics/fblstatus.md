@@ -13,13 +13,15 @@ processor is. Open it when the model does not arm, or before a flight that is to
 
 *System* → *Tools* → *Diagnostics* → *FBL Status*
 
+In the menu from user level *Intermediate*.
 Greyed out until the flight controller answers. Read-only while the model is armed.
 
 ## What it shows
 
 The page has no settings. It asks the flight controller once when it opens; *Reload* in the header
-asks again, and so does the page itself behind a short gap in the connection. A longer one closes the
-page. A dash stands for what could not be read. The `?` in the header explains the rows.
+asks again, and so does the page itself behind a short gap in the connection. The page closes when the
+suite ends the connection or confirms that a different flight controller has taken over after a short gap. A
+dash stands for what could not be read. The `?` in the header explains the rows.
 
 | Row | What it shows |
 | --- | --- |

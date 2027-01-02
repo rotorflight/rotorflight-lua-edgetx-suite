@@ -10,7 +10,7 @@
 --
 -- What is checked:
 --   held page    a save notice holds the page over the loss; after it Save, Back, Reload, a live change;
---   open page    the same without a notice, after a loss too short for the page to be closed;
+--   open page    the same without a notice, after a loss too short for the page to be closed; the id of another board closes it;
 --   restart      the link goes during the clock read before the restart;
 --   save's link  each write, commit and restart of a save names the link its page was opened on; red if one
 --                of the fields in tasks/msp/save_pipeline.lua is missing, for example after a merge;
@@ -19,7 +19,7 @@
 --   link down    a request queued while the link is down is for the board that was there;
 --   read on B    a page that could read while another board was on the link saves nothing on A;
 --   battery      a profile pressed in the dashboard's menu goes only to the board its capacities were read on,
---                after a short and after a long gap;
+--                after a short and after a long gap; after the short one the first board's are no longer offered;
 --   one board    two losses in one flight, in every order, keep its log entry and its values; a short gap
 --                starts nothing over;
 --   others       a clock write for board B goes out although a page of board A is open;
@@ -91,7 +91,7 @@ do
 end
 
 -- No notice at all: the loss is too short for the page to be closed, and the pilot goes on.
-for _, when in ipairs({ "at once", "once the board has given its id" }) do
+for _, when in ipairs({ "at once", "while the board gives no id", "once the board has given its id" }) do
   openPage("setup_mixer_trims_page")
   local ui = find(w.page.onSave, "ui")
   ui.config.swash_trim_0 = ui.config.swash_trim_0 + 7
@@ -101,11 +101,14 @@ for _, when in ipairs({ "at once", "once the board has given its id" }) do
   check(pageOpen(), "open page: a loss of a second and a half leaves it open (control, " .. when .. ")")
   local from = w.cycle
   back("B")
+  if when == "while the board gives no id" then w.mute[UID] = true end
   run(when == "at once" and 1 or 60)
-  check(samePage(), "open page: it is still the one that is up (control, " .. when .. ")")
-  save()
+  local named = when == "once the board has given its id"
+  check(samePage() == not named, "open page: it is " .. (named and "closed" or "still the one that is up (control)") .. ", " .. when)
+  if not named then save() end
   run(120)
-  check(got("B", from, PAGE_WRITES) == "", "open page: Save " .. when .. " sends nothing to another board", got("B", from, PAGE_WRITES))
+  check(got("B", from, PAGE_WRITES) == "", "open page: " .. (named and "nothing is sent to another board as it closes"
+    or "Save " .. when .. " sends nothing to another board"), got("B", from, PAGE_WRITES))
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -419,20 +422,45 @@ for _, byCapacity in ipairs({ false, true }) do
   end
 end
 
--- The second board does not answer the reads that come before its battery configuration, so what is offered is still
--- what the first one had; the long gap runs the connect sequence again, the short one does not.
+-- The second board does not answer the reads that come before its battery configuration. After the long gap what is offered is
+-- still what the first one had; after the short one its id has cleared that.
+-- A row of the menu that was drawn before the gap is pressed behind it as well.
+local function firstRow()
+  return assert(_G.rfsuite.require("widgets/dashboard/fullscreen_menu.lua").entry(w.widget, "battery_profile").options(w.widget)[1])
+end
 for _, gap in ipairs({ 15, 60 }) do
   newWorld()
   w.full = true
   run(20)
+  local row = firstRow()
   lose(gap)
   local from = w.cycle
   w.board, w.mute, w.linkDown = "B", { [101] = true, [73] = true }, false
   run(60)
-  local offered = pressProfile()
-  check(offered > 0, "battery: after " .. gap / 10 .. " s the menu still offers the first board's profiles (control)", offered)
+  row.press(function() end)
   run(80)
-  check(got("B", from, CHOICE) == "", "battery: one pressed after " .. gap / 10 .. " s does not reach the second board", got("B", from, CHOICE))
+  check(got("B", from, CHOICE) == "", "battery: a row from before the gap of " .. gap / 10 .. " s does not reach the second board",
+    got("B", from, CHOICE))
+  local offered = pressProfile()
+  if gap == 15 then check(offered == 0, "battery: after 1.5 s the menu offers none of the first board's profiles", offered)
+  else check(offered > 0, "battery: after " .. gap / 10 .. " s the menu still offers the first board's profiles (control)", offered) end
+  run(80)
+  check(got("B", from, CHOICE) == "", "battery: " .. (gap == 15 and "nothing is sent" or "one pressed is not sent") .. " to the second board after "
+    .. gap / 10 .. " s", got("B", from, CHOICE))
+end
+-- Control: the same row, the same board back.
+do
+  newWorld()
+  w.full = true
+  run(20)
+  local row = firstRow()
+  lose(15)
+  back("A")
+  run(60)
+  local from = w.cycle
+  row.press(function() end)
+  run(80)
+  check(got("A", from, CHOICE) == "176 250", "battery: a row from before the gap reaches its own board (control)", got("A", from, CHOICE))
 end
 
 do
@@ -626,6 +654,7 @@ for _, how in ipairs({ "the tool opened again", "the tool left open" }) do
     run(60)
     w.home = w.widget._toolHost.home
     w.state = find(w.home.run, "state")
+    w.state.menu.setUserLevel(3)
   else
     assert(w.state.menu.openRootEntry("configuration", "setup") and w.state.menu.openEntry("ports"), "the menu refused Ports")
     hidden("scheduleBuildUI")(false)
@@ -785,16 +814,24 @@ do
   check(calls == 0, "left behind: its Save is not run for that one either", calls)
 end
 
--- These hold the radio's own settings: another flight controller does not stop their Save.
-for menuId, ready in pairs({ alerts_setup_step_01_page = true, tools_flight_log_page = true, setup_mixer_trims_page = false }) do
-  openPage(menuId)
-  local page = w.page
-  check(hidden("checkPageSaveReady")(page) == true, "left behind: " .. menuId .. " can be saved on its board (control)")
-  lose(15)
-  back("B")
-  run(200)
-  check(pageOpen() and Msp().pageGivenUp() == true, "left behind: " .. menuId .. " stands while another board is there (control)")
-  check(hidden("checkPageSaveReady")(page) == ready, "left behind: its Save is " .. (ready and "not " or "") .. "refused, " .. menuId)
+-- The first two hold the radio's own settings: another flight controller does not stop their Save. One that gives its id closes the
+-- page, but for one that goes on without a connection.
+for _, named in ipairs({ false, true }) do
+  for menuId, ready in pairs({ alerts_setup_step_01_page = true, tools_flight_log_page = true, setup_mixer_trims_page = false }) do
+    openPage(menuId)
+    local page, label = w.page, menuId .. (named and ", with its id" or ", without an id")
+    check(hidden("checkPageSaveReady")(page) == true, "left behind: " .. menuId .. " can be saved on its board (control)")
+    lose(15)
+    back("B")
+    if not named then w.mute[UID] = true end
+    run(200)
+    if named and page.handlesDisconnect ~= true then
+      check(not pageOpen(), "left behind: another board closes " .. label)
+    else
+      check(pageOpen() and Msp().pageGivenUp() == true, "left behind: " .. label .. ", stands while another board is there (control)")
+      check(hidden("checkPageSaveReady")(page) == ready, "left behind: its Save is " .. (ready and "not " or "") .. "refused, " .. label)
+    end
+  end
 end
 -- Its menu is only there for a developer, so only its word is asked.
 check(_G.rfsuite.require("app/pages/developer/developer_settings/page.lua").savesForRadio == true, "left behind: nor that of the developer settings")
@@ -838,8 +875,14 @@ for _, board in ipairs({ "A", "B" }) do
   if board == "A" then
     check(page.reply == table.concat(changed, ","), "cache: the page opened then shows what the flight controller has now", page.reply)
   else
-    check(page.reply == nil and page.reason == "withheld" and runtime.pageGivenUp() == true,
+    -- Its request goes with the link that the other one's id ends, and asked again it is not for that one.
+    check(page.reply == nil and page.reason == "cleared" and runtime.pageGivenUp() == true,
       "cache: on another one it gets nothing, and its Save is refused", tostring(page.reply) .. " " .. tostring(page.reason))
+    local once, from = { client = "opened_then" }, w.cycle
+    ask(once)
+    run(60)
+    check(once.reply == nil and once.reason == "withheld" and got("B", from, { [READ] = true }) == "",
+      "cache: nor does it when it asks again", tostring(once.reply) .. " " .. tostring(once.reason))
   end
 end
 

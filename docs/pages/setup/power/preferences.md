@@ -15,6 +15,7 @@ set to allow.
 
 *Configuration* → *Setup* → *Power* → *Preferences*
 
+In the menu from user level *Intermediate*.
 Always available.
 
 ## Settings

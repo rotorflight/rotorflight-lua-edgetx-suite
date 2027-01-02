@@ -61,6 +61,8 @@ function MenuRegistry.new(manifest, i18n, options)
     sections = manifest.sections or {},
     menus = menus,
     conditions = options.conditions or {},
+    -- The pilot's level, 1 Beginner to 3 Advanced (lib/preferences.lua); without one nothing is hidden.
+    userLevel = options.userLevel or 3,
     activeSectionId = nil,
     currentMenuId = nil,
     currentEntryId = nil,
@@ -172,15 +174,37 @@ function MenuRegistry.new(manifest, i18n, options)
     end
   end
 
+  local isEntryOffered, isEntryVisible, isEntryEnabled
+
   -- Whether the armed state is a reason this entry is unavailable. Kept apart from
   -- isEntryEnabled because "disabled" has more than one cause and the card has to be able to
   -- say which: a tile greyed because no flight controller answered is a different message to
   -- the pilot than a tile locked because the craft is in the air.
-  local function isEntryLockedByArm(entry)
-    if type(entry) ~= "table" then
+  --
+  -- An entry that opens a menu is locked as well where every entry that menu shows is: it would
+  -- open onto a screen of locks. What the pilot's level hides does not count, so a page that stays
+  -- open while armed keeps its menu open only on the levels that show it. With `anyLevel` (mayOpen) it
+  -- counts all the same. `depth` ends a manifest that links menus in a circle.
+  local function isEntryLockedByArm(entry, anyLevel, depth)
+    if type(entry) ~= "table" or self.conditions.modelArmed ~= true then
       return false
     end
-    return entry.lockedWhileArmed == true and self.conditions.modelArmed == true
+    if entry.lockedWhileArmed == true then return true end
+    depth = depth or 0
+    local menu = entry.menuId and self.menus[entry.menuId]
+    local entries = menu and menu.pages
+    if not entries or depth > 8 then return false end
+    local any = false
+    local counts = anyLevel == true and isEntryOffered or isEntryVisible
+    for i = 1, #entries do
+      local below = entries[i]
+      -- Not on the menu for another reason than the lock, which is the question here.
+      if counts(below) and (below.hideWhenDisabled ~= true or isEntryEnabled(below, false)) then
+        if not isEntryLockedByArm(below, anyLevel, depth + 1) then return false end
+        any = true
+      end
+    end
+    return any
   end
 
   -- Whether the entry is marked as done. `doneWhen` names a condition, or is a function of the
@@ -207,7 +231,7 @@ function MenuRegistry.new(manifest, i18n, options)
   -- `visibleWhen` names the single condition that decides whether the entry exists, and an entry
   -- it hides is not merely undrawn: navigation refuses it and the cursor skips it, so an id that
   -- cannot be seen cannot be opened either.
-  local function isEntryVisible(entry)
+  isEntryOffered = function(entry)
     if type(entry) ~= "table" then
       return false
     end
@@ -228,7 +252,15 @@ function MenuRegistry.new(manifest, i18n, options)
     return true
   end
 
-  local function isEntryEnabled(entry)
+  -- Whether the entry is on the menu for this pilot: offered, and not above the pilot's level. The
+  -- level is a field of its own beside `visibleWhen`, because an entry can carry both, and because it
+  -- hides the tile only: what is opened from outside the menu is asked with isEntryOffered (mayOpen).
+  isEntryVisible = function(entry)
+    return isEntryOffered(entry) and (entry.minLevel or 1) <= self.userLevel
+  end
+
+  -- `locked`: what isEntryLockedByArm says, from a caller that has asked it already.
+  isEntryEnabled = function(entry, locked)
     if type(entry) ~= "table" then
       return false
     end
@@ -236,7 +268,8 @@ function MenuRegistry.new(manifest, i18n, options)
     -- AND-ed with whatever the entry already carries, and checked first because it is the
     -- one reason that outranks the others: entering such an entry can put MSP on the wire,
     -- and every pushed MSP frame is sent instead of an RC channels frame for that slot.
-    if isEntryLockedByArm(entry) then
+    if locked == nil then locked = isEntryLockedByArm(entry) end
+    if locked then
       return false
     end
 
@@ -267,6 +300,17 @@ function MenuRegistry.new(manifest, i18n, options)
     end
 
     return true
+  end
+
+  -- `anyLevel` is for a page opened from outside the menu, by a key of the dashboard or a button of
+  -- another page: the pilot asked for that page, so it opens on every level. Every other condition holds.
+  local function mayOpen(entry, anyLevel)
+    if anyLevel == true then
+      if not isEntryOffered(entry) then return false end
+    elseif not isEntryVisible(entry) then
+      return false
+    end
+    return isEntryEnabled(entry, isEntryLockedByArm(entry, anyLevel))
   end
 
   local function resolveTitle(entry)
@@ -434,7 +478,8 @@ function MenuRegistry.new(manifest, i18n, options)
 
       for j = 1, #entries do
         local p = entries[j]
-        local enabled = isEntryEnabled(p)
+        local locked = isEntryLockedByArm(p)
+        local enabled = isEntryEnabled(p, locked)
         if isEntryVisible(p) and not (enabled == false and p.hideWhenDisabled == true) then
           cards[#cards + 1] = {
           id = p.id,
@@ -446,7 +491,7 @@ function MenuRegistry.new(manifest, i18n, options)
             icon = resolveIconPath(iconRoot, p.icon, p.menuId),
             isMenu = p.menuId ~= nil,
             enabled = enabled,
-            lockedByArm = isEntryLockedByArm(p),
+            lockedByArm = locked,
             done = isEntryDone(p)
           }
         }
@@ -469,7 +514,7 @@ function MenuRegistry.new(manifest, i18n, options)
     return groups
   end
 
-  function self.openRootEntry(sectionId, entryId)
+  function self.openRootEntry(sectionId, entryId, anyLevel)
     local section = getSectionById(sectionId)
     if not section then return false end
 
@@ -477,7 +522,7 @@ function MenuRegistry.new(manifest, i18n, options)
     for i = 1, #entries do
       local entry = entries[i]
       if entry.id == entryId then
-        if not isEntryVisible(entry) or not isEntryEnabled(entry) then
+        if not mayOpen(entry, anyLevel) then
           return false
         end
 
@@ -500,12 +545,12 @@ function MenuRegistry.new(manifest, i18n, options)
     return false
   end
 
-  function self.openEntry(id)
+  function self.openEntry(id, anyLevel)
     local entries = getCurrentEntries()
     for i = 1, #entries do
       local entry = entries[i]
       if entry.id == id then
-        if not isEntryVisible(entry) or not isEntryEnabled(entry) then
+        if not mayOpen(entry, anyLevel) then
           return false
         end
 
@@ -592,8 +637,10 @@ function MenuRegistry.new(manifest, i18n, options)
 
   -- The card of entry `p` at position `i` of its menu, or nil for an entry the menu does not show.
   local function makeCard(p, i, iconRoot)
-    local enabled = isEntryEnabled(p)
-    if isEntryVisible(p) and not (enabled == false and p.hideWhenDisabled == true) then
+    if not isEntryVisible(p) then return nil end
+    local locked = isEntryLockedByArm(p)
+    local enabled = isEntryEnabled(p, locked)
+    if not (enabled == false and p.hideWhenDisabled == true) then
       local row = p.row or math.floor((i - 1) / 3) + 1
       local col = p.col or ((i - 1) % 3) + 1
       return {
@@ -605,7 +652,7 @@ function MenuRegistry.new(manifest, i18n, options)
           icon = resolveIconPath(iconRoot, p.icon, p.menuId),
           isMenu = p.menuId ~= nil,
           enabled = enabled,
-          lockedByArm = isEntryLockedByArm(p),
+          lockedByArm = locked,
           done = isEntryDone(p)
         }
       }
@@ -775,6 +822,14 @@ function MenuRegistry.new(manifest, i18n, options)
     self._conditionsVersion = self._conditionsVersion + 1
     invalidateCaches()
     self.conditions[key] = nextValue
+  end
+
+  -- The pilot's level, in the order setCondition writes in and for its reason.
+  function self.setUserLevel(level)
+    if self.userLevel == level then return end
+    self._conditionsVersion = self._conditionsVersion + 1
+    invalidateCaches()
+    self.userLevel = level
   end
 
   return self

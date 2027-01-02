@@ -445,16 +445,17 @@ original connection, as described in [Flight Log](../pages/tools/flight_log.md).
 If the model-settings target cannot be loaded, the card write reports that dependency as
 unavailable. The provisional choice can be picked again once the target is available.
 
-After a gap of less than two seconds the suite keeps what it has read at connect and what the radio has
-received as telemetry, also when another helicopter has taken the place of the first. Until the next longer
-gap, or until the new one has sent its own, these are still the values of the first one: the battery warnings,
-the pilot configuration, the battery capacities, the active profiles. A page opened then can show some of
-them and save them to the second one, for example **Tools > Select Profile** or a page under **Setup >
-Power**.
-If the identity check before a save confirms a different flight controller, the suite clears the old
-controller's connect data and reads the new controller's configuration, including its name and battery
-capacities, as soon as the connection is ready and the model is disarmed. Telemetry received by the radio
-can still show values from the previous helicopter until new telemetry arrives.
+After a gap of less than two seconds the suite keeps what it has read at connect: the battery warnings, the
+pilot configuration, the battery capacities, the active profiles. When an id other than the last one known comes, in
+answer to the suite's own question behind the gap or to the identity check before a save, the suite clears all of
+that and reads the configuration of the new flight controller, as on any connect. The dashboard goes back to its
+waiting screen meanwhile, and a page opened in the first moments behind the change can close. Armed before its
+battery settings are read, the new helicopter has no low-voltage alert in that flight, not even by the settings of
+the first one.
+The suite's own question waits while it sees the model as armed, so a helicopter that answers armed is flown with the
+values of the first one. If either of the two never gives its id, that question cannot confirm the change, and the
+values of the first one can remain until a page reads them again or the connection ends. A page opened then can show some of them and save them to it, for example a page under **Setup > Power**.
+Telemetry received by the radio can still show values from the previous helicopter until new telemetry arrives.
 Leave a helicopter off for a few seconds before connecting the next.
 
 **Closing the tool that was opened from the radio's Tools page** ends its connection to the flight controller too. It

@@ -1,0 +1,1 @@
+- **New user level under Settings > General: the menu starts on Beginner, after an update too; Advanced brings back every page (`settings/general`)**

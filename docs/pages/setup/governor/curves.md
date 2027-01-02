@@ -15,6 +15,7 @@ of its travel to the top. Governor bypass is a flight mode; its switch is set up
 
 *Configuration* → *Setup* → *Governor* → *Bypass Curve*
 
+In the menu from user level *Intermediate*.
 Read-only while the model is armed.
 
 ## Settings
