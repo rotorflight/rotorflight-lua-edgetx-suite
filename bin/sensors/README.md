@@ -131,7 +131,7 @@ Edit manually or use the GUI tool.
 Check if running in simulator:
 
 ```lua
-local Sensors = assert(loadScript(".../lib/sensors.lua", "t"))()
+local Sensors = _G.rfsuite.require("lib/sensors.lua")
 if Sensors.isSimulator() then
   -- Load simulator-specific code
 else
