@@ -147,7 +147,7 @@ end
 local kinds = {}
 for _, case in ipairs(CASES) do
   local cuts = 0
-  for flip = 0, 14, 2 do
+  for flip = 0, 18, 2 do
     local label = case[1] .. ", armed " .. flip .. " passes behind the close"
     local cut = leg(case, flip)
     check(armedSeen == 0, label .. ": nothing is said while it is armed", armedSeen)

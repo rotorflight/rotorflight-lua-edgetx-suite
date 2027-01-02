@@ -2,6 +2,20 @@
 -- the page itself: the reason a page returns arrives as the notice the pilot reads.
 local pilotReads = dofile("bin/settings_core/pilot_reads.lua")
 
+-- A save with a write asks for the flight controller's clock before it (MSP_TX_INFO). A check that keeps the requests in a list
+-- is about the page's own ones: the clock's is answered here, as not set, and taken off the list. What the save makes of the
+-- clock is checked in bin/msp/verify_restart_before_store.lua.
+local CLOCK = 187
+local function answerClock(env, run)
+  local question = run and run.waitsFor
+  if not question or question.command ~= CLOCK then return end
+  local queue = env.loadScript(env.rfsuite.paths.core .. "/tasks/msp/runtime.lua")().getState().queue
+  local entries = queue.entries
+  if not entries or entries[#entries] ~= question then return end
+  table.remove(entries)
+  question.processReply(question, { 0, 0 })
+end
+
 -- `env`: the globals of a check that gives its page an environment of its own.
 return function(page, env)
   env = env or _G
@@ -14,9 +28,12 @@ return function(page, env)
       told = true
       if ctx and ctx.reportSave then ctx.reportSave(outcome) end
     end }, { __index = ctx })
-    local result, reason, store, other = save(pageCtx)
     local shared = env.rfsuite.tasks and env.rfsuite.tasks.savePipeline
+    local before = shared and shared.run
+    local result, reason, store, other = save(pageCtx)
+    shared = env.rfsuite.tasks and env.rfsuite.tasks.savePipeline
     local running = shared and shared.run
+    if running ~= before then answerClock(env, running) end -- only the question of the save that began here
     if reason ~= nil and (shared and shared.outcome or running and not running.background and not running.dismissed) then
       return result, reason, store, other -- the running save's own notice covers the screen
     end

@@ -4571,7 +4571,7 @@ end
 
 -- Is the tool to stay behind its closing screen for one more pass? What the pages put in as they were let go -- an override's
 -- release, a value taken back -- is sent by nobody once the tool is gone: its queue ends with it. So it waits for the writes and a running save, not
--- for other reads, five seconds at most, and says for three more when they did not all arrive: those still waiting then, and those the
+-- for other reads, five seconds at most and seven for a save, and says for three more when they did not all arrive: those still waiting then, and those the
 -- queue threw away meanwhile, with a lost link or without an answer. Opened from the dashboard the queue goes on without the tool.
 -- Armed, the queue is emptied and nothing is said: the pilot is flying.
 function M.closeHeld(event)
@@ -4594,7 +4594,8 @@ function M.closeHeld(event)
     state.closeSendSince = now
     logf("info", "closing: waiting for writes that are not out yet")
   end
-  if not waiting or now - state.closeSendSince > 500 then M.sayNotSent(now) end
+  -- A save has more to ask than a release: its questions about the clock come on top (tasks/msp/save_pipeline.lua).
+  if not waiting or now - state.closeSendSince > (state.closeSave and 700 or 500) then M.sayNotSent(now) end
   return true
 end
 

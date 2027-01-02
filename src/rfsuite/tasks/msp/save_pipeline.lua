@@ -102,6 +102,13 @@
 -- write does not say which of two writes of one command it belongs to. Where that does not come about in time the run ends with `stillBlocked`. Such a write counts as no value left on the
 -- board (`sentAny`). One such step for each save, as the run holds one release. With `release.kept` it is not taken back, and the run ends with `stillBlocked` as well.
 --
+-- A write changes only the flight controller's memory until the store. One that restarts in between has lost what was written,
+-- and with its receiver still connected the link does not show it. So its clock, which the connection sets and a restart
+-- clears, is asked about before the first write and again before each store: set at first and not any more, no store goes out.
+-- Each such answer is good for one store, which goes out right behind it; a further one goes behind a new question. Where
+-- the clock was not set at first, or nobody answered, it says nothing, and the save stores without the question. Not seen: a
+-- restart behind which something else has set the clock again (a GPS), and one between the last answer and the store.
+--
 -- Progress is exposed through getProgress() and drawn by whoever is on screen, which is the
 -- same split the start screen uses for the connect chain. Nothing here opens a native modal,
 -- so the tool's run() and the MSP tick keep going for the whole pipeline.
@@ -179,6 +186,11 @@ local UidApi = nil
 -- from the MSP_STATUS request's send. The reboot is queued from the reply that carries it, so this
 -- has to cover one round trip and one queue pass.
 local DISARMED_EVIDENCE_SECONDS = 2
+
+-- How often a store goes out behind a question of its own (askBeforeStore), and how long it and its question wait for their
+-- answer: each is sent once, so the one reply window has to hold a slow link.
+local STORE_TRIES = 4
+local STORE_REPLY_SECONDS = 5
 
 -- A step's release: how long behind the end of the writes it goes out, how long until it is tried again, and how long in all.
 -- The first is for the flight controller, which has to have taken what was written before it is let go.
@@ -498,6 +510,8 @@ local function finish(status, extra)
   if type(extra) == "table" then
     for k, v in pairs(extra) do result[k] = v end
   end
+  -- An earlier store of this save went out and was not acknowledged: whatever ended it since, it may be stored.
+  if S.run.storeSent and not result.saved then result.commitSent = true end
 
   -- Stopped in there twice, the save ends all the same: of every record it is then taken to be so, until a
   -- save that carries that record has stored it (the commands in the table), and a restart to be owed (`restart`).
@@ -995,43 +1009,6 @@ local function afterCommit(msg, givenUp)
   end
 end
 
-local function queueCommit()
-  local queue = getQueue()
-  if not queue or not EepromApi then
-    fail("commit")
-    return
-  end
-  enter(PHASE.COMMIT)
-  local run = S.run
-  queueMessage(queue, run, {
-    command = EepromApi.command,
-    payload = {},
-    isWrite = true,
-    client = S.run.client,
-    forLink = run.link,
-    processReply = function(msg)
-      if not isCurrent(run, msg) then return end
-      afterCommit(msg)
-    end,
-    errorHandler = function(msg, reason)
-      if not isCurrent(run, msg) then return end
-      -- With `buf` its answer had come (tasks/msp/queue.lua), and the handling of it was stopped.
-      -- Stored then, but no restart from here, whatever the reason: the clean-up behind it can have been stopped too,
-      -- and the model been armed in between. A restart follows only from the commit's own reply.
-      if msg.buf then
-        afterCommit(msg, true)
-      else
-        -- Sent and its answer lost (cleared with an arming or a link loss, or given up), or refused, which the firmware
-        -- does only while armed and then stores the settings at the disarm: the flight controller may have stored them.
-        -- Told apart from a commit that never went out. Its send counts from its start (`__sendStarted`, tasks/msp/queue.lua):
-        -- a stop after it can leave the bytes to be flushed on a later pass, before the send is noted.
-        finish("failed", { step = "commit", commitSent = wentOut(msg),
-          reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
-      end
-    end,
-  })
-end
-
 -- The descriptor carries the profile read by the page and its optional live sensor getter.
 -- The current profile is confirmed on the controller, and an available sensor can veto the send.
 local function profileMatches(profile)
@@ -1046,7 +1023,7 @@ local function profileMatches(profile)
 end
 
 -- Verification reads must reach the controller, including if a reply handler was interrupted.
-local function verifyRead(run, command, simulated, holds, onMatch, onFailure)
+local function verifyRead(run, command, simulated, holds, onMatch, onFailure, timeout, quietOf)
   local queue = getQueue()
   if not queue then return onFailure("unanswered") end
   local function answered(msg, buf)
@@ -1066,6 +1043,8 @@ local function verifyRead(run, command, simulated, holds, onMatch, onFailure)
     client = run.client,
     forLink = run.link,
     maxRetries = 0,
+    timeout = timeout,
+    quietOf = quietOf,
     processReply = answered,
     errorHandler = function(msg, reason)
       if not isCurrent(run, msg) then return end
@@ -1197,6 +1176,92 @@ local function askMarker(run, step, onward, try)
         reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
     end,
   })
+end
+
+local askBeforeStore
+
+-- `try`: the store goes out once, on the answer to a question (askBeforeStore); nil for one without, which the queue repeats.
+local function queueStore(run, try)
+  local queue = getQueue()
+  if not queue then return fail("commit") end
+  queueMessage(queue, run, {
+    command = EepromApi.command,
+    payload = {},
+    isWrite = true,
+    client = S.run.client,
+    forLink = run.link,
+    maxRetries = try and 0 or nil,
+    timeout = try and STORE_REPLY_SECONDS or nil,
+    processReply = function(msg)
+      if not isCurrent(run, msg) then return end
+      afterCommit(msg)
+    end,
+    errorHandler = function(msg, reason)
+      if not isCurrent(run, msg) then return end
+      -- With `buf` its answer had come (tasks/msp/queue.lua), and the handling of it was stopped.
+      -- Stored then, but no restart from here, whatever the reason: the clean-up behind it can have been stopped too,
+      -- and the model been armed in between. A restart follows only from the commit's own reply.
+      if msg.buf then
+        afterCommit(msg, true)
+      elseif try and (reason == "max_retries" or reason == "refused") then
+        run.storeSent = run.storeSent or wentOut(msg) or nil
+        askBeforeStore(run, try + 1, true)
+      else
+        -- Sent and its answer lost (cleared with an arming or a link loss, or given up), or refused, which the firmware
+        -- does only while armed and then stores the settings at the disarm: the flight controller may have stored them.
+        -- Told apart from a commit that never went out. Its send counts from its start (`__sendStarted`, tasks/msp/queue.lua):
+        -- a stop after it can leave the bytes to be flushed on a later pass, before the send is noted.
+        finish("failed", { step = "commit", commitSent = wentOut(msg),
+          reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
+      end
+    end,
+  }, try ~= nil)
+end
+
+-- Is its clock set (MSP_TX_INFO)? onward(set), or onLost(reason) without an answer that says so: nil where it can be asked
+-- again, else the question was taken away. A restart clears the clock.
+local function askClock(run, simulated, onward, onLost, timeout, quietOf)
+  verifyRead(run, TxInfoApi.command, simulated, function(buf)
+    local clock = type(buf) == "table" and buf[2] or nil
+    if clock == nil then return nil end
+    return clock == 1
+  end, function() onward(true) end,
+    function(outcome, reason)
+      if outcome == "refused" then return onward(false) end
+      onLost(reason ~= "max_retries" and reason ~= "refused" and reason or nil)
+    end, timeout, quietOf)
+end
+
+-- The question before the store, and the store right behind its answer. Behind the answers to the writes no earlier one about
+-- the clock comes any more; asked again (`again`), a marker sees to that. Behind a lost store the queue holds the next one back
+-- for a while, and the question waits that out. `try` counts the stores; the phase's bound and the marker's own end a flight
+-- controller that does not answer.
+askBeforeStore = function(run, try, again)
+  local function ends(why, reason)
+    logf("warn", "not stored: %s page=%s", why, tostring(run.desc.pageId))
+    finish("failed", { step = "commit", reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
+  end
+  if try > STORE_TRIES then return ends("no answer to it") end
+  local function ask()
+    askClock(run, { 0, 1 }, function(set)
+      if not set then return ends("the flight controller has restarted") end
+      logf("trace", "the clock stands, the store goes out page=%s", tostring(run.desc.pageId))
+      queueStore(run, try)
+    end, function(reason)
+      if reason then return ends(reason, reason) end
+      askBeforeStore(run, try, true)
+    end, STORE_REPLY_SECONDS, EepromApi.command)
+  end
+  if again then askMarker(run, { label = "commit" }, ask, 1) else ask() end
+end
+
+local function queueCommit()
+  if not getQueue() or not EepromApi then
+    fail("commit")
+    return
+  end
+  enter(PHASE.COMMIT)
+  if S.run.clockSet then askBeforeStore(S.run, 1) else queueStore(S.run) end
 end
 
 -- A further answer to an earlier write of this command can still come: cleared up first, then `onward`. True where it is.
@@ -1497,6 +1562,20 @@ local function queueIdentity(queue, run, readId)
   })
 end
 
+-- Before the first write, and before the id, which stays the last question in front of it. Asked twice; the id tells of a
+-- flight controller that does not answer.
+local function askFirst(run, begin, again)
+  askClock(run, TxInfoApi.simulatorResponse, function(set)
+    run.clockSet = set
+    begin()
+  end, function(reason)
+    if reason then
+      finish("failed", { step = "identity", reason = reason == "withheld" and lateIdentity(run) and "read_required" or nil })
+    elseif again then begin()
+    else askFirst(run, begin, true) end
+  end)
+end
+
 local APPLY_ONLY = {}
 local BACKGROUND = {}
 local CONFIRM = {}
@@ -1700,13 +1779,17 @@ function M.start(desc, mode, evidence, waited)
 
   logf("info", "start page=%s steps=%d reboot=%s client=%s",
     tostring(desc.pageId), #desc.steps, tostring(reboot), tostring(S.run.client))
-  if readId and readId ~= "" then
-    local run = S.run
-    run.firstPayload = firstPayload
-    queueIdentity(queue, run, readId)
-  else
-    queueStep(1, firstPayload)
+  local run = S.run
+  local function begin()
+    if readId and readId ~= "" then
+      run.firstPayload = firstPayload
+      queueIdentity(getQueue(), run, readId)
+    else
+      queueStep(1, firstPayload)
+    end
   end
+  -- Only these two store nothing. A save without a step does: what the flight controller runs, and a restart takes that away.
+  if applyOnly or confirm or not (TxInfoApi and TxInfoApi.command) then begin() else askFirst(run, begin) end
   return true
 end
 

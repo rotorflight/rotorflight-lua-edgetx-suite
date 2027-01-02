@@ -211,8 +211,8 @@ local function startBetween(kind, startupSource)
     end
     assert(not queue.currentMessage and nextMessage and nextMessage.command == 43 and nextMessage.isWrite,
       "the first save write was not queued after the id answer")
-    assert(table.concat(w.sent, " ") == "160:" and table.concat(w.outgoing, " ") == "160",
-      "only the save's id read should have been sent")
+    assert(table.concat(w.sent, " ") == "187: 160:" and table.concat(w.outgoing, " ") == "187 160",
+      "only the save's questions about the clock and the id should have been sent")
     w.sent, w.wire, w.outgoing = {}, {}, {}
   end
 end
@@ -276,8 +276,8 @@ end
 local expected, wire = disarmed(true)
 local actual, actualWire = disarmed()
 print("disarmed sent=[" .. actual .. "]")
--- The save asks the board for its id (160) before its first write; the two plain requests do not.
-check(expected == "43:7,8,9 250: 160: 43:7,8,9 250:", "disarmed positive control", expected)
+-- The save asks the board for its clock (187) and its id (160) before its first write; the two plain requests do not.
+check(expected == "43:7,8,9 250: 187: 160: 43:7,8,9 250:", "disarmed positive control", expected)
 check(actual == expected and actualWire == wire, "disarmed bytes and order equal the unmodified pump")
 
 for _, flagsOnly in ipairs({ false, true }) do

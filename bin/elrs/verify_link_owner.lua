@@ -10,7 +10,7 @@ local function equal(actual, expected, label)
   end
 end
 
-local queued, cleared = {}, {}
+local queued, cleared, clockAsked = {}, {}, 0
 local link = {up = true, cleaned = true}
 local queue = {}
 function queue:add(item) queued[#queued + 1] = item end
@@ -58,6 +58,13 @@ local function start(matching, force)
   upvalue(finalize, "moduleRateLabel", "500Hz")
   upvalue(finalize, "moduleRatioLabel", "1:4")
   finalize()
+  -- A save with a write first asks for the flight controller's clock (MSP_TX_INFO). It has none here, so that is all of it.
+  local first = queued[1]
+  if first and first.command == 187 and first.sendIf(first) then
+    table.remove(queued, 1)
+    clockAsked = clockAsked + 1
+    first.processReply(first, {0, 0})
+  end
 end
 
 local function dispatch(message)
@@ -71,6 +78,7 @@ end
 
 task.setOwner("wizard", function() return true end)
 start(false)
+equal(clockAsked, 1, "owned: the clock is asked for in front of the write (control)")
 equal(#queued, 1, "owned: the FC write is queued")
 equal(queued[1].client, "wizard", "owned: the write carries the owner's client")
 equal(queued[1].payload[9], 244, "owned: the rate's low byte is on the wire")

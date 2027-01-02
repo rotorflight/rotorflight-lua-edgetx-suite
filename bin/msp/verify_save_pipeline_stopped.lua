@@ -11,13 +11,16 @@
 --   e  the flight controller is restarted once at most;
 --   f  what is reported is true: "done" only with both values and the commit stored; "failed" of a save the
 --      flight controller would have taken only where nothing was sent; a restart only and always after the
---      commit's own reply; one command at most is sent once more, and none after a stop in the ending.
+--      commit's own reply; one command at most is sent once more, and none after a stop in the ending;
+--      nothing is stored on a flight controller that has restarted behind the writes.
 -- Exit status: 0 green, 1 a failed check.
 local PATH = (arg and arg[1]) or "src/rfsuite/tasks/msp/save_pipeline.lua"
 local STOP = "CPU limit, put in by this test"
 local newQueue = assert(loadfile("src/rfsuite/tasks/msp/queue.lua"))
 local newPipeline = assert(loadfile(PATH))
 local WRITE1, WRITE2, EEPROM, REBOOT, TX_INFO, STATUS, UID, READ1 = 78, 91, 250, 68, 187, 101, 160, 112
+-- The questions nothing else asks (tasks/msp/runtime.lua, MARKERS), in front of a store that goes out again.
+local MARKER = { [61] = true, [50] = true, [40] = true, [96] = true, [109] = true }
 local uidReply = { 43, 0, 34, 0, 9, 81, 51, 52, 52, 56, 53, 49 }
 local otherUid = { 44, 0, 34, 0, 9, 81, 51, 52, 52, 56, 53, 49 }
 local statusReply = {}
@@ -41,6 +44,7 @@ local function newWorld(kind)
         if not w.uidAnswered or kind.status == "failed" then w.uncheckedWrite = true end
       end
       if w.time < w.silentUntil then return true end
+      if w.restartsNext and cmd ~= WRITE2 then w.restartsNext, w.rtc, w.writes = nil, 0, {} end
       if cmd == REBOOT then
         w.reboots = w.reboots + 1
         w.rtc, w.silentUntil = 0, w.time + (kind.slowRestart and 1700 or 250)
@@ -56,13 +60,18 @@ local function newWorld(kind)
         elseif cmd == WRITE2 then
           if kind.silentWrite then return true end
           w.writes[2] = payload[1]
+          -- It restarts behind its answer, and the link stays up.
+          if kind.restarts then w.restartsNext = true end
         elseif cmd == EEPROM then
           if kind.refuses and w.count[EEPROM] == 1 then
             reply = { cmd, buf, true }
             return true
           end
           w.stored = { w.writes[1], w.writes[2] }
+        elseif MARKER[cmd] then
+          buf = {}
         elseif cmd == TX_INFO then
+          if w.shared.run and w.shared.run.phase == "preflight" then w.askedBeforeRestart = true end
           -- The read before the restart goes unanswered, with the link up.
           if kind.silentPreflight and w.shared.run and w.shared.run.phase == "preflight" then return true end
           buf = { 0, w.rtc }
@@ -80,12 +89,12 @@ local function newWorld(kind)
           if kind.identity == "other" or (kind.identity == "swapped" and w.count[WRITE1]) then buf = otherUid
           elseif kind.identity ~= "empty" then buf = uidReply end
         else error("unexpected MSP command " .. tostring(cmd)) end
-        reply = { cmd, buf }
+        reply = { cmd, buf, at = kind.slow and w.time + kind.slow }
       end
       return true
     end,
     pollReply = function()
-      if not reply then return end
+      if not reply or reply.at and w.time < reply.at then return end
       local cmd, buf, refused = reply[1], reply[2], reply[3]
       reply = nil
       if cmd == EEPROM and not refused then w.commitAnswered = true end
@@ -141,11 +150,12 @@ local function newWorld(kind)
     end
     return add(self, msg)
   end
-  local msp = { queue = w.queue, values = { mcuId = "board" }, lastConnected = true }
+  local msp = { queue = w.queue, values = { mcuId = "board" }, lastConnected = true, link = link }
   -- The link goes for a second, and the same flight controller comes back. Nothing is sent in between, and what was
   -- queued before is dropped, again on the next pass where that was stopped (tasks/msp/runtime.lua).
   function w.loseLink()
     link, reply, msp.lastConnected = {}, nil, false
+    msp.link = link
     w.downUntil, w.cleaning = w.time + 100, true
   end
   function w.arm() msp.lastArmed = true end
@@ -259,9 +269,9 @@ end
 -- When a kind of save loses its link or its queue.
 local DROPS = {
   ["identity"] = function(w) return w.count[UID] ~= nil end,
-  ["commit, armed"] = function(w) return w.stopped() and w.commitAnswered and not w.count[TX_INFO] end,
-  ["commit, link"] = function(w) return w.stopped() and w.commitAnswered and not w.count[TX_INFO] end,
-  ["first probe"] = function(w) return w.count[TX_INFO] ~= nil end,
+  ["commit, armed"] = function(w) return w.stopped() and w.commitAnswered and not w.askedBeforeRestart end,
+  ["commit, link"] = function(w) return w.stopped() and w.commitAnswered and not w.askedBeforeRestart end,
+  ["first probe"] = function(w) return w.askedBeforeRestart end,
   ["restart"] = function(w) return w.shared.run ~= nil and w.shared.run.phase == "probe" end,
 }
 
@@ -395,10 +405,13 @@ local function untrue(kind, w, result)
   -- The connect steps run once after the restart: no second clock write.
   if w.clockWrites > kind.clockWrites then return true end
   local restarts = kind.reboot or kind.restore
-  if result.status == "failed" then
+  if kind.restarts then
+    -- Gone with the restart: never stored, and never called so.
+    if (w.count[EEPROM] or 0) > 0 or w.reboots > 0 or result.saved or result.status ~= "failed" then return true end
+  elseif result.status == "failed" then
     -- Only the silent write makes a save fail here; any other failure is one that never began.
-    -- The identity read may have been sent without any write reaching the flight controller.
-    local sent = w.sends - (kind.identity and (w.count[UID] or 0) or 0)
+    -- The questions about the clock and the identity may have been sent without any write reaching the flight controller.
+    local sent = w.sends - (w.count[TX_INFO] or 0) - (kind.identity and (w.count[UID] or 0) or 0)
     if w.reboots > 0 or result.saved or (not kind.silentWrite and sent > 0) then return true end
   elseif kind.silentPreflight then
     -- Nobody answered for the board before the restart, so none is sent: stored, not confirmed.
@@ -478,6 +491,10 @@ local kinds = {
   { name = "plain", status = "done" },
   { name = "reboot", reboot = true, status = "done" },
   { name = "unanswered", silentWrite = true, status = "failed" },
+  -- Each answer takes 1.95 s, just inside what the queue waits for one.
+  { name = "a slow link", slow = 195, status = "done" },
+  { name = "restarted in front of the store", restarts = true, status = "failed" },
+  { name = "reboot, restarted in front of the store", restarts = true, reboot = true, status = "failed" },
   { name = "restart after failure", silentWrite = true, restore = true, status = "done" },
   { name = "reboot, commit at its last try", reboot = true, oneCommit = true, status = "done" },
   { name = "reboot, commit refused before it is taken", reboot = true, refuses = true, status = "done" },
@@ -547,7 +564,7 @@ for _, kind in ipairs(kinds) do
     print(string.format("%s: FAILED without a stop, %s, %d restarts", kind.name, cleanResult.status, clean.reboots))
     failing = failing + 1
   end
-  if (kind.reboot or kind.restore) and kind.drops ~= "first probe" and not kind.silentPreflight then
+  if (kind.reboot or kind.restore) and kind.drops ~= "first probe" and not kind.silentPreflight and not kind.restarts then
     assert(clean.reboots == 1 and cleanResult.rebootProven == true and cleanResult.rtcVerified == true,
       kind.name .. ": undisturbed restart was not verified")
   end
@@ -761,23 +778,33 @@ for _, spec in ipairs({ { false }, { true }, { false, "saved" }, { false, "uncon
   end
 end
 -- What an ended run left behind comes late: it moves neither the next run of the same page, which waits for
--- the same command, nor that page, and it is not sent any more.
+-- the same command, nor that page, and it is not sent any more. Once for the question about the clock, which both begin
+-- with, and once for the first write.
 local late = 0
-do
+for index = 0, 1 do
+  local command = index == 0 and TX_INFO or WRITE1
   local w = newWorld(kinds[1])
-  assert(w.pipeline.start(w.desc))
-  local first = w.lastAdded
+  local function begin()
+    assert(w.pipeline.start(w.desc))
+    for _ = 1, 50 do
+      if w.lastAdded.command == command then return w.lastAdded end
+      w.advance()
+      w.queue:processQueue(w.time / 100)
+    end
+    error("the run never came to " .. command)
+  end
+  local first = begin()
   w.queue.clear = function() end
   w.time = w.time + 3100
   w.pipeline.wakeup()
   local told = w.callbacks
   assert(not w.shared.run and w.shared.outcome.status == "timeout" and told == 1, "the first run did not time out")
-  assert(w.pipeline.start(w.desc))
-  local run, second = w.shared.run, w.lastAdded
+  local second = begin()
+  local run = w.shared.run
   local sends = first.sendIf(first)
-  first.processReply(first, {})
+  first.processReply(first, { 0, 1 })
   first.errorHandler(first, "cleared")
-  if sends or w.shared.run ~= run or w.lastAdded ~= second or run.stepIndex ~= 1 or run.sentAny
+  if first == second or sends or w.shared.run ~= run or w.lastAdded ~= second or run.stepIndex ~= index or run.sentAny
     or w.shared.outcome or w.callbacks ~= told then late = 1 end
   w.started = w.time
   drive(w, kinds[1])
@@ -823,7 +850,7 @@ for _, sent in ipairs({ true, false }) do
   repeat
     w.advance()
     call(w, w.pipeline.wakeup)
-    local commitDue = w.shared.run and w.shared.run.phase == "commit"
+    local commitDue = w.shared.run and w.shared.run.phase == "commit" and w.lastAdded.command == EEPROM
     if commitDue then w.silentUntil = math.huge end
     local held = (sent and w.count[EEPROM]) or (not sent and commitDue)
     if not held then call(w, w.queue.processQueue, w.queue, w.time / 100) end
@@ -851,7 +878,7 @@ do
   repeat
     w.advance()
     call(w, w.pipeline.wakeup)
-    if not stopped and w.shared.run and w.shared.run.phase == "commit" then
+    if not stopped and w.shared.run and w.shared.run.phase == "commit" and w.lastAdded.command == EEPROM then
       debug.sethook(function(_, line)
         if line == sendLine and debug.getinfo(2, "S").source == "@" .. QUEUE_PATH then
           debug.sethook()

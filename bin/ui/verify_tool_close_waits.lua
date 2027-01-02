@@ -362,8 +362,25 @@ for _, case in ipairs(PAGES) do
     local name = string.format("%s, answers after %.1f s, Back %.1f s behind Save", case[1], times[1] / 10, times[2] / 10)
     check(started ~= false and ended and table.concat(order, " ") == case[2], name .. ": sent to its end", table.concat(order, " ") .. ", " .. tostring(took))
     check(not said, name .. ": nothing is said")
-    check(took and took <= (case.within or 75), name .. ": closed as soon as it is through", took)
+    -- Two of the answers are to a save's questions about the clock.
+    check(took and took <= (case.within or 75) + 2 * times[1], name .. ": closed as soon as it is through", took)
   end
+end
+-- A save under way may be waited for longer than a release. A model that is armed meanwhile does not wait for it.
+for _, flying in ipairs({ true, false }) do
+  live()
+  sent, delay = {}, 15
+  page.onSave({ requestRebuild = function() end, reportSave = function() end })
+  run(1)
+  leave()
+  run(25)
+  local label = "a save under way, " .. (flying and "armed" or "not armed") .. " behind the closing screen"
+  check(not ended and state.closeSave, label .. ": the tool waits for it (control)")
+  armed = flying
+  local said
+  local took = run(400, function() said = said or shown("Not everything reached the flight controller.") return ended end)
+  check(took and (took <= 3) == flying, label .. (flying and ": closed at once" or ": waited for"), took)
+  if flying then check(not said, label .. ": nothing is said") end
 end
 -- Stored, and the pilot goes while the restart is still to be asked for: it goes out, or its loss is told, as the settings
 -- wait for it.
@@ -557,9 +574,11 @@ do
     places = places + 1
   end
   check(places > 20 and bad == 0, string.format("a write that owes a restart, the tool closed on it and one pass stopped, at %d places: one restart, or said", places), first)
+  -- Answered fast enough to settle within the passes every close takes. Behind them the closing tool goes on with the save in the
+  -- pass that was stopped, which here is not stopped again.
   for times = 1, 4 do
     local left = times
-    local stops, wrong = closedAndStopped(4, function(name) if name ~= "settle" or left == 0 then return false end left = left - 1 return true end)
+    local stops, wrong = closedAndStopped(2, function(name) if name ~= "settle" or left == 0 then return false end left = left - 1 return true end)
     check(stops == times and not wrong, "the same, stopped as the write settles in " .. times .. " passes", wrong or stops .. " stops")
   end
   local closing = false

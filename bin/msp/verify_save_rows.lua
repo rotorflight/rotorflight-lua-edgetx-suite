@@ -48,6 +48,13 @@ local function world()
   onRequest = function(p)
     if (p[1] & 0x10) == 0 then return end
     local command, first = p[3] | p[4] << 8, p[7]
+    -- The save's question about the clock, which is not set here: answered in its turn, and none of the requests `board` is asked about.
+    if command == 187 then
+      lastAt = math.max(clock + 0.1, lastAt)
+      inbox[#inbox + 1] = { at = lastAt, frame = { (seq & 15) | (2 << 5) | 0x10, 0, command, 0, 2, 0, 0, 0 } }
+      seq = seq + 1
+      return
+    end
     w.sent[command] = (w.sent[command] or 0) + 1
     w.total = w.total + 1
     local delay = w.board(command, first, w.sent[command], w.total)
