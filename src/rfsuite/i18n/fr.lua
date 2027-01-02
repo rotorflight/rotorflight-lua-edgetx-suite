@@ -802,7 +802,7 @@ return {
         motor2 = "MOTOR 2",
         both = "Les deux, réglés dans Mixer",
         noPin = "Aucun, réglé dans Mixer",
-        tailPinOnSave = "%s d'enregistrement",
+        tailPinOnSave = "%s lors de l'enregistrement",
         servoType = "Type de servo",
         servoTypeHint = "Utilisez les spécifications d'impulsion et de fréquence du fabricant du servo.",
         analog = "50 Hz / 1520 us",
