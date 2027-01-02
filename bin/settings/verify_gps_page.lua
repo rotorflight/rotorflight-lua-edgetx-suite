@@ -41,6 +41,7 @@ local function newPage()
     if modules[relative] then return function() return modules[relative] end end
     return assert(loadfile(source .. relative))
   end
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(source .. "app/pages/setup/gps/page.lua"))())
   local ui
   for i = 1, 20 do local n, v = debug.getupvalue(page.hasUnsavedChanges, i); if n == "ui" then ui = v; break end end

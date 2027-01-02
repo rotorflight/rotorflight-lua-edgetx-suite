@@ -216,6 +216,7 @@ local function build()
 end
 
 local function open(path)
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   page = page or assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/" .. path .. "/page.lua"))())
   ctx = {
     preferences = radio,
@@ -957,6 +958,7 @@ local session = _G.rfsuite.session
 local beforeA = dump(files[A])
 local Edit = assert(loadfile("src/rfsuite/app/pages/settings/dashboard/edit_target.lua"))()
 local Common = assert(loadfile("src/rfsuite/app/pages/settings/common.lua"))()
+_G.rfsuite.clearModule("lib/settings_core/model_target.lua") -- shared: a page before has loaded it
 targetUnavailable = true
 -- The battery pick controls run in verify_battery_choice.lua with an accepted
 -- link, a real model store and an actual selection event; this fake store has

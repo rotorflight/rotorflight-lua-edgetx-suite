@@ -1,17 +1,10 @@
 local M = {}
 
-local function loadModule(path)
-	if _G.rfsuite.require then return _G.rfsuite.require(path) end
-	local chunk = loadScript(_G.rfsuite.paths.core .. "/" .. path, "t")
-	if type(chunk) ~= "function" then return nil end
-	return chunk()
-end
-
 local MspRuntime, ModelTarget
 
 function M.resolve(session)
-	MspRuntime = MspRuntime or _G.__rfsuite_msp_runtime_module or loadModule("tasks/msp/runtime.lua")
-	ModelTarget = ModelTarget or loadModule("lib/settings_core/model_target.lua")
+	MspRuntime = MspRuntime or _G.__rfsuite_msp_runtime_module or _G.rfsuite.require("tasks/msp/runtime.lua")
+	ModelTarget = ModelTarget or _G.rfsuite.require("lib/settings_core/model_target.lua")
 	if type(ModelTarget) ~= "table" or type(ModelTarget.resolve) ~= "function" then return nil, nil, "unavailable" end
 	return ModelTarget.resolve(session, "connected", MspRuntime)
 end
@@ -27,8 +20,7 @@ end
 -- The full edit/save policy is only needed after a deliberate card edit. The
 -- edit owns its apply function until the page stores or abandons it.
 function M.captureCardEdit(session, keys)
-	local policy = loadModule("lib/settings_core/power_card_changes.lua")
-	if type(_G.rfsuite.clearModule) == "function" then _G.rfsuite.clearModule("lib/settings_core/power_card_changes.lua") end
+	local policy = _G.rfsuite.loadForVisit("lib/settings_core/power_card_changes.lua")
 	if type(policy) == "table" and type(policy.captureCardEdit) == "function" then
 		return policy.captureCardEdit(session, keys)
 	end

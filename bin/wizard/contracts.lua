@@ -9,6 +9,18 @@ return function(h)
     cases[#cases+1]=id
     fn()
   end
+  -- For a real page, which asks the suite's own module loader, and that the case's loadScript. Called behind the case's own
+  -- loads, as the loader would keep those as well. On a copy of the suite's table: it ends with the function handed back.
+  local function moduleLoader()
+    local suite,copy=_G.rfsuite,{}
+    for name,value in pairs(suite) do copy[name]=value end
+    -- Both of the loader's ways to the card go through the loadScript of the moment.
+    copy.modules,copy.utils={},{loadScriptUncached=function(...) return loadScript(...) end}
+    _G.rfsuite=copy
+    if not copy.palette then load("ui/palette.lua") end -- there before any page, as in the tool
+    assert(loadfile("src/rfsuite/lib/require.lua"))()
+    return function() _G.rfsuite=suite end
+  end
   local function step(w,name)
     w.commit,w.validate,w.onLive=nil,nil,nil
     local cards=load("app/pages/helicopter_setup/steps/"..name..".lua")(w)
@@ -383,6 +395,7 @@ return function(h)
         pageT=function() return function(_,_,fallback) return fallback end end} end end
       return originalLoadScript(path)
     end
+    local endLoader=moduleLoader()
     local page=assert(loadfile("bin/settings_core/page_host.lua"))()(load("app/pages/setup/ports/page.lua"))
     local ctx={children={},x=0,y=0,w=480,h=480}
     page.build(ctx)
@@ -446,7 +459,7 @@ return function(h)
       request.processReply(request,raw)
       check(not page.canSave() and session.setup_ports==accepted and #pending==0,"PORTS refuses "..malformed)
     end
-    page.onClose();session.setup_ports=saved;loadScript=originalLoadScript
+    page.onClose();session.setup_ports=saved;loadScript=originalLoadScript;endLoader()
   end)
   case("CORE.paged-startup",function()
     local w=world();settle(w)
@@ -6543,6 +6556,7 @@ return function(h)
     end
     local session=_G.rfsuite.session
     local cached=session.setup_esc_motors_throttle;session.setup_esc_motors_throttle=nil
+    local endLoader=moduleLoader()
     local page=assert(loadfile("bin/settings_core/page_host.lua"))()(load("app/pages/setup/esc_motors/throttle/page.lua"))
     local ctx={children={},x=0,y=0,w=480,h=480}
     page.build(ctx)
@@ -6560,22 +6574,45 @@ return function(h)
     eq(count,3,"S11 stop, minimum and maximum share the API pulse limits")
     eq(motor.limits.minthrottle.min,50,"S11 existing pulse minimum unchanged")
     eq(motor.limits.maxthrottle.max,2250,"S11 existing pulse maximum unchanged")
-    page.onClose();session.setup_esc_motors_throttle=cached;loadScript=originalLoadScript
+    page.onClose();session.setup_esc_motors_throttle=cached;loadScript=originalLoadScript;endLoader()
   end)
   local function powerCard(cards, title)
     for _, card in ipairs(cards) do if card.power and card.title == title then return card end end
   end
   case("POWER.shared-fields-lazy-lifecycle",function()
-    local originalLoadScript=loadScript
+    local originalLoadScript,endLoader=loadScript,moduleLoader()
+    -- `wanted`: how often a page asks for a file, at the loader or at the card. A module that the Lua state holds is asked for
+    -- without being loaded, so what is read from the card alone would not show a page that asks again and again.
+    local calls,wanted,inLoader=0,{},0
+    local function want(path) -- a file has two names at the loader: below core, or in full
+      calls=calls+1
+      local core=_G.rfsuite.paths.core.."/"
+      if string.sub(path,1,#core)==core then path=string.sub(path,#core+1) end
+      if inLoader==0 then wanted[path]=(wanted[path] or 0)+1 end
+    end
+    for _,name in ipairs({"require","loadForVisit"}) do
+      local ask=_G.rfsuite[name]
+      _G.rfsuite[name]=function(path,...)
+        want(path)
+        inLoader=inLoader+1
+        local module,why=ask(path,...)
+        inLoader=inLoader-1
+        return module,why
+      end
+    end
+    local READER="lib/settings_core/record_reader.lua"
     for _,entry in ipairs({
       {"setup/power/battery", "power_fields"}, {"setup/power/sources", "power_fields"},
       {"setup/power/smartfuel", "power_fields"},
       {"flight_tuning/governor", "governor_fields"},
       {"setup/governor/time", "governor_fields", true}
     }) do
-      local calls,shared,readerLoads=0,0,0
+      _G.rfsuite.clearAllModules()
+      local shared,readerLoads=0,0
+      calls,wanted=0,{}
+      local FIELDS="lib/"..entry[2]..".lua"
       loadScript=function(path)
-        calls=calls+1
+        want(path)
         if path==_G.rfsuite.paths.core.."/lib/"..entry[2]..".lua" then
           shared=shared+1;return function() return load("lib/"..entry[2]..".lua") end
         end
@@ -6599,15 +6636,21 @@ return function(h)
       end
       local function ensure() if entry[3] then page.wakeup({}) else page.getHeaderActions() end end
       ensure();eq(shared,1,"POWER existing lazy path loads shared fields once: "..entry[1])
-      if entry[3] then eq(readerLoads,1,"POWER Governor Time lazily loads the record core") end
+      eq(wanted[FIELDS],1,"POWER existing lazy path asks for shared fields once: "..entry[1])
+      if entry[3] then eq(wanted[READER],1,"POWER Governor Time lazily loads the record core") end
       ensure();eq(shared,1,"POWER repeated lazy path reuses shared fields: "..entry[1])
-      if entry[3] then eq(readerLoads,1,"POWER Governor Time reuses record core") end
+      eq(wanted[FIELDS],1,"POWER repeated lazy path does not ask for shared fields again: "..entry[1])
+      if entry[3] then eq(wanted[READER],1,"POWER Governor Time reuses record core") end
       page.onClose();ensure()
       eq(shared,2,"POWER close releases shared fields: "..entry[1])
-      if entry[3] then eq(readerLoads,2,"POWER Governor Time close releases page record reference") end
+      eq(wanted[FIELDS],2,"POWER close lets go of shared fields: "..entry[1])
+      if entry[3] then
+        eq(wanted[READER],2,"POWER Governor Time close releases page record reference")
+        eq(readerLoads,1,"POWER Governor Time the Lua state holds one record core")
+      end
       page.onClose()
     end
-    loadScript=originalLoadScript
+    loadScript=originalLoadScript;endLoader()
   end)
   case("S11.power-shared-specs-and-availability",function()
     local w=world();settle(w)

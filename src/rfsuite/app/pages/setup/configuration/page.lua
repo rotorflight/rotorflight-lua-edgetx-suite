@@ -1,14 +1,5 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 local Controls = nil
 local Common = nil
 local Reader = nil
@@ -47,9 +38,9 @@ local ui = {
 }
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  if not Reader then Reader = _G.rfsuite.require("lib/settings_core/record_reader.lua") end
   if not t then t = Common and Common.pageT("setup_configuration") or nil end
 
   if type(ui.runtime) ~= "table" then
@@ -148,7 +139,7 @@ local function askGyroRate()
   local visit, token = ui.runtime, ui.runtime.readToken
   if not visit.choicesBuilt or visit.rateAsked == token or not Reader.canSave(ui, RECORD) then return end
   local BoardInfo = Reader.api(ui, "board_info")
-  local queue = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua").getState().queue
+  local queue = _G.rfsuite.require("tasks/msp/runtime.lua").getState().queue
   if not BoardInfo or not queue then return end
   local record = visit.record
   local function current()
@@ -308,7 +299,7 @@ function M.onReload()
 end
 
 function M.onHelp(ctx)
-  local help = loadModule("app/pages/setup/configuration/help.lua")
+  local help = _G.rfsuite.loadForVisit("app/pages/setup/configuration/help.lua")
   if type(help) == "function" then
     return help(ctx)
   end

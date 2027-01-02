@@ -11,16 +11,7 @@
 
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
-local Palette = _G.rfsuite and _G.rfsuite.palette or (_G.rfsuite and _G.rfsuite.require or loadModule)("ui/palette.lua")
+local Palette = _G.rfsuite and _G.rfsuite.palette or _G.rfsuite.require("ui/palette.lua")
 
 local Controls = nil
 local Common = nil
@@ -187,11 +178,11 @@ for i = 1, PARAM_SLOTS do
 end
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua") end
-  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
-  if not PilotConfigApi then PilotConfigApi = loadModule("tasks/msp/api/pilot_config.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  if not SavePipeline then SavePipeline = _G.rfsuite.require("tasks/msp/save_pipeline.lua") end
+  if not PilotConfigApi then PilotConfigApi = _G.rfsuite.loadForVisit("tasks/msp/api/pilot_config.lua") end
   if not t then t = Common and Common.pageT("setup_model") or nil end
   if type(ui.runtime) ~= "table" then ui.runtime = newRuntime() end
   if not ui.form and Common and type(Common.createFormRuntime) == "function" then
@@ -264,7 +255,7 @@ end
 -- ─── The write ───────────────────────────────────────────────────────────────
 
 local function queueWrite(radioStatus)
-  if not SavePipeline then SavePipeline = (_G.rfsuite.require or loadModule)("tasks/msp/save_pipeline.lua") end
+  if not SavePipeline then SavePipeline = _G.rfsuite.require("tasks/msp/save_pipeline.lua") end
   if not SavePipeline or not PilotConfigApi then return false, "msp_runtime_unavailable" end
 
   local payload = { model_id = ui.config.model_id, model_flags = ui.config.model_flags }

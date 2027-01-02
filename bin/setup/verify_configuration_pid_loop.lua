@@ -90,6 +90,7 @@ local function buildPage(delta, denom, defer)
     error("unexpected loadScript path: " .. tostring(path))
   end
 
+  assert(loadfile("src/rfsuite/lib/require.lua", "t", env))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/configuration/page.lua", "t", env))(), env)
   local ctx = {
     children = {}, x = 0, y = 0, w = 800, h = 400,

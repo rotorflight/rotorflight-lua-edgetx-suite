@@ -1,14 +1,5 @@
 local M = {}
 
-local function loadModule(path)
-  local fullPath = _G.rfsuite.paths.core .. "/" .. path
-  local chunk = loadScript(fullPath, "t")
-  if type(chunk) ~= "function" then return nil end
-  local ok, mod = pcall(chunk)
-  if not ok then return nil end
-  return mod
-end
-
 local Controls = nil
 local Common = nil
 local MspRuntime = nil
@@ -39,13 +30,13 @@ local function getSession()
 end
 
 local function ensureDeps()
-  if not Common then Common = loadModule("app/pages/settings/common.lua") end
-  if not Controls then Controls = loadModule("ui/controls.lua") end
-  if not MspRuntime then MspRuntime = (_G.rfsuite.require or loadModule)("tasks/msp/runtime.lua") end
-  if not Reader then Reader = (_G.rfsuite.require or loadModule)("lib/settings_core/record_reader.lua") end
-  if not StatusApi then StatusApi = loadModule("tasks/msp/api/status.lua") end
-  if not Calibration then Calibration = loadModule("app/pages/setup/accelerometer/calibration.lua") end
-  if not ConfirmDialog then ConfirmDialog = (_G.rfsuite.require or loadModule)("ui/confirm_dialog.lua") end
+  if not Common then Common = _G.rfsuite.require("app/pages/settings/common.lua") end
+  if not Controls then Controls = _G.rfsuite.require("ui/controls.lua") end
+  if not MspRuntime then MspRuntime = _G.rfsuite.require("tasks/msp/runtime.lua") end
+  if not Reader then Reader = _G.rfsuite.require("lib/settings_core/record_reader.lua") end
+  if not StatusApi then StatusApi = _G.rfsuite.loadForVisit("tasks/msp/api/status.lua") end
+  if not Calibration then Calibration = _G.rfsuite.loadForVisit("app/pages/setup/accelerometer/calibration.lua") end
+  if not ConfirmDialog then ConfirmDialog = _G.rfsuite.require("ui/confirm_dialog.lua") end
   if not t then t = Common and Common.pageT("setup_accelerometer") or nil end
 
   if type(ui.runtime) ~= "table" then
@@ -57,7 +48,7 @@ end
 -- The module is looked up on the first line, not in ensureDeps: only the save path logs, and the
 -- page's build stays as it was.
 local function logf(level, fmt, ...)
-  if Log == nil then Log = (_G.rfsuite and _G.rfsuite.require or loadModule)("lib/log.lua") or false end
+  if Log == nil then Log = _G.rfsuite.require("lib/log.lua") or false end
   if Log and type(Log.emitf) == "function" then Log.emitf(LOG_TAG, level, fmt, ...) end
 end
 
@@ -214,27 +205,22 @@ function M.onReload()
 end
 
 function M.onHelp(ctx)
-  local help = loadModule("app/pages/setup/accelerometer/help.lua")
+  local help = _G.rfsuite.loadForVisit("app/pages/setup/accelerometer/help.lua")
   if type(help) == "function" then
     return help(ctx)
   end
   return { title = "Help", message = "No help available" }
 end
 
--- lib/audio.lua through the suite's module cache where there is one, so the beep plays at the level
+-- lib/audio.lua through the suite's module cache, so the beep plays at the level
 -- the tool's own announcements are at; looked up on the first beep and again after a failed lookup,
 -- so one load that fails does not leave every later beep at the radio's own volume.
 local Audio = nil
 
 local function beep()
   if not Audio then
-    local mod = nil
-    if _G.rfsuite and type(_G.rfsuite.require) == "function" then
-      local ok, m = pcall(_G.rfsuite.require, "lib/audio.lua")
-      if ok then mod = m end
-    end
-    if type(mod) ~= "table" then mod = loadModule("lib/audio.lua") end
-    if type(mod) == "table" and type(mod.playRawFile) == "function" then Audio = mod end
+    local ok, mod = pcall(_G.rfsuite.require, "lib/audio.lua")
+    if ok and type(mod) == "table" and type(mod.playRawFile) == "function" then Audio = mod end
   end
   if Audio then
     Audio.playRawFile("/SOUNDS/rf/beep.wav")

@@ -56,6 +56,7 @@ local function open(api, provider)
   queue.entries = {}
   _G.rfsuite = { session = { apiVersion = api, mcu_id = "board-a" }, palette = {}, paths = { core = "/SCRIPTS/RFSUITE/core" } }
   stubs["tasks/msp/runtime.lua"] = readerWorld({ getState = function() return state end })
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile(sourceRoot .. "app/pages/setup/gps/page.lua"))())
   page.wakeup({ requestRebuild = function() end })
   queue.entries[1].processReply(queue.entries[1], { 0x80, 0, 0, 0 })

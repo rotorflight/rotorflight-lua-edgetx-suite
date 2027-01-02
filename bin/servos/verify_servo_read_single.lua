@@ -45,6 +45,7 @@ local function commands(name, version)
   modules["tasks/msp/runtime.lua"] = setmetatable(dofile("bin/settings_core/reader_world.lua")(
     assert(loadfile("bin/accounting/stubs/page_identity.lua"))()({ getState = function() return state end, pageLink = function() return link end })),
     { __index = function() return function() end end })
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   local page = load("app/pages/setup/servos/" .. name .. "/page.lua")
   for _ = 1, 12 do
     page.wakeup({ requestRebuild = function() end })

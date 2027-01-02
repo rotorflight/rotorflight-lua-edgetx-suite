@@ -85,6 +85,7 @@ local function newPage(opts)
     return function() return modules[relative] end
   end
   h.pipeline = assert(loadfile("src/rfsuite/" .. pipelinePath))()
+  assert(loadfile("src/rfsuite/lib/require.lua"))() -- the real module loader, over the stand-in above
   h.page = assert(loadfile("bin/settings_core/page_host.lua"))()(assert(loadfile("src/rfsuite/app/pages/setup/telemetry/page.lua"))())
   for i = 1, 20 do
     local key, value = debug.getupvalue(h.page.hasUnsavedChanges, i)
